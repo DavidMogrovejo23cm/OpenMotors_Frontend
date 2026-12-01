@@ -8,9 +8,13 @@ import Modal from '../../components/ui/Modal';
 import { Plus, Search } from 'lucide-react';
 
 const estados: Record<string, string> = {
-  DISPONIBLE: 'Disponible',
-  MANTENIMIENTO: 'En mantenimiento',
-  FUERA_SERVICIO: 'Fuera de servicio',
+  OPERATIVA: 'Operativa',
+  EN_MANTENIMIENTO: 'En mantenimiento',
+  DANADA: 'Dañada',
+  BAJA: 'De baja',
+  DISPONIBLE: 'Disponible (legacy)',
+  MANTENIMIENTO: 'En mantenimiento (legacy)',
+  FUERA_SERVICIO: 'Fuera de servicio (legacy)',
 };
 
 export default function HerramientasPage() {
@@ -122,6 +126,7 @@ export default function HerramientasPage() {
               <tr>
                 <th>Código</th>
                 <th>Herramienta</th>
+                <th>Categoría / Cant.</th>
                 <th>Serie / marca</th>
                 <th>Estado</th>
                 <th>Ubicación</th>
@@ -135,12 +140,16 @@ export default function HerramientasPage() {
                   <td className="font-mono text-xs font-semibold">{h.codigo}</td>
                   <td className="font-semibold">{h.nombre}</td>
                   <td>
+                    <span>{h.categoria || 'GENERAL'}</span>
+                    <small className="block text-xs text-slate-400">Cant.: {h.cantidad ?? 1}</small>
+                  </td>
+                  <td>
                     {h.numero_serie || '—'}
                     <small className="block text-xs text-slate-400">{h.marca}</small>
                   </td>
                   <td>
                     <span className="inline-block px-2 py-0.5 rounded text-xs font-medium bg-slate-100 dark:bg-slate-800">
-                      {estados[h.estado]}
+                      {estados[h.estado] ?? h.estado}
                     </span>
                   </td>
                   <td>{h.ubicacion || '—'}</td>
@@ -189,7 +198,7 @@ export default function HerramientasPage() {
             const data = Object.fromEntries(new FormData(form));
             setBusy(true);
             try {
-              const payload = { ...data, fecha_adquisicion: data.fecha_adquisicion || null };
+              const payload = { ...data, cantidad: Number(data.cantidad || 1), fecha_adquisicion: data.fecha_adquisicion || null };
               if (edit) await herramientasApi.update(edit.id_herramienta, payload);
               else await herramientasApi.create(payload);
               setOpen(false);
@@ -205,6 +214,7 @@ export default function HerramientasPage() {
           {[
             ['codigo', 'Código *', 60],
             ['nombre', 'Nombre *', 150],
+            ['categoria', 'Categoría', 80],
             ['marca', 'Marca', 100],
             ['numero_serie', 'Número de serie', 100],
             ['ubicacion', 'Ubicación', 150],
@@ -216,20 +226,32 @@ export default function HerramientasPage() {
                 className="gm-input-d block w-full"
                 required={key === 'codigo' || key === 'nombre'}
                 maxLength={Number(max)}
-                defaultValue={String(edit?.[key as keyof Herramienta] ?? '')}
+                defaultValue={String(edit?.[key as keyof Herramienta] ?? (key === 'categoria' ? 'GENERAL' : ''))}
               />
             </label>
           ))}
+          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">
+            <span className="mb-1 block">Cantidad</span>
+            <input
+              type="number"
+              name="cantidad"
+              min={1}
+              step={1}
+              required
+              className="gm-input-d block w-full"
+              defaultValue={edit?.cantidad ?? 1}
+            />
+          </label>
           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">
             <span className="mb-1 block">Estado</span>
             <select
               name="estado"
               className="gm-select-d block w-full"
-              defaultValue={edit?.estado ?? 'DISPONIBLE'}
+              defaultValue={edit?.estado ?? 'OPERATIVA'}
             >
-              {Object.entries(estados).map(([v, l]) => (
+              {(['OPERATIVA', 'EN_MANTENIMIENTO', 'DANADA', 'BAJA'] as const).map((v) => (
                 <option key={v} value={v}>
-                  {l}
+                  {estados[v]}
                 </option>
               ))}
             </select>

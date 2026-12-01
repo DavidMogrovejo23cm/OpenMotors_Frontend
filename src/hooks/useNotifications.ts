@@ -4,7 +4,7 @@
    ───────────────────────────────────────────── */
 
 import { useEffect, useState, useCallback } from 'react';
-import { carrosApi, productosApi, registrosApi } from '../lib/api';
+import { carrosApi, notificacionesApi, productosApi, registrosApi, type NotificacionClienteAPI } from '../lib/api';
 import { toIsoStr } from '../lib/utils';
 import { useAuth } from '../contexts/AuthContext';
 import { isNativeApp } from '../lib/platform';
@@ -105,14 +105,16 @@ export function useNotifications() {
         : isMecanico
           ? registrosApi.byMechanic(user.id_usuario)
           : registrosApi.byClient(user.id_usuario);
-      const [mr, pr, rr] = await Promise.allSettled([
+      const [mr, pr, rr, nr] = await Promise.allSettled([
         carrosReq,
         canManage ? productosApi.list() : Promise.reject(),
         registrosReq,
+        notificacionesApi.list(),
       ]);
       const carros:    Carro[]            = mr.status === 'fulfilled' ? mr.value.data : [];
       const productos:Producto[]        = pr.status === 'fulfilled' ? pr.value.data : [];
       const registros:RegistroDetalle[] = rr.status === 'fulfilled' ? rr.value.data : [];
+      const persistentes: NotificacionClienteAPI[] = nr.status === 'fulfilled' ? nr.value.data : [];
 
       const today      = new Date().toISOString();
       const stored     = loadStored(uid);
@@ -158,17 +160,19 @@ export function useNotifications() {
         }
       });
 
-      /* ── 2. Stock bajo (solo admin/mecánico) ── */
+      /* ── 2. Stock bajo (unificado con stock_minimo real del producto) ── */
       if (canManage) {
-        productos.filter(p => p.stock <= 3 && p.stock >= 0).forEach(p => {
-          add({
-            id: genId('stock', p.id_producto), type: 'low_stock', priority: p.stock === 0 ? 'high' : 'medium',
-            read: false, createdAt: today,
-            title: p.stock === 0 ? `Sin stock: ${p.nombre}` : `Stock bajo: ${p.nombre}`,
-            message: `Quedan ${p.stock} unidades. Código: ${p.codigo_personal}`,
-            link: '/inventario',
+        productos
+          .filter(p => p.activo !== false && (p.alerta_stock_minimo ?? (p.stock <= (p.stock_minimo ?? 2))) && p.stock >= 0)
+          .forEach(p => {
+            add({
+              id: genId('stock', p.id_producto), type: 'low_stock', priority: p.stock === 0 ? 'high' : 'medium',
+              read: false, createdAt: today,
+              title: p.stock === 0 ? `Sin stock: ${p.nombre}` : `Stock bajo mínimo: ${p.nombre}`,
+              message: `Quedan ${p.stock} u. (mínimo: ${p.stock_minimo ?? 2}). Código: ${p.codigo_personal}`,
+              link: '/inventario',
+            });
           });
-        });
       }
 
       /* ── 3. Órdenes pendientes > 24h (admin/mecánico) ── */
@@ -219,6 +223,22 @@ export function useNotifications() {
             });
           });
       }
+
+      /* ── 5. Notificaciones persistentes del servidor (HU-63) ── */
+      persistentes.forEach((pn) => {
+        const sid = `srv_${pn.id_notificacion}`;
+        if (dismissed.has(sid)) return;
+        live.push({
+          id: sid,
+          type: pn.estado_nuevo === 2 ? 'carro_ready' : 'info',
+          priority: pn.estado_nuevo === 2 ? 'high' : 'medium',
+          title: pn.titulo,
+          message: pn.mensaje,
+          link: pn.id_registro ? `/ordenes/${pn.id_registro}` : '/portal',
+          read: pn.leida || (prevRead.get(sid) ?? false),
+          createdAt: pn.fecha || today,
+        });
+      });
 
       /* Ordenar por prioridad (high → low) y limitar; SIEMPRE reemplaza el set
          guardado (aunque sea vacío) para que las alertas obsoletas desaparezcan. */
@@ -277,10 +297,16 @@ export function useNotifications() {
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick); };
   }, [refresh]);
 
-  const markRead = (id: string) => setNotifications(prev => {
-    const updated = prev.map(n => n.id === id ? { ...n, read: true } : n);
-    saveNotifs(uid, updated); return updated;
-  });
+  const markRead = (id: string) => {
+    if (id.startsWith('srv_')) {
+      const nid = Number(id.slice(4));
+      if (Number.isFinite(nid) && nid > 0) notificacionesApi.marcarLeida(nid).catch(() => {});
+    }
+    setNotifications(prev => {
+      const updated = prev.map(n => n.id === id ? { ...n, read: true } : n);
+      saveNotifs(uid, updated); return updated;
+    });
+  };
 
   const markAllRead = () => setNotifications(prev => {
     const updated = prev.map(n => ({ ...n, read: true }));

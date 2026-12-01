@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Wrench, Package, Users, Car, LogOut, UserCheck, ClipboardList, CreditCard, Truck, DollarSign, ChevronLeft, ChevronDown, Clock } from 'lucide-react';
+import { LayoutDashboard, Wrench, Package, Users, Car, LogOut, UserCheck, ClipboardList, CreditCard, Truck, DollarSign, ChevronLeft, ChevronDown, Clock, ScanBarcode } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth, type RoleName } from '../../contexts/AuthContext';
 import { initials, cn, canAccessModulo } from '../../lib/utils';
@@ -13,21 +13,22 @@ interface NavItem {
 }
 
 const PRINCIPAL_NAV: NavItem[] = [
-  { to: '/dashboard',   label: 'Dashboard',   icon: LayoutDashboard                          },
-  { to: '/registros',   label: 'Registros',   icon: Wrench,        roles: ['ADMIN','MECANICO'] },
-  { to: '/carros',      label: 'Vehículos',   icon: Car,           roles: ['ADMIN','MECANICO'] },
-  { to: '/clientes',    label: 'Clientes',    icon: UserCheck,     roles: ['ADMIN','MECANICO'] },
-  { to: '/diagnostico', label: 'Diagnóstico', icon: ClipboardList, roles: ['ADMIN','MECANICO'] },
-  { to: '/inventario',  label: 'Inventario',  icon: Package,       roles: ['ADMIN','MECANICO'] },
-  { to: '/proveedores', label: 'Proveedores', icon: Truck,         roles: ['ADMIN','MECANICO'] },
+  { to: '/dashboard', label: 'Inicio', icon: LayoutDashboard },
+  { to: '/registros', label: 'Órdenes', icon: Wrench, roles: ['ADMIN', 'MECANICO'] },
+  { to: '/inventario/escaneo', label: 'Escaneo y ventas', icon: ScanBarcode, roles: ['ADMIN', 'MECANICO'] },
+  { to: '/inventario', label: 'Inventario', icon: Package, roles: ['ADMIN', 'MECANICO'] },
+  { to: '/carros', label: 'Vehículos', icon: Car, roles: ['ADMIN', 'MECANICO'] },
+  { to: '/clientes', label: 'Clientes', icon: UserCheck, roles: ['ADMIN', 'MECANICO'] },
+  { to: '/diagnostico', label: 'Diagnóstico', icon: ClipboardList, roles: ['ADMIN', 'MECANICO'] },
+  { to: '/proveedores', label: 'Proveedores', icon: Truck, roles: ['ADMIN', 'MECANICO'] },
 ];
 
 const SECONDARY_NAV: NavItem[] = [
-  { to: '/herramientas', label: 'Herramientas', icon: Wrench,      roles: ['ADMIN','MECANICO'] },
-  { to: '/personal',     label: 'Personal',     icon: Clock,       roles: ['ADMIN','MECANICO'] },
-  { to: '/contabilidad', label: 'Contabilidad', icon: DollarSign,  roles: ['ADMIN','MECANICO'] },
-  { to: '/pagos',        label: 'Pagos',        icon: CreditCard,  roles: ['ADMIN']            },
-  { to: '/perfiles',     label: 'Perfiles',     icon: Users,       roles: ['ADMIN']            },
+  { to: '/herramientas', label: 'Herramientas', icon: Wrench, roles: ['ADMIN', 'MECANICO'] },
+  { to: '/personal', label: 'Personal', icon: Clock, roles: ['ADMIN', 'MECANICO'] },
+  { to: '/contabilidad', label: 'Finanzas y reportes', icon: DollarSign, roles: ['ADMIN', 'MECANICO'] },
+  { to: '/pagos', label: 'Cobros y pagos', icon: CreditCard, roles: ['ADMIN'] },
+  { to: '/usuarios', label: 'Usuarios', icon: Users, roles: ['ADMIN'] },
 ];
 
 interface SidebarProps {
@@ -47,8 +48,8 @@ export default function Sidebar({ collapsed = false, onToggleCollapse }: Sidebar
 
   const roleLabel = isAdmin ? 'Administrador'
     : isMecanico ? 'Mecánico'
-    : hasRole('CLIENTE') ? 'Cliente'
-    : 'Usuario';
+      : hasRole('CLIENTE') ? 'Cliente'
+        : 'Usuario';
 
   const handleLogout = () => {
     logout();
@@ -76,6 +77,7 @@ export default function Sidebar({ collapsed = false, onToggleCollapse }: Sidebar
         {onToggleCollapse && (
           <button
             onClick={onToggleCollapse}
+            aria-label={collapsed ? "Expandir menú" : "Colapsar menú"}
             className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-slate-200 dark:hover:bg-slate-800/60 transition-colors"
             title={collapsed ? "Expandir menú" : "Colapsar menú"}
           >
@@ -98,6 +100,7 @@ export default function Sidebar({ collapsed = false, onToggleCollapse }: Sidebar
               <li key={to}>
                 <NavLink
                   to={to}
+                  end={to === '/inventario'}
                   title={collapsed ? label : undefined}
                   className={({ isActive }) => cn(
                     'flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors relative group',
@@ -196,6 +199,7 @@ export default function Sidebar({ collapsed = false, onToggleCollapse }: Sidebar
             </div>
             <button
               onClick={handleLogout}
+              aria-label="Cerrar sesión"
               title="Cerrar sesión"
               className="p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:text-red-400 dark:hover:bg-red-950/30 transition-colors shrink-0"
             >

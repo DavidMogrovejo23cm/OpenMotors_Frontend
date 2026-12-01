@@ -5,13 +5,15 @@ import { Link, useSearchParams } from 'react-router-dom';
    ───────────────────────────────────────────── */
 
 import { useEffect, useState, useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
-import { Plus, Search, Pencil, Trash2, Package, AlertTriangle, ShoppingCart, Tags, FolderPlus, Minus, UserCheck, Mail, Camera, ImagePlus } from 'lucide-react';
+import { Plus, Search, Pencil, Trash2, Package, AlertTriangle, ShoppingCart, Tags, FolderPlus, Minus, UserCheck, Mail, Camera, ImagePlus, Power } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import gsap from 'gsap';
-import { productosApi, categoriasApi, usuariosApi, carrosApi, facturasApi, detallesFacturaApi, proveedorContactosApi } from '../../lib/api';
+import { productosApi, categoriasApi, usuariosApi, carrosApi, proveedorContactosApi } from '../../lib/api';
+import { useArchivoPrivadoUrl } from '../../hooks/useArchivoPrivadoUrl';
+import { kardexApi } from '../../lib/tallerApi';
 import { isNativeApp } from '../../lib/platform';
 import { useTheme } from '../../lib/theme';
 import { useAuth } from '../../contexts/AuthContext';
@@ -24,6 +26,17 @@ import Input from '../../components/ui/Input';
 import Badge from '../../components/ui/Badge';
 import Modal from '../../components/ui/Modal';
 import BarcodeCamera from '../../components/inventory/BarcodeCamera';
+import {
+  esStockBajoMinimo,
+  getStockDisponible,
+  itemsVentaParaApi,
+  mergeVentaItems,
+  METODOS_PAGO_VENTA,
+  totalItemsVenta,
+  validarItemsVenta,
+  type MetodoPagoVenta,
+  type VentaItemLinea,
+} from '../../lib/inventarioHelpers';
 
 const schema = z.object({
   nombre:            z.string().min(1, 'Requerido'),
@@ -31,6 +44,7 @@ const schema = z.object({
   codigo_proveedor:  z.string().nullish().transform(v => v || ''),
   codigo_distribuidor: z.string().nullish().transform(v => v || ''),
   codigo_barras: z.string().nullish().transform(v => v || ''),
+  unidad_medida: z.string().nullish().transform(v => (v || 'UNIDAD').toUpperCase()),
   stock_minimo: z.coerce.number().int().min(0),
   codigo_personal:   z.string().nullish().transform(v => v || ''),
   costo:             z.coerce.number({ error: 'El costo debe ser un número válido' }).min(0, 'Inválido'),
@@ -50,10 +64,7 @@ const schema = z.object({
 });
 type Form = z.infer<typeof schema>;
 
-interface VentaExtra {
-  producto: Producto;
-  cantidad: number;
-}
+type VentaExtra = VentaItemLinea;
 
 interface ClienteVenta {
   tipo: 'consumidor_final' | 'puntual' | 'registrado';
@@ -62,6 +73,26 @@ interface ClienteVenta {
   telefono: string;
   correo: string;
   direccion: string;
+}
+
+function ProductoThumb({ ruta, nombre }: { ruta?: string | null; nombre: string }) {
+  const { urlFirmada } = useArchivoPrivadoUrl(ruta);
+  if (!ruta || !urlFirmada) {
+    return (
+      <div className="w-10 h-10 rounded-xl shrink-0 flex items-center justify-center"
+        style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
+        <Package size={16} className="dark:text-white/20 text-slate-900/20" />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={urlFirmada}
+      alt={nombre}
+      className="w-10 h-10 rounded-xl object-cover shrink-0"
+      style={{ border: '1px solid rgba(255,255,255,0.08)' }}
+    />
+  );
 }
 
 function SkeletonRow() {
@@ -118,6 +149,7 @@ export default function InventoryPage() {
   const [sellQty,       setSellQty]       = useState('1');
   const [selling,       setSelling]       = useState(false);
   const [sellExtras,    setSellExtras]    = useState<VentaExtra[]>([]);
+  const [sellMetodoPago, setSellMetodoPago] = useState<MetodoPagoVenta>('EFECTIVO');
   const [sellCliente,   setSellCliente]   = useState<ClienteVenta>({
     tipo: 'consumidor_final',
     nombre: 'Consumidor final',
@@ -147,9 +179,23 @@ export default function InventoryPage() {
   const [sellEmail,     setSellEmail]     = useState('');
   const [vnUsuarios,    setVnUsuarios]    = useState<Usuario[]>([]);
   const [vnExtras,      setVnExtras]      = useState<VentaExtra[]>([]);
+  const [vnMetodoPago,  setVnMetodoPago]  = useState<MetodoPagoVenta>('EFECTIVO');
 
   const [addStockOpen,  setAddStockOpen]  = useState(false);
-  const [addStockVals,  setAddStockVals]  = useState<{ cant: number; costo: number; pvp: number; id_proveedor?: string }>({ cant: 1, costo: 0, pvp: 0 });
+  const [addStockVals,  setAddStockVals]  = useState<{ cant: number; costo: number; pvp: number; motivo: string; registrar_gasto: boolean; id_proveedor?: string }>({ cant: 1, costo: 0, pvp: 0, motivo: 'Reposición de inventario', registrar_gasto: false });
+  const [addingStock,   setAddingStock]   = useState(false);
+  const sellOpKey = useRef(crypto.randomUUID());
+  const vnOpKey   = useRef(crypto.randomUUID());
+  const addStockOpKey = useRef(crypto.randomUUID());
+  const [reenvioPendiente, setReenvioPendiente] = useState<{
+    facturaId: number | null;
+    correo: string;
+    payload: Parameters<typeof productosApi.enviarComprobante>[0];
+  } | null>(null);
+  const [reenviandoComp, setReenviandoComp] = useState(false);
+
+  const getDisponible = getStockDisponible;
+  const isBajoMinimo = esStockBajoMinimo;
 
   const { register, handleSubmit, reset, getValues, setValue, formState: { errors } } = useForm<Form>({
     resolver: zodResolver(schema) as Resolver<Form>,
@@ -213,7 +259,7 @@ export default function InventoryPage() {
     setPreviewUrl(null);
     setEditTarget(null);
     reset({
-      codigo_barras: '', stock_minimo: 2,
+      codigo_barras: '', unidad_medida: 'UNIDAD', stock_minimo: 2,
       nombre: '', descripcion: '', codigo_proveedor: '', costo: 0, pvp: 0, stock: 0, id_categoria: undefined,
       fecha_registro:     new Date().toISOString().slice(0, 10),
       fecha_modificacion: new Date().toISOString().slice(0, 10),
@@ -237,7 +283,7 @@ export default function InventoryPage() {
     setPreviewUrl(null);
     setEditTarget(p);
     reset({
-      codigo_barras: p.codigo_barras || '', stock_minimo: p.stock_minimo ?? 2,
+      codigo_barras: p.codigo_barras || '', unidad_medida: p.unidad_medida || 'UNIDAD', stock_minimo: p.stock_minimo ?? 2,
       nombre: p.nombre || '', descripcion: p.descripcion || '',
       codigo_proveedor: p.codigo_proveedor || '', codigo_personal: p.codigo_personal || '',
       codigo_distribuidor: p.codigo_distribuidor || '',
@@ -258,13 +304,14 @@ export default function InventoryPage() {
         const resBlob = await fetch(base64).then(r => r.blob());
         const compFile = new File([resBlob], imageFile.name || 'foto.jpg', { type: 'image/jpeg' });
         const fd = new FormData();
-        fd.append('file', compFile);
+        fd.append('archivo', compFile);
         const { data: uploadRes } = await productosApi.upload(fd);
         finalUrl = uploadRes.url;
       }
 
-      const submissionData: Record<string, unknown> = { ...data, ruta_imagenproductos: finalUrl };
-      if (editTarget && data.stock === editTarget.stock) delete submissionData.stock;
+      const submissionData: Record<string, unknown> = { ...data, ...(finalUrl ? { ruta_imagenproductos: finalUrl } : {}) };
+      // HU-27: Nunca alterar stock directamente desde PUT /productos/{id}; usar Kardex entrada/salida/ajuste
+      if (editTarget) delete submissionData.stock;
 
       if (editTarget) {
         await productosApi.update(editTarget.id_producto, submissionData);
@@ -348,57 +395,26 @@ export default function InventoryPage() {
     finally { setSavingProv(false); }
   };
 
-  const mergeVentaItems = (base: Producto, qty: number, extras: VentaExtra[]) => {
-    const map = new Map<number, { producto: Producto; cantidad: number }>();
-    map.set(base.id_producto, { producto: base, cantidad: qty });
-    extras.forEach(({ producto, cantidad }) => {
-      const prev = map.get(producto.id_producto);
-      map.set(producto.id_producto, {
-        producto,
-        cantidad: (prev?.cantidad ?? 0) + Math.max(0, Number(cantidad) || 0),
-      });
-    });
-    return Array.from(map.values()).filter(i => i.cantidad > 0);
-  };
-
-  const validarItemsVenta = (items: { producto: Producto; cantidad: number }[]) => {
-    if (items.length === 0) return 'Agrega al menos un producto';
-    for (const item of items) {
-      if (!Number.isInteger(item.cantidad) || item.cantidad <= 0) return `Cantidad invalida: ${item.producto.nombre}`;
-      if (item.cantidad > item.producto.stock) return `Solo hay ${item.producto.stock} unidades de ${item.producto.nombre}`;
-    }
-    return null;
-  };
-
-  const itemsParaApi = (items: { producto: Producto; cantidad: number }[]) =>
-    items.map(({ producto, cantidad }) => ({
-      idProducto: producto.id_producto,
-      cantidad,
-      nombreProducto: producto.nombre,
-      codigoProducto: producto.codigo_personal,
-      codigoDistribuidor: producto.codigo_distribuidor,
-      pvp: producto.pvp,
-      subtotal: cantidad * producto.pvp,
-    }));
-
-  const totalItems = (items: { producto: Producto; cantidad: number }[]) =>
-    items.reduce((sum, item) => sum + item.cantidad * item.producto.pvp, 0);
+  const itemsParaApi = itemsVentaParaApi;
+  const totalItems = totalItemsVenta;
 
   const addExtra = (
     idProducto: number,
     setter: Dispatch<SetStateAction<VentaExtra[]>>,
     excludedId?: number,
+    opKeyRef?: { current: string },
   ) => {
     const producto = productos.find(p => p.id_producto === idProducto);
-    if (!producto || producto.id_producto === excludedId || producto.stock <= 0) return;
+    if (!producto || producto.id_producto === excludedId || producto.activo === false || getDisponible(producto) <= 0) return;
     setter(prev => prev.some(x => x.producto.id_producto === producto.id_producto)
       ? prev
       : [...prev, { producto, cantidad: 1 }]);
+    if (opKeyRef) opKeyRef.current = crypto.randomUUID();
   };
 
   /* ─── Venta directa: baja stock sin crear orden ─── */
   const confirmSell = async () => {
-    if (!sellTarget) return;
+    if (!sellTarget || selling) return;
     const qty = parseInt(sellQty, 10);
     const items = mergeVentaItems(sellTarget, qty, sellExtras);
     const itemError = validarItemsVenta(items);
@@ -416,7 +432,10 @@ export default function InventoryPage() {
         items:      itemsParaApi(items),
         idUsuario:  user.id_usuario,
         cliente,
+        metodo_pago: sellMetodoPago,
+        id_operacion: sellOpKey.current,
       });
+      sellOpKey.current = crypto.randomUUID();
       const venta = ventaRes.data as { idFactura?: number; id_factura?: number };
       const facturaId = venta.idFactura ?? venta.id_factura ?? null;
       let emailOk: boolean | null = null;
@@ -439,13 +458,26 @@ export default function InventoryPage() {
         }
       }
       toast.success(`Venta registrada · ${qty} u. de ${sellTarget.nombre}`);
-      if (emailOk === false) {
-        toast.warning('La venta quedó registrada, pero el comprobante no se pudo enviar.');
-      }
       setSellTarget(null); setSellQty('1'); setSellEmail(''); setSellExtras([]);
       fetchData();
-      // Navegar al comprobante de venta para verlo e imprimirlo
-      if (facturaId) {
+      if (emailOk === false && (cliente.correo ?? '').trim()) {
+        const fecha = new Date().toLocaleDateString('es-ES', { day: '2-digit', month: 'long', year: 'numeric' });
+        setReenvioPendiente({
+          facturaId,
+          correo: cliente.correo,
+          payload: {
+            correo: cliente.correo,
+            nombreCliente: cliente.nombre || 'Consumidor final',
+            items: itemsParaApi(items),
+            total,
+            fecha,
+            idFactura: facturaId,
+            referencia: facturaId ? `FAC-${String(facturaId).padStart(5, '0')}` : undefined,
+            cliente,
+          },
+        });
+        toast.warning('La venta quedó guardada, pero el correo falló. Puedes reenviar el comprobante sin repetir la venta.');
+      } else if (facturaId) {
         navigate(`/invoice/f_${facturaId}`);
       }
     } catch (err) { toast.error(getErrorMsg(err)); }
@@ -522,7 +554,7 @@ export default function InventoryPage() {
 
   /* ─── Venta Normal: confirmar venta ─── */
   const confirmVentaNormal = async () => {
-    if (!vnTarget || !vnCliente) return;
+    if (!vnTarget || !vnCliente || vnSending) return;
     const qty = parseInt(vnQty, 10);
     const items = mergeVentaItems(vnTarget, qty, vnExtras);
     const itemError = validarItemsVenta(items);
@@ -542,7 +574,10 @@ export default function InventoryPage() {
         items: itemsParaApi(items),
         idUsuario: vnCliente.id_usuario,
         cliente,
+        metodo_pago: vnMetodoPago,
+        id_operacion: vnOpKey.current,
       });
+      vnOpKey.current = crypto.randomUUID();
       const venta = ventaRes.data as { idFactura?: number; id_factura?: number };
       const facturaId = venta.idFactura ?? venta.id_factura ?? null;
       let emailOk: boolean | null = null;
@@ -565,93 +600,48 @@ export default function InventoryPage() {
         }
       }
       toast.success(`Venta registrada · ${items.length} producto${items.length === 1 ? '' : 's'} → ${vnCliente.nombre}`);
-      if (emailOk === false) {
-        toast.warning('La venta quedó registrada, pero el comprobante no se pudo enviar. Revisa la configuración de correo.');
-      }
       if (!facturaId) {
         toast.warning('La venta se registró, pero no se pudo abrir el comprobante porque no se creó la factura.');
       }
       setVnSending(false);
       setVnTarget(null); setVnStep('search'); setVnQuery(''); setVnCliente(null); setVnQty('1'); setVnExtras([]);
       fetchData();
-      if (facturaId) navigate(`/invoice/f_${facturaId}`);
-      return;
+      if (emailOk === false && vnCliente.correo) {
+        const fecha = new Date().toLocaleDateString('es-ES', { day: '2-digit', month: 'long', year: 'numeric' });
+        setReenvioPendiente({
+          facturaId,
+          correo: vnCliente.correo,
+          payload: {
+            correo: vnCliente.correo,
+            nombreCliente: vnCliente.nombre,
+            items: itemsParaApi(items),
+            total,
+            fecha,
+            idFactura: facturaId,
+            referencia: facturaId ? `FAC-${String(facturaId).padStart(5, '0')}` : undefined,
+            cliente,
+          },
+        });
+        toast.warning('La venta quedó guardada, pero el correo falló. Puedes reenviar el comprobante sin repetir la venta.');
+      } else if (facturaId) {
+        navigate(`/invoice/f_${facturaId}`);
+      }
     } catch (err) {
       toast.error(getErrorMsg(err));
       setVnSending(false);
-      return;
     }
-    if (isNaN(qty) || qty <= 0) { toast.error('Cantidad inválida'); return; }
-    if (qty > vnTarget.stock) { toast.error(`Solo hay ${vnTarget.stock} unidades en stock`); return; }
-    setVnSending(true);
-    const today = new Date().toISOString().slice(0, 10);
-    const total = qty * vnTarget.pvp;
+  };
+
+  /* ─── Activar / Desactivar producto (HU-27) ─── */
+  const toggleProductoActivo = async (p: Producto) => {
     try {
-      /* 1. Descontar stock */
-      await productosApi.update(vnTarget.id_producto, {
-        ...vnTarget,
-        stock:              vnTarget.stock - qty,
-        fecha_modificacion: today,
-      });
-
-      /* 2. Crear factura + detalle (queda registrado para historial de cliente) */
-      let facturaId: number | null = null;
-      try {
-        const facRes = await facturasApi.create({
-          fecha_emision: today,
-          id_usuario:    vnCliente.id_usuario,
-          costo_total:   total,
-        });
-        const factura = facRes.data as { id_factura?: number; idFactura?: number };
-        facturaId = factura.id_factura ?? factura.idFactura ?? null;
-        if (facturaId) {
-          await detallesFacturaApi.create({
-            id_factura:  facturaId,
-            id_producto: vnTarget.id_producto,
-            cantidad:    qty,
-            subtotal:    total,
-            descripcion: vnTarget.nombre,
-          });
-        }
-      } catch { /* factura opcional — no bloquea la venta */ }
-
-      /* 3. Enviar comprobante por email (siempre, si el cliente tiene correo) */
-      let emailOk: boolean | null = null;
-      if (vnCliente.correo) {
-        const fecha = new Date().toLocaleDateString('es-ES', { day: '2-digit', month: 'long', year: 'numeric' });
-        try {
-          const comprobante = await productosApi.enviarComprobante({
-            correo:         vnCliente.correo,
-            nombreCliente:  vnCliente.nombre,
-            nombreProducto: vnTarget.nombre,
-            codigoProducto: vnTarget.codigo_personal,
-            cantidad:       qty,
-            pvp:            vnTarget.pvp,
-            total,
-            fecha,
-            idFactura:      facturaId,
-            referencia:     facturaId ? `FAC-${String(facturaId).padStart(5, '0')}` : undefined,
-          });
-          emailOk = Boolean((comprobante.data as { sent?: boolean })?.sent);
-        } catch {
-          emailOk = false;
-        }
-      }
-
-      toast.success(`Venta registrada · ${qty} u. de ${vnTarget.nombre} → ${vnCliente.nombre}`);
-      if (emailOk === false) {
-        toast.warning('La venta quedó registrada, pero el comprobante no se pudo enviar. Revisa la configuración de correo.');
-      }
-      if (!facturaId) {
-        toast.warning('La venta se registró, pero no se pudo abrir el comprobante porque no se creó la factura.');
-      }
-      setVnTarget(null); setVnStep('search'); setVnQuery(''); setVnCliente(null); setVnQty('1');
+      const next = p.activo === false;
+      await productosApi.cambiarEstado(p.id_producto, next);
+      toast.success(next ? `Producto "${p.nombre}" reactivado` : `Producto "${p.nombre}" desactivado`);
       fetchData();
-      if (facturaId) {
-        navigate(`/invoice/f_${facturaId}`);
-      }
-    } catch (err) { toast.error(getErrorMsg(err)); }
-    finally { setVnSending(false); }
+    } catch (err) {
+      toast.error(getErrorMsg(err));
+    }
   };
 
   /* ─── Fotos ─── */
@@ -670,12 +660,11 @@ export default function InventoryPage() {
       const resBlob = await fetch(base64).then(r => r.blob());
       const compFile = new File([resBlob], file.name || 'foto.jpg', { type: 'image/jpeg' });
       const fd = new FormData();
-      fd.append('file', compFile);
+      fd.append('archivo', compFile);
       const { data: uploadRes } = await productosApi.upload(fd);
-      await productosApi.update(id, { 
-        ...photoTarget,
-        ruta_imagenproductos: uploadRes.url 
-      } as unknown as Record<string, unknown>);
+      await productosApi.update(id, {
+        ruta_imagenproductos: uploadRes.url,
+      });
       toast.success('Foto de producto actualizada');
       fetchData();
     } catch (err) {
@@ -703,19 +692,19 @@ export default function InventoryPage() {
     const matchStock =
       stockView === 'all' ? true :
       stockView === 'out' ? p.stock === 0 :
-      stockView === 'low' ? (p.stock > 0 && p.stock <= 5) :
-      /* ok */              p.stock > 5;
+      stockView === 'low' ? isBajoMinimo(p) :
+      /* ok */              p.stock > (p.stock_minimo ?? 2);
     return matchQ && matchCat && matchStock;
   });
 
-  /* KPI cards */
-  const lowStock  = productos.filter((p) => p.stock > 0 && p.stock <= 5).length;
-  const outStock  = productos.filter((p) => p.stock === 0).length;
+  /* KPI cards (unificados con stock_minimo real del producto) */
+  const lowStock  = productos.filter((p) => p.activo !== false && isBajoMinimo(p)).length;
+  const outStock  = productos.filter((p) => p.activo !== false && p.stock === 0).length;
 
-  const stockVariant = (stock: number): 'success' | 'warning' | 'danger' => {
-    if (stock > 10) return 'success';
-    if (stock > 0)  return 'warning';
-    return 'danger';
+  const stockVariant = (p: Producto): 'success' | 'warning' | 'danger' => {
+    if (p.stock === 0) return 'danger';
+    if (isBajoMinimo(p)) return 'warning';
+    return 'success';
   };
 
   return (
@@ -731,20 +720,78 @@ export default function InventoryPage() {
           <p className="dark:text-white/35 text-slate-900/35 text-sm mt-1">{productos.length} productos registrados</p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          {canEdit && <Link to="/inventario/escaneo?tipo=entrada" className="gm-input-d">Escanear entrada (+)</Link>}
-          {(isAdmin || user?.permisos?.includes('inventario_consumos')) && <Link to="/inventario/escaneo?tipo=salida" className="gm-input-d">Escanear salida (−)</Link>}
+          {canEdit && (
+            <Link to="/inventario/escaneo?tipo=entrada" className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-sm font-bold hover:bg-emerald-500/20">
+              Recibir productos
+            </Link>
+          )}
+          {isAdmin && (
+            <Link to="/inventario/escaneo?tipo=venta" className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-gm-red/40 bg-red-500/10 text-gm-red text-sm font-bold hover:bg-red-500/20">
+              Vender productos
+            </Link>
+          )}
+          {(isAdmin || user?.permisos?.includes('inventario_consumos')) && (
+            <Link to="/inventario/escaneo?tipo=salida" className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-orange-500/40 bg-orange-500/10 text-orange-600 dark:text-orange-400 text-sm font-bold hover:bg-orange-500/20">
+              Usar en una orden
+            </Link>
+          )}
           {canEdit && (<Button variant="secondary" icon={<Tags size={15} />} onClick={() => setCatModalOpen(true)}>Categorías</Button>)}
           {canEdit && (<Button icon={<Plus size={15} />} onClick={openCreate}>Nuevo producto</Button>)}
         </div>
       </div>
 
+      {/* Banner de reenvío seguro de comprobante si falló el correo tras guardar la venta */}
+      {reenvioPendiente && (
+        <div role="status" className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-sm">
+            <p className="font-bold">
+              Venta guardada{reenvioPendiente.facturaId ? ` (#FAC-${String(reenvioPendiente.facturaId).padStart(5, '0')})` : ''}, pero el envío del correo a <strong>{reenvioPendiente.correo}</strong> falló.
+            </p>
+            <p className="text-xs opacity-80">Puedes reenviar el comprobante sin volver a registrar la venta ni descontar existencias.</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              loading={reenviandoComp}
+              icon={<Mail size={14} />}
+              onClick={async () => {
+                setReenviandoComp(true);
+                try {
+                  const r = (await productosApi.enviarComprobante(reenvioPendiente.payload)).data as { sent?: boolean };
+                  if (r.sent) {
+                    toast.success(`Comprobante reenviado a ${reenvioPendiente.correo}`);
+                    setReenvioPendiente(null);
+                  } else {
+                    toast.warning('El correo volvió a fallar; la venta sigue guardada y puedes imprimirla.');
+                  }
+                } catch (err) {
+                  toast.error(getErrorMsg(err));
+                } finally {
+                  setReenviandoComp(false);
+                }
+              }}
+            >
+              Reenviar comprobante
+            </Button>
+            {reenvioPendiente.facturaId && (
+              <Button type="button" variant="secondary" onClick={() => navigate(`/invoice/f_${reenvioPendiente.facturaId}`)}>
+                Ver comprobante
+              </Button>
+            )}
+            <button type="button" className="text-xs underline opacity-70" onClick={() => setReenvioPendiente(null)}>
+              Cerrar
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ─── KPI mini cards (clic = filtrar la tabla) ─── */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {([
           { view: 'all', label: 'Todos',        value: productos.length, color: 'text-blue-400',    borderActive: 'rgba(59,130,246,0.5)',  warn: false },
-          { view: 'ok',  label: 'Stock OK (>5)', value: productos.filter(p => p.stock > 5).length, color: 'text-emerald-400', borderActive: 'rgba(16,185,129,0.5)', warn: false },
-          { view: 'low', label: 'Stock bajo (≤5)', value: lowStock,      color: 'text-amber-400',   borderActive: 'rgba(245,158,11,0.5)',  warn: lowStock > 0 },
-          { view: 'out', label: 'Sin stock',     value: outStock,        color: 'text-gm-red',      borderActive: 'rgba(225,20,40,0.5)',   warn: outStock > 0 },
+          { view: 'ok',  label: 'Stock OK',     value: productos.filter(p => p.activo !== false && p.stock > (p.stock_minimo ?? 2)).length, color: 'text-emerald-400', borderActive: 'rgba(16,185,129,0.5)', warn: false },
+          { view: 'low', label: 'Bajo mínimo',  value: lowStock,      color: 'text-amber-400',   borderActive: 'rgba(245,158,11,0.5)',  warn: lowStock > 0 },
+          { view: 'out', label: 'Sin stock',    value: outStock,        color: 'text-gm-red',      borderActive: 'rgba(225,20,40,0.5)',   warn: outStock > 0 },
         ] as const).map(({ view, label, value, color, borderActive, warn }) => {
           const isActive = stockView === view;
           return (
@@ -829,22 +876,15 @@ export default function InventoryPage() {
                     <tr key={p.id_producto}>
                       <td>
                         <div className="flex items-center gap-3">
-                          {p.ruta_imagenproductos ? (
-                            <img
-                              src={p.ruta_imagenproductos}
-                              alt={p.nombre}
-                              className="w-10 h-10 rounded-xl object-cover shrink-0"
-                              style={{ border: '1px solid rgba(255,255,255,0.08)' }}
-                            />
-                          ) : (
-                            <div className="w-10 h-10 rounded-xl shrink-0 flex items-center justify-center"
-                              style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
-                              <Package size={16} className="dark:text-white/20 text-slate-900/20" />
-                            </div>
-                          )}
+                          <ProductoThumb ruta={p.ruta_imagenproductos} nombre={p.nombre} />
                           <div>
-                            <p className="font-semibold dark:text-white/85 text-slate-900/85">{p.nombre}</p>
-                            <p className="text-[11px] dark:text-white/30 text-slate-900/30 truncate max-w-[140px] mt-0.5">{p.descripcion}</p>
+                            <p className="font-semibold dark:text-white/85 text-slate-900/85 flex items-center gap-1.5">
+                              {p.nombre}
+                              {p.activo === false && <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-500/20 text-slate-400">Inactivo</span>}
+                            </p>
+                            <p className="text-[11px] dark:text-white/30 text-slate-900/30 truncate max-w-[160px] mt-0.5">
+                              {p.unidad_medida || 'UNIDAD'}{p.descripcion ? ` · ${p.descripcion}` : ''}
+                            </p>
                           </div>
                         </div>
                       </td>
@@ -876,30 +916,36 @@ export default function InventoryPage() {
                         <Badge>{catName(p.id_categoria)}</Badge>
                       </td>
                       <td>
-                        <Badge variant={stockVariant(p.stock)}>{p.stock} u.</Badge>
+                        <div className="flex flex-col gap-0.5">
+                          <Badge variant={stockVariant(p)}>En bodega: {p.stock} {p.unidad_medida === 'LITRO' ? 'L' : 'u.'}</Badge>
+                          <span className="text-[11px] dark:text-white/55 text-slate-700 font-medium">
+                            Disponible: {getDisponible(p)}{(p.stock_reservado ?? 0) > 0 ? ` · Apartado: ${p.stock_reservado}` : ''} · Mín: {p.stock_minimo ?? 2}
+                          </span>
+                        </div>
                       </td>
                       <td className="dark:text-white/45 text-slate-900/45 tabular-nums">{fmtMoney(p.costo)}</td>
                       <td className="font-bold dark:text-white/85 text-slate-900/85 tabular-nums">{fmtMoney(p.pvp)}</td>
                       <td>
                         <div className="flex items-center gap-1.5">
                           {isAdmin && (<button
-                            onClick={() => { setSellTarget(p); setSellQty('1'); }}
+                            onClick={() => { sellOpKey.current = crypto.randomUUID(); setSellTarget(p); setSellQty('1'); }}
                             className="icon-btn"
                             title="Venta rápida (sin cliente)"
-                            disabled={p.stock <= 0}
-                            style={p.stock <= 0 ? { opacity: 0.3, cursor: 'not-allowed' } : { color: '#10B981' }}
+                            disabled={p.activo === false || getDisponible(p) <= 0}
+                            style={p.activo === false || getDisponible(p) <= 0 ? { opacity: 0.3, cursor: 'not-allowed' } : { color: '#10B981' }}
                           >
                             <ShoppingCart size={13} />
                           </button>)}
                           {isAdmin && (<button
                             onClick={() => {
+                              vnOpKey.current = crypto.randomUUID();
                               setVnTarget(p); setVnStep('search'); setVnQuery('');
                               setVnCliente(null); setVnNotFound(false); setVnQty('1');
                             }}
                             className="icon-btn"
                             title="Venta Normal (con cliente registrado)"
-                            disabled={p.stock <= 0}
-                            style={p.stock <= 0 ? { opacity: 0.3, cursor: 'not-allowed' } : { color: '#60A5FA' }}
+                            disabled={p.activo === false || getDisponible(p) <= 0}
+                            style={p.activo === false || getDisponible(p) <= 0 ? { opacity: 0.3, cursor: 'not-allowed' } : { color: '#60A5FA' }}
                           >
                             <UserCheck size={13} />
                           </button>)}
@@ -914,6 +960,14 @@ export default function InventoryPage() {
                           </button>)}
                           {canEdit && (<button onClick={() => openEdit(p)} className="icon-btn" title="Editar">
                             <Pencil size={13} />
+                          </button>)}
+                          {canEdit && (<button
+                            onClick={() => toggleProductoActivo(p)}
+                            className="icon-btn"
+                            title={p.activo === false ? 'Reactivar producto' : 'Desactivar producto'}
+                            style={{ color: p.activo === false ? '#10B981' : '#F59E0B' }}
+                          >
+                            <Power size={13} />
                           </button>)}
                           {isAdmin && (<button onClick={() => setDeleteTarget(p)} className="icon-btn danger" title="Eliminar">
                             <Trash2 size={13} />
@@ -953,152 +1007,180 @@ export default function InventoryPage() {
             toast.error('Revisa los campos del formulario');
           }
         })} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <Input label="Nombre" placeholder="Nombre del producto" error={errors.nombre?.message} {...register('nombre')} />
-            <Input label="Código personal" placeholder="COD-001" error={errors.codigo_personal?.message} {...register('codigo_personal')} />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Input label="Nombre del producto *" placeholder="Ej. Filtro de aceite" error={errors.nombre?.message} {...register('nombre')} />
+            <div>
+              <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Categoría *</label>
+              <select className="gm-select-d w-full" {...register('id_categoria')}>
+                <option value="">Seleccionar categoría</option>
+                {categorias.map((c) => (
+                  <option key={c.id_categoria} value={c.id_categoria}>{c.nombre}</option>
+                ))}
+              </select>
+              {errors.id_categoria && <p className="text-xs text-gm-red mt-1">{errors.id_categoria.message}</p>}
+            </div>
           </div>
-          <div className="grid sm:grid-cols-2 gap-4"><div className="space-y-2"><Input label="Código de barras" placeholder="Escanea o escribe el código único" error={errors.codigo_barras?.message} {...register('codigo_barras')} /><Button type="button" variant="secondary" icon={<Camera size={16} />} disabled={saving || barcodeCameraOpen} onClick={() => setBarcodeCameraOpen(true)}>Leer etiqueta con teléfono</Button></div><Input label="Existencia mínima" type="number" min={0} step={1} error={errors.stock_minimo?.message} {...register('stock_minimo')} /></div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Input label="Código de barras" placeholder="Escanea o escribe el código único" error={errors.codigo_barras?.message} {...register('codigo_barras')} />
+              <Button type="button" variant="secondary" icon={<Camera size={16} />} disabled={saving || barcodeCameraOpen} onClick={() => setBarcodeCameraOpen(true)}>Leer etiqueta con cámara</Button>
+            </div>
+            <Input label="Código interno *" placeholder="COD-001" error={errors.codigo_personal?.message} {...register('codigo_personal')} />
+          </div>
           {modalOpen && barcodeCameraOpen && <BarcodeCamera onClose={() => setBarcodeCameraOpen(false)} onRead={code => { setValue('codigo_barras', code, { shouldDirty: true, shouldValidate: true }); setBarcodeCameraOpen(false); toast.success('Código leído. Guarda el producto para asociar su etiqueta.'); }} />}
-          <Input label="Código del distribuidor" placeholder="Ej. MT09 / código de compra IMMER" error={errors.codigo_distribuidor?.message} {...register('codigo_distribuidor')} />
-          <div>
-            <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5 flex justify-between items-center">
-              <span>Proveedor</span>
-              <button type="button" onClick={() => setProvModalOpen(true)} className="text-[11px] text-gm-red hover:underline font-bold bg-transparent border-none p-0 cursor-pointer transition-transform hover:scale-105">
-                + Crear proveedor
-              </button>
-            </label>
-            <select
-              className="gm-input-d w-full"
-              {...register('codigo_proveedor')}
-            >
-              <option value="" className="dark:bg-[#131318] dark:text-white bg-white text-black">-- Sin proveedor --</option>
-              {proveedores.map(pr => (
-                <option key={pr.codigo} value={pr.codigo} className="dark:bg-[#131318] dark:text-white bg-white text-black">
-                  {pr.nombre} (RUC/Prov. {pr.codigo})
-                </option>
-              ))}
-            </select>
-          </div>
-          <Input label="Descripción" placeholder="Describe el producto" error={errors.descripcion?.message} {...register('descripcion')} />
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Input label="Costo ($)" type="number" step="0.01" placeholder="0.00" error={errors.costo?.message} {...register('costo')} />
-            <Input label="PVP ($)" type="number" step="0.01" placeholder="0.00" error={errors.pvp?.message} {...register('pvp')} />
+            <Input label="Precio de venta ($)" type="number" step="0.01" placeholder="0.00" error={errors.pvp?.message} {...register('pvp')} />
             <div>
               <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5 flex justify-between items-center">
-                <span>Stock</span>
+                <span>{editTarget ? 'En bodega' : 'Existencia inicial'}</span>
                 {editTarget && (
                   <button type="button" onClick={() => {
+                    addStockOpKey.current = crypto.randomUUID();
                     setAddStockVals({
                       cant: 1,
                       costo: Number(getValues('costo') || 0),
-                      pvp: Number(getValues('pvp') || 0)
+                      pvp: Number(getValues('pvp') || 0),
+                      motivo: 'Reposición de inventario',
+                      registrar_gasto: false,
+                      id_proveedor: getValues('codigo_proveedor') || '',
                     });
                     setAddStockOpen(true);
                   }} className="text-[11px] text-gm-red hover:underline font-bold bg-transparent border-none p-0 cursor-pointer transition-transform hover:scale-105">
-                    + Añadir
+                    + Recibir unidades
                   </button>
                 )}
               </label>
               <input 
                 type="number" 
                 placeholder="0"
-                className="gm-input-d w-full"
+                disabled={!!editTarget}
+                title={editTarget ? 'Para sumar o restar unidades usa "+ Recibir unidades" o "Movimientos y ventas por código"' : undefined}
+                className="gm-input-d w-full disabled:opacity-60"
                 {...register('stock')} 
               />
+              {editTarget && <p className="text-[10px] dark:text-white/35 text-slate-500 mt-1">Se modifica mediante entradas, ventas o ajustes con registro</p>}
               {errors.stock && <p className="text-xs text-gm-red mt-1">{errors.stock.message}</p>}
             </div>
           </div>
-          <div>
-            <label className="text-sm font-medium block mb-1.5" style={{ color: isDark ? 'rgba(255,255,255,0.7)' : 'rgba(21,21,27,0.6)' }}>Foto del producto (opcional)</label>
-            <div className="flex gap-2 mb-2">
-              {/* Botón Cámara */}
-              <button
-                type="button"
-                onClick={() => {
-                  if (isNativeApp) {
-                    import('@capacitor/camera').then(({ Camera: CapCamera, CameraResultType, CameraSource }) => {
-                      CapCamera.getPhoto({ quality: 70, width: 720, resultType: CameraResultType.DataUrl, source: CameraSource.Camera })
-                        .then(photo => {
-                          if (photo.dataUrl) {
-                            setPreviewUrl(photo.dataUrl);
-                            // Create a File from dataUrl for comprimirImagen compatibility
-                            fetch(photo.dataUrl).then(r => r.blob()).then(blob => {
-                              setImageFile(new File([blob], 'camera.jpg', { type: 'image/jpeg' }));
-                            });
-                          }
-                        }).catch(() => {});
-                    }).catch(() => {
-                      // Fallback: open file input with capture
-                      const inp = document.createElement('input');
-                      inp.type = 'file'; inp.accept = 'image/*'; inp.capture = 'environment';
-                      inp.onchange = () => { const f = inp.files?.[0]; if (f) { setImageFile(f); setPreviewUrl(URL.createObjectURL(f)); } };
-                      inp.click();
-                    });
-                  } else {
-                    const inp = document.createElement('input');
-                    inp.type = 'file'; inp.accept = 'image/*'; inp.capture = 'environment';
-                    inp.onchange = () => { const f = inp.files?.[0]; if (f) { setImageFile(f); setPreviewUrl(URL.createObjectURL(f)); } };
-                    inp.click();
-                  }
-                }}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-all hover:scale-105"
-                style={{ background: '#E11428', color: '#fff' }}
-              >
-                <Camera size={14} /> Cámara
-              </button>
-              {/* Botón Galería / Archivos */}
-              <button
-                type="button"
-                onClick={() => {
-                  if (isNativeApp) {
-                    import('@capacitor/camera').then(({ Camera: CapCamera, CameraResultType, CameraSource }) => {
-                      CapCamera.getPhoto({ quality: 70, width: 720, resultType: CameraResultType.DataUrl, source: CameraSource.Photos })
-                        .then(photo => {
-                          if (photo.dataUrl) {
-                            setPreviewUrl(photo.dataUrl);
-                            fetch(photo.dataUrl).then(r => r.blob()).then(blob => {
-                              setImageFile(new File([blob], 'gallery.jpg', { type: 'image/jpeg' }));
-                            });
-                          }
-                        }).catch(() => {});
-                    }).catch(() => {
-                      const inp = document.createElement('input');
-                      inp.type = 'file'; inp.accept = 'image/*';
-                      inp.onchange = () => { const f = inp.files?.[0]; if (f) { setImageFile(f); setPreviewUrl(URL.createObjectURL(f)); } };
-                      inp.click();
-                    });
-                  } else {
-                    const inp = document.createElement('input');
-                    inp.type = 'file'; inp.accept = 'image/*';
-                    inp.onchange = () => { const f = inp.files?.[0]; if (f) { setImageFile(f); setPreviewUrl(URL.createObjectURL(f)); } };
-                    inp.click();
-                  }
-                }}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-all hover:scale-105"
-                style={{ background: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)', color: isDark ? '#fff' : '#333', border: isDark ? '1px solid rgba(255,255,255,0.1)' : '1px solid #ddd' }}
-              >
-                <ImagePlus size={14} /> Galería
-              </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Input label="Alerta cuando queden menos de" type="number" min={0} step={1} error={errors.stock_minimo?.message} {...register('stock_minimo')} />
+            <div>
+              <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Presentación / unidad</label>
+              <select className="gm-input-d w-full" {...register('unidad_medida')}>
+                {['UNIDAD', 'JUEGO', 'KIT', 'LITRO', 'GALON', 'METRO', 'CAJA', 'PAR'].map((u) => (
+                  <option key={u} value={u}>{u}</option>
+                ))}
+              </select>
             </div>
-            {previewUrl && (
-              <div className="relative inline-block">
-                <img src={previewUrl} alt="Preview" className="h-20 rounded-lg object-cover border" style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#ddd' }} />
-                <button type="button" onClick={() => { setPreviewUrl(null); setImageFile(null); }}
-                  className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full flex items-center justify-center dark:text-white text-slate-900 text-[10px] font-bold"
-                  style={{ background: '#E11428' }}>✕</button>
+          </div>
+          <details className="rounded-xl border dark:border-white/10 border-slate-200 p-3 space-y-3">
+            <summary className="text-xs font-bold cursor-pointer dark:text-white/75 text-slate-700">
+              Opciones adicionales (proveedor, código distribuidor, descripción y foto)
+            </summary>
+            <div className="space-y-4 pt-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Input label="Código del distribuidor" placeholder="Ej. MT09" error={errors.codigo_distribuidor?.message} {...register('codigo_distribuidor')} />
+                <div>
+                  <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5 flex justify-between items-center">
+                    <span>Proveedor</span>
+                    <button type="button" onClick={() => setProvModalOpen(true)} className="text-[11px] text-gm-red hover:underline font-bold bg-transparent border-none p-0 cursor-pointer transition-transform hover:scale-105">
+                      + Crear proveedor
+                    </button>
+                  </label>
+                  <select
+                    className="gm-input-d w-full"
+                    {...register('codigo_proveedor')}
+                  >
+                    <option value="" className="dark:bg-[#131318] dark:text-white bg-white text-black">-- Sin proveedor --</option>
+                    {proveedores.map(pr => (
+                      <option key={pr.codigo} value={pr.codigo} className="dark:bg-[#131318] dark:text-white bg-white text-black">
+                        {pr.nombre} (RUC/Prov. {pr.codigo})
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
-            )}
-          </div>
-          <div>
-            <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Categoría</label>
-            <select className="gm-select-d w-full" {...register('id_categoria')}>
-              <option value="">Seleccionar categoría</option>
-              {categorias.map((c) => (
-                <option key={c.id_categoria} value={c.id_categoria}>{c.nombre}</option>
-              ))}
-            </select>
-            {errors.id_categoria && <p className="text-xs text-gm-red mt-1">{errors.id_categoria.message}</p>}
-          </div>
+              <Input label="Descripción" placeholder="Describe el producto (opcional)" error={errors.descripcion?.message} {...register('descripcion')} />
+              <div>
+                <label className="text-sm font-medium block mb-1.5" style={{ color: isDark ? 'rgba(255,255,255,0.7)' : 'rgba(21,21,27,0.6)' }}>Foto del producto (opcional)</label>
+                <div className="flex gap-2 mb-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isNativeApp) {
+                        import('@capacitor/camera').then(({ Camera: CapCamera, CameraResultType, CameraSource }) => {
+                          CapCamera.getPhoto({ quality: 70, width: 720, resultType: CameraResultType.DataUrl, source: CameraSource.Camera })
+                            .then(photo => {
+                              if (photo.dataUrl) {
+                                setPreviewUrl(photo.dataUrl);
+                                fetch(photo.dataUrl).then(r => r.blob()).then(blob => {
+                                  setImageFile(new File([blob], 'camera.jpg', { type: 'image/jpeg' }));
+                                });
+                              }
+                            }).catch(() => {});
+                        }).catch(() => {
+                          const inp = document.createElement('input');
+                          inp.type = 'file'; inp.accept = 'image/*'; inp.capture = 'environment';
+                          inp.onchange = () => { const f = inp.files?.[0]; if (f) { setImageFile(f); setPreviewUrl(URL.createObjectURL(f)); } };
+                          inp.click();
+                        });
+                      } else {
+                        const inp = document.createElement('input');
+                        inp.type = 'file'; inp.accept = 'image/*'; inp.capture = 'environment';
+                        inp.onchange = () => { const f = inp.files?.[0]; if (f) { setImageFile(f); setPreviewUrl(URL.createObjectURL(f)); } };
+                        inp.click();
+                      }
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-all hover:scale-105"
+                    style={{ background: '#E11428', color: '#fff' }}
+                  >
+                    <Camera size={14} /> Cámara
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isNativeApp) {
+                        import('@capacitor/camera').then(({ Camera: CapCamera, CameraResultType, CameraSource }) => {
+                          CapCamera.getPhoto({ quality: 70, width: 720, resultType: CameraResultType.DataUrl, source: CameraSource.Photos })
+                            .then(photo => {
+                              if (photo.dataUrl) {
+                                setPreviewUrl(photo.dataUrl);
+                                fetch(photo.dataUrl).then(r => r.blob()).then(blob => {
+                                  setImageFile(new File([blob], 'gallery.jpg', { type: 'image/jpeg' }));
+                                });
+                              }
+                            }).catch(() => {});
+                        }).catch(() => {
+                          const inp = document.createElement('input');
+                          inp.type = 'file'; inp.accept = 'image/*';
+                          inp.onchange = () => { const f = inp.files?.[0]; if (f) { setImageFile(f); setPreviewUrl(URL.createObjectURL(f)); } };
+                          inp.click();
+                        });
+                      } else {
+                        const inp = document.createElement('input');
+                        inp.type = 'file'; inp.accept = 'image/*';
+                        inp.onchange = () => { const f = inp.files?.[0]; if (f) { setImageFile(f); setPreviewUrl(URL.createObjectURL(f)); } };
+                        inp.click();
+                      }
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-all hover:scale-105"
+                    style={{ background: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)', color: isDark ? '#fff' : '#333', border: isDark ? '1px solid rgba(255,255,255,0.1)' : '1px solid #ddd' }}
+                  >
+                    <ImagePlus size={14} /> Galería
+                  </button>
+                </div>
+                {previewUrl && (
+                  <div className="relative inline-block">
+                    <img src={previewUrl} alt="Preview" className="h-20 rounded-lg object-cover border" style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#ddd' }} />
+                    <button type="button" onClick={() => { setPreviewUrl(null); setImageFile(null); }}
+                      className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full flex items-center justify-center dark:text-white text-slate-900 text-[10px] font-bold"
+                      style={{ background: '#E11428' }}>✕</button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </details>
         </form>
       </Modal>
 
@@ -1194,7 +1276,7 @@ export default function InventoryPage() {
             <div className="p-3 rounded-xl" style={{ background: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.03)', border: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid #E4E7EC' }}>
               <p className="text-[14px] font-bold dark:text-white/90 text-slate-900/90">{sellTarget.nombre}</p>
               <p className="text-[11px] dark:text-white/40 text-slate-900/40 mt-0.5">
-                Stock actual: <strong style={{ color: '#10B981' }}>{sellTarget.stock} u.</strong> · PVP {fmtMoney(sellTarget.pvp)}
+                En bodega: <strong>{sellTarget.stock} u.</strong> · Apartado: <strong>{sellTarget.stock_reservado ?? 0} u.</strong> · Disponible: <strong style={{ color: '#10B981' }}>{getDisponible(sellTarget)} u.</strong> · Precio {fmtMoney(sellTarget.pvp)}
               </p>
             </div>
             <div>
@@ -1223,30 +1305,40 @@ export default function InventoryPage() {
               </div>
               <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">Cantidad vendida</label>
               <div className="flex items-center gap-2">
-                <button onClick={() => setSellQty(q => String(Math.max(1, parseInt(q || '1', 10) - 1)))} className="icon-btn"><Minus size={14} /></button>
-                <input type="number" min={1} max={sellTarget.stock} value={sellQty} onChange={e => setSellQty(e.target.value)}
+                <button type="button" onClick={() => { setSellQty(q => String(Math.max(1, parseInt(q || '1', 10) - 1))); sellOpKey.current = crypto.randomUUID(); }} className="icon-btn"><Minus size={14} /></button>
+                <input type="number" min={1} max={Math.max(1, getDisponible(sellTarget))} value={sellQty} onChange={e => { setSellQty(e.target.value); sellOpKey.current = crypto.randomUUID(); }}
                   className="gm-input-d text-center" style={{ width: 90 }} />
-                <button onClick={() => setSellQty(q => String(Math.min(sellTarget.stock, parseInt(q || '1', 10) + 1)))} className="icon-btn"><Plus size={14} /></button>
+                <button type="button" onClick={() => { setSellQty(q => String(Math.min(getDisponible(sellTarget), parseInt(q || '1', 10) + 1))); sellOpKey.current = crypto.randomUUID(); }} className="icon-btn"><Plus size={14} /></button>
                 <span className="text-[13px] dark:text-white/40 text-slate-900/40 ml-2">
                   Total: <strong className="text-emerald-400">{fmtMoney(totalItems(mergeVentaItems(sellTarget, parseInt(sellQty || '0', 10), sellExtras)))}</strong>
                 </span>
               </div>
             </div>
             <div>
+              <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">Forma de pago</label>
+              <select
+                className="gm-select-d w-full mb-3"
+                value={sellMetodoPago}
+                onChange={e => { setSellMetodoPago(e.target.value as MetodoPagoVenta); sellOpKey.current = crypto.randomUUID(); }}
+              >
+                {METODOS_PAGO_VENTA.map(m => (
+                  <option key={m.value} value={m.value}>{m.label}</option>
+                ))}
+              </select>
               <div className="space-y-2 mb-3">
                 <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block">Agregar otro producto</label>
-                <select className="gm-select-d w-full" defaultValue="" onChange={e => { addExtra(Number(e.target.value), setSellExtras, sellTarget.id_producto); e.currentTarget.value = ''; }}>
+                <select className="gm-select-d w-full" defaultValue="" onChange={e => { addExtra(Number(e.target.value), setSellExtras, sellTarget.id_producto, sellOpKey); e.currentTarget.value = ''; }}>
                   <option value="">Seleccionar producto...</option>
-                  {productos.filter(p => p.id_producto !== sellTarget.id_producto && p.stock > 0).map(p => (
-                    <option key={p.id_producto} value={p.id_producto}>{p.nombre} - {p.stock} u. - {fmtMoney(p.pvp)}</option>
+                  {productos.filter(p => p.id_producto !== sellTarget.id_producto && p.activo !== false && getDisponible(p) > 0).map(p => (
+                    <option key={p.id_producto} value={p.id_producto}>{p.nombre} - Disp. {getDisponible(p)} u. - {fmtMoney(p.pvp)}</option>
                   ))}
                 </select>
                 {sellExtras.map((it, index) => (
                   <div key={it.producto.id_producto} className="flex items-center gap-2">
                     <span className="flex-1 text-[12px] dark:text-white/70 text-slate-900/70 truncate">{it.producto.nombre}</span>
-                    <input className="gm-input-d text-center" style={{ width: 74 }} type="number" min={1} max={it.producto.stock} value={it.cantidad}
-                      onChange={e => setSellExtras(prev => prev.map((x, i) => i === index ? { ...x, cantidad: Number(e.target.value) } : x))} />
-                    <button className="icon-btn danger" onClick={() => setSellExtras(prev => prev.filter((_, i) => i !== index))}><Trash2 size={12} /></button>
+                    <input className="gm-input-d text-center" style={{ width: 74 }} type="number" min={1} max={Math.max(1, getDisponible(it.producto))} value={it.cantidad}
+                      onChange={e => { setSellExtras(prev => prev.map((x, i) => i === index ? { ...x, cantidad: Number(e.target.value) } : x)); sellOpKey.current = crypto.randomUUID(); }} />
+                    <button type="button" className="icon-btn danger" onClick={() => { setSellExtras(prev => prev.filter((_, i) => i !== index)); sellOpKey.current = crypto.randomUUID(); }}><Trash2 size={12} /></button>
                   </div>
                 ))}
               </div>
@@ -1331,8 +1423,9 @@ export default function InventoryPage() {
                 <p className="text-[15px] font-black dark:text-white/90 text-slate-900/90 leading-tight">{vnTarget.nombre}</p>
                 <p className="text-[11px] dark:text-white/40 text-slate-900/40 mt-1">Código interno: {vnTarget.codigo_personal}</p>
                 <div className="mt-3 pt-3" style={{ borderTop: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid #E4E7EC' }}>
-                  <p className="text-[11px] dark:text-white/35 text-slate-900/35">Stock disponible</p>
-                  <p className="text-[22px] font-black" style={{ color: '#10B981' }}>{vnTarget.stock} u.</p>
+                  <p className="text-[11px] dark:text-white/35 text-slate-900/35">Disponible para vender</p>
+                  <p className="text-[22px] font-black" style={{ color: '#10B981' }}>{getDisponible(vnTarget)} u.</p>
+                  <p className="text-[10px] dark:text-white/40 text-slate-500">En bodega: {vnTarget.stock} · Apartado: {vnTarget.stock_reservado ?? 0}</p>
                 </div>
                 <div className="mt-2">
                   <p className="text-[11px] dark:text-white/35 text-slate-900/35">PVP unitario</p>
@@ -1428,7 +1521,7 @@ export default function InventoryPage() {
               <div className="p-4 rounded-xl" style={{ background: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.03)', border: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid #E4E7EC' }}>
                 <p className="text-[10px] dark:text-white/30 text-slate-900/30 uppercase tracking-widest font-bold mb-2">Producto</p>
                 <p className="text-[13px] font-bold dark:text-white/85 text-slate-900/85">{vnTarget.nombre}</p>
-                <p className="text-[11px] dark:text-white/40 text-slate-900/40 mt-1">PVP: {fmtMoney(vnTarget.pvp)} · Stock: {vnTarget.stock} u.</p>
+                <p className="text-[11px] dark:text-white/40 text-slate-900/40 mt-1">Precio: {fmtMoney(vnTarget.pvp)} · Disponible: {getDisponible(vnTarget)} u.</p>
               </div>
               {vnCliente.correo && (
                 <div className="flex items-start gap-2 px-3 py-3 rounded-xl"
@@ -1446,29 +1539,41 @@ export default function InventoryPage() {
               <div>
                 <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-3">Cantidad a vender</label>
                 <div className="flex items-center gap-3">
-                  <button onClick={() => setVnQty(q => String(Math.max(1, parseInt(q || '1', 10) - 1)))} className="icon-btn w-10 h-10"><Minus size={16} /></button>
+                  <button type="button" onClick={() => { setVnQty(q => String(Math.max(1, parseInt(q || '1', 10) - 1))); vnOpKey.current = crypto.randomUUID(); }} className="icon-btn w-10 h-10"><Minus size={16} /></button>
                   <input
-                    type="number" min={1} max={vnTarget.stock} value={vnQty}
-                    onChange={e => setVnQty(e.target.value)}
+                    type="number" min={1} max={Math.max(1, getDisponible(vnTarget))} value={vnQty}
+                    onChange={e => { setVnQty(e.target.value); vnOpKey.current = crypto.randomUUID(); }}
                     className="gm-input-d text-center text-lg font-bold" style={{ width: 100 }}
                   />
-                  <button onClick={() => setVnQty(q => String(Math.min(vnTarget.stock, parseInt(q || '1', 10) + 1)))} className="icon-btn w-10 h-10"><Plus size={16} /></button>
+                  <button type="button" onClick={() => { setVnQty(q => String(Math.min(getDisponible(vnTarget), parseInt(q || '1', 10) + 1))); vnOpKey.current = crypto.randomUUID(); }} className="icon-btn w-10 h-10"><Plus size={16} /></button>
                 </div>
+              </div>
+              <div>
+                <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">Forma de pago</label>
+                <select
+                  className="gm-select-d w-full"
+                  value={vnMetodoPago}
+                  onChange={e => { setVnMetodoPago(e.target.value as MetodoPagoVenta); vnOpKey.current = crypto.randomUUID(); }}
+                >
+                  {METODOS_PAGO_VENTA.map(m => (
+                    <option key={m.value} value={m.value}>{m.label}</option>
+                  ))}
+                </select>
               </div>
               <div className="space-y-2">
                 <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block">Agregar otro producto</label>
-                <select className="gm-select-d w-full" defaultValue="" onChange={e => { addExtra(Number(e.target.value), setVnExtras, vnTarget.id_producto); e.currentTarget.value = ''; }}>
+                <select className="gm-select-d w-full" defaultValue="" onChange={e => { addExtra(Number(e.target.value), setVnExtras, vnTarget.id_producto, vnOpKey); e.currentTarget.value = ''; }}>
                   <option value="">Seleccionar producto...</option>
-                  {productos.filter(p => p.id_producto !== vnTarget.id_producto && p.stock > 0).map(p => (
-                    <option key={p.id_producto} value={p.id_producto}>{p.nombre} - {p.stock} u. - {fmtMoney(p.pvp)}</option>
+                  {productos.filter(p => p.id_producto !== vnTarget.id_producto && p.activo !== false && getDisponible(p) > 0).map(p => (
+                    <option key={p.id_producto} value={p.id_producto}>{p.nombre} - Disp. {getDisponible(p)} u. - {fmtMoney(p.pvp)}</option>
                   ))}
                 </select>
                 {vnExtras.map((it, index) => (
                   <div key={it.producto.id_producto} className="flex items-center gap-2">
                     <span className="flex-1 text-[12px] dark:text-white/70 text-slate-900/70 truncate">{it.producto.nombre}</span>
-                    <input className="gm-input-d text-center" style={{ width: 74 }} type="number" min={1} max={it.producto.stock} value={it.cantidad}
-                      onChange={e => setVnExtras(prev => prev.map((x, i) => i === index ? { ...x, cantidad: Number(e.target.value) } : x))} />
-                    <button className="icon-btn danger" onClick={() => setVnExtras(prev => prev.filter((_, i) => i !== index))}><Trash2 size={12} /></button>
+                    <input className="gm-input-d text-center" style={{ width: 74 }} type="number" min={1} max={Math.max(1, getDisponible(it.producto))} value={it.cantidad}
+                      onChange={e => { setVnExtras(prev => prev.map((x, i) => i === index ? { ...x, cantidad: Number(e.target.value) } : x)); vnOpKey.current = crypto.randomUUID(); }} />
+                    <button type="button" className="icon-btn danger" onClick={() => { setVnExtras(prev => prev.filter((_, i) => i !== index)); vnOpKey.current = crypto.randomUUID(); }}><Trash2 size={12} /></button>
                   </div>
                 ))}
               </div>
@@ -1487,68 +1592,111 @@ export default function InventoryPage() {
         )}
       </Modal>
 
-      {/* ─── Modal Añadir Stock (Custom sin window.prompt) ─── */}
+      {/* ─── Modal Recibir productos (entrada registrada) ─── */}
       <Modal
         open={addStockOpen}
         onClose={() => setAddStockOpen(false)}
-        title="Añadir stock al lote"
+        title="Recibir productos en bodega"
         size="sm"
         footer={
           <>
             <Button variant="secondary" onClick={() => setAddStockOpen(false)}>Cancelar</Button>
-            <Button onClick={() => {
-              const currentStock = Number(getValues('stock') || 0);
-              setValue('stock', currentStock + Number(addStockVals.cant));
-              setValue('costo', Number(addStockVals.costo));
-              setValue('pvp', Number(addStockVals.pvp));
-              toast.success(`Se sumaron +${addStockVals.cant} al stock. ¡No olvides darle a Guardar cambios!`);
-              setAddStockOpen(false);
+            <Button loading={addingStock} onClick={async () => {
+              if (!editTarget) return;
+              if (!addStockVals.cant || addStockVals.cant <= 0) { toast.error('La cantidad debe ser mayor a 0'); return; }
+              if (!addStockVals.motivo.trim() || addStockVals.motivo.trim().length < 2) { toast.error('Indica el motivo del ingreso'); return; }
+              setAddingStock(true);
+              try {
+                const codigo = editTarget.codigo_barras || editTarget.codigo_personal;
+                await kardexApi.mover(true, {
+                  codigo_barras: codigo,
+                  cantidad: Number(addStockVals.cant),
+                  origen: 'COMPRA_PROVEEDOR',
+                  costo_unitario: Number(addStockVals.costo),
+                  precio_venta: Number(addStockVals.pvp),
+                  motivo: addStockVals.motivo.trim(),
+                  registrar_gasto: addStockVals.registrar_gasto,
+                  id_operacion: addStockOpKey.current,
+                });
+                const nuevoStock = Number(getValues('stock') || 0) + Number(addStockVals.cant);
+                setValue('stock', nuevoStock);
+                setValue('costo', Number(addStockVals.costo));
+                setValue('pvp', Number(addStockVals.pvp));
+                toast.success(`Entrada guardada (+${addStockVals.cant} u.) en ${editTarget.nombre}`);
+                addStockOpKey.current = crypto.randomUUID();
+                setAddStockOpen(false);
+                fetchData();
+              } catch (err) {
+                toast.error(getErrorMsg(err));
+              } finally {
+                setAddingStock(false);
+              }
             }}>
-              Confirmar adición
+              Confirmar entrada de {addStockVals.cant || 0} u.
             </Button>
           </>
         }
       >
         <div className="space-y-4">
           <div>
-            <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Cantidad a añadir</label>
+            <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Cantidad a ingresar</label>
             <input 
               type="number" min={1} 
               className="gm-input-d w-full" 
               value={addStockVals.cant} 
-              onChange={e => setAddStockVals(v => ({ ...v, cant: parseInt(e.target.value || '0', 10) }))} 
+              onChange={e => { setAddStockVals(v => ({ ...v, cant: parseInt(e.target.value || '0', 10) })); addStockOpKey.current = crypto.randomUUID(); }} 
+            />
+          </div>
+          <div>
+            <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Motivo (obligatorio)</label>
+            <input 
+              type="text" required
+              className="gm-input-d w-full" 
+              placeholder="Ej. Compra factura proveedor #001-234"
+              value={addStockVals.motivo} 
+              onChange={e => { setAddStockVals(v => ({ ...v, motivo: e.target.value })); addStockOpKey.current = crypto.randomUUID(); }} 
             />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Nuevo Costo ($)</label>
+              <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Costo unitario ($)</label>
               <input 
-                type="number" step="0.01"
+                type="number" step="0.01" min={0}
                 className="gm-input-d w-full" 
                 value={addStockVals.costo} 
-                onChange={e => setAddStockVals(v => ({ ...v, costo: parseFloat(e.target.value || '0') }))} 
+                onChange={e => { setAddStockVals(v => ({ ...v, costo: parseFloat(e.target.value || '0') })); addStockOpKey.current = crypto.randomUUID(); }} 
               />
             </div>
             <div>
-              <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Nuevo PVP ($)</label>
+              <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">PVP ($)</label>
               <input 
-                type="number" step="0.01"
+                type="number" step="0.01" min={0}
                 className="gm-input-d w-full" 
                 value={addStockVals.pvp} 
-                onChange={e => setAddStockVals(v => ({ ...v, pvp: parseFloat(e.target.value || '0') }))} 
+                onChange={e => { setAddStockVals(v => ({ ...v, pvp: parseFloat(e.target.value || '0') })); addStockOpKey.current = crypto.randomUUID(); }} 
               />
             </div>
           </div>
           <div>
             <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Proveedor</label>
             <div className="flex gap-2">
-              <select className="gm-input-d flex-1" value={addStockVals.id_proveedor || ''} onChange={e => setAddStockVals(v => ({ ...v, id_proveedor: e.target.value }))}>
+              <select className="gm-input-d flex-1" value={addStockVals.id_proveedor || ''} onChange={e => { setAddStockVals(v => ({ ...v, id_proveedor: e.target.value })); addStockOpKey.current = crypto.randomUUID(); }}>
                 <option value="">Seleccionar proveedor...</option>
-                {proveedores.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+                {proveedores.map(p => <option key={p.codigo} value={p.codigo}>{p.nombre} ({p.codigo})</option>)}
               </select>
               <Button variant="secondary" onClick={() => setProvModalOpen(true)}>+</Button>
             </div>
           </div>
+          {isAdmin && (
+            <label className="flex items-center gap-2 text-xs dark:text-white/70 text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={addStockVals.registrar_gasto}
+                onChange={e => { setAddStockVals(v => ({ ...v, registrar_gasto: e.target.checked })); addStockOpKey.current = crypto.randomUUID(); }}
+              />
+              Registrar también como egreso de compra de inventario en Finanzas
+            </label>
+          )}
         </div>
       </Modal>
 

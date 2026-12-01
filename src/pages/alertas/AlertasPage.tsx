@@ -95,7 +95,7 @@ export default function AlertasPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canManage, uid, user]);
 
   useEffect(() => { load(); }, [load]);
 

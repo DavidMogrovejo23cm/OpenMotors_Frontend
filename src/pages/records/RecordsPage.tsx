@@ -21,7 +21,7 @@ import { useToast } from '../../components/ui/Toast';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../lib/theme';
 import {
-  fmtDate, fmtMoney, getErrorMsg, ESTADO_REGISTRO, extractPhone, extractCedula, toIsoStr,
+  fmtDate, fmtMoney, getErrorMsg, ESTADO_REGISTRO, extractPhone, extractCedula, toIsoStr, escapeHtml,
 } from '../../lib/utils';
 import { calcularEstadoLocal } from '../../lib/mantenimiento';
 import { WORKSHOP_CONTACT } from '../../lib/constants';
@@ -493,7 +493,7 @@ export default function RecordsPage() {
     let manoRows = '', repRows = '', descRows = '', manoTotal = 0, repTotal = 0, descTotal = 0;
     for (const d of detalles) {
       const sub = Number(d.subtotal ?? 0);
-      const desc = cleanDescripcion(d.descripcion) || 'Detalle';
+      const desc = escapeHtml(cleanDescripcion(d.descripcion) || 'Detalle');
       const cant = Number(d.cantidad ?? 1);
       const kind = detalleKind(d);
       if (kind === 'descuento') {
@@ -659,20 +659,20 @@ export default function RecordsPage() {
       <!-- DATOS CLIENTE -->
       <div class="section-title">Información del cliente</div>
       <div class="info-grid">
-        <div class="info-field"><label>Cliente</label><span style="font-size:15px">${r.nombre_cliente ?? '—'}</span></div>
-        <div class="info-field"><label>Vehículo</label><span>${r.marca_vehiculo ?? ''} ${r.modelo_vehiculo ?? ''}</span></div>
-        ${ciCli ? `<div class="info-field"><label>Cédula / RUC</label><span>${ciCli}</span></div>` : ''}
-        ${telCli ? `<div class="info-field"><label>Teléfono</label><span>${telCli}</span></div>` : ''}
-        ${correoCli ? `<div class="info-field full"><label>Correo</label><span style="font-size:12px;word-break:break-word">${correoCli}</span></div>` : ''}
-        ${direccionCli ? `<div class="info-field full"><label>Dirección</label><span style="font-size:12px;line-height:1.5">${direccionCli}</span></div>` : ''}
+        <div class="info-field"><label>Cliente</label><span style="font-size:15px">${escapeHtml(r.nombre_cliente ?? '—')}</span></div>
+        <div class="info-field"><label>Vehículo</label><span>${escapeHtml(r.marca_vehiculo ?? '')} ${escapeHtml(r.modelo_vehiculo ?? '')}</span></div>
+        ${ciCli ? `<div class="info-field"><label>Cédula / RUC</label><span>${escapeHtml(ciCli)}</span></div>` : ''}
+        ${telCli ? `<div class="info-field"><label>Teléfono</label><span>${escapeHtml(telCli)}</span></div>` : ''}
+        ${correoCli ? `<div class="info-field full"><label>Correo</label><span style="font-size:12px;word-break:break-word">${escapeHtml(correoCli)}</span></div>` : ''}
+        ${direccionCli ? `<div class="info-field full"><label>Dirección</label><span style="font-size:12px;line-height:1.5">${escapeHtml(direccionCli)}</span></div>` : ''}
         ${r.kilometraje ? `<div class="info-field"><label>Kilometraje</label><span>${r.kilometraje.toLocaleString('es-EC')} km</span></div>` : ''}
-        <div class="info-field"><label>Fecha de ingreso</label><span>${fmtDate(r.fecha)}</span></div>
-        ${r.fecha_entrega_estimada ? `<div class="info-field"><label>Entrega estimada</label><span>${fmtDate(r.fecha_entrega_estimada)}</span></div>` : ''}
-        ${r.fecha_completado ? `<div class="info-field"><label>Completado</label><span>${fmtDate(r.fecha_completado)}</span></div>` : ''}
-        ${r.fecha_entregado ? `<div class="info-field"><label>Entregado</label><span>${fmtDate(r.fecha_entregado)}</span></div>` : ''}
-        ${r.fecha_facturado ? `<div class="info-field"><label>Facturado</label><span>${fmtDate(r.fecha_facturado)}</span></div>` : ''}
-        ${r.descripcion ? `<div class="info-field full"><label>Fallas reportadas</label><span style="font-weight:500;font-size:12px;line-height:1.5">${r.descripcion}</span></div>` : ''}
-        ${r.observaciones && r.observaciones !== r.descripcion ? `<div class="info-field full"><label>Observaciones generales</label><span style="font-weight:500;font-size:12px;line-height:1.5">${r.observaciones}</span></div>` : ''}
+        <div class="info-field"><label>Fecha de ingreso</label><span>${escapeHtml(fmtDate(r.fecha))}</span></div>
+        ${r.fecha_entrega_estimada ? `<div class="info-field"><label>Entrega estimada</label><span>${escapeHtml(fmtDate(r.fecha_entrega_estimada))}</span></div>` : ''}
+        ${r.fecha_completado ? `<div class="info-field"><label>Finalizada</label><span>${escapeHtml(fmtDate(r.fecha_completado))}</span></div>` : ''}
+        ${r.fecha_entregado ? `<div class="info-field"><label>Entregado</label><span>${escapeHtml(fmtDate(r.fecha_entregado))}</span></div>` : ''}
+        ${r.fecha_facturado ? `<div class="info-field"><label>Facturado</label><span>${escapeHtml(fmtDate(r.fecha_facturado))}</span></div>` : ''}
+        ${r.descripcion ? `<div class="info-field full"><label>Fallas reportadas</label><span style="font-weight:500;font-size:12px;line-height:1.5">${escapeHtml(r.descripcion)}</span></div>` : ''}
+        ${r.observaciones && r.observaciones !== r.descripcion ? `<div class="info-field full"><label>Observaciones generales</label><span style="font-weight:500;font-size:12px;line-height:1.5">${escapeHtml(r.observaciones)}</span></div>` : ''}
       </div>
 
       <!-- DETALLE DE SERVICIOS -->
@@ -700,7 +700,7 @@ export default function RecordsPage() {
         <span class="sec-label desc">Descuento histórico</span>
         <span class="sec-sub desc">${fmtMoney(descTotal)}</span>
       </div>
-      <table><thead><tr><th>DescripciÃ³n</th><th class="num">Cant.</th><th class="num">Valor</th><th class="num">Subtotal</th></tr></thead>
+      <table><thead><tr><th>Descripción</th><th class="num">Cant.</th><th class="num">Valor</th><th class="num">Subtotal</th></tr></thead>
       <tbody>${descRows.replace(/<tr>/g,'<tr class="desc-row">')}</tbody></table>` : ''}
       <div class="totals-wrap">
         ${manoRows ? `<div class="total-box mo"><div class="tlabel">Mano de obra</div><div class="tval">${fmtMoney(manoTotal)}</div></div>` : '<div></div>'}
@@ -762,20 +762,20 @@ export default function RecordsPage() {
       .sort((a, b) => toIsoStr(b.fecha).localeCompare(toIsoStr(a.fecha)))
       .map(item => {
         const detail = (item.detalles ?? []).map(d =>
-          `<li>${cleanDescripcion(d.descripcion) || 'Detalle'} (${fmtMoney(Number(d.subtotal || 0))})</li>`
+          `<li>${escapeHtml(cleanDescripcion(d.descripcion) || 'Detalle')} (${escapeHtml(fmtMoney(Number(d.subtotal || 0)))})</li>`
         ).join('');
         return `<section>
-          <div class="service-head"><strong>${fmtDate(item.fecha)} · ${item.placa}</strong><strong>${fmtMoney(item.costo_total || 0)}</strong></div>
-          <div class="meta">${item.marca_vehiculo || ''} ${item.modelo_vehiculo || ''} · ${item.kilometraje?.toLocaleString('es-EC') || 'S/D'} km · ${ESTADO_REGISTRO[item.estado]?.label || 'Registrado'}</div>
-          <p><b>${item.tipo_servicio || 'Servicio'}:</b> ${item.observaciones || item.descripcion || 'Sin observaciones'}</p>
-          ${item.fecha_entrega_estimada ? `<p><b>Entrega estimada:</b> ${fmtDate(item.fecha_entrega_estimada)}</p>` : ''}
+          <div class="service-head"><strong>${escapeHtml(fmtDate(item.fecha))} · ${escapeHtml(item.placa)}</strong><strong>${escapeHtml(fmtMoney(item.costo_total || 0))}</strong></div>
+          <div class="meta">${escapeHtml(item.marca_vehiculo || '')} ${escapeHtml(item.modelo_vehiculo || '')} · ${item.kilometraje?.toLocaleString('es-EC') || 'S/D'} km · ${escapeHtml(ESTADO_REGISTRO[item.estado]?.label || 'Registrado')}</div>
+          <p><b>${escapeHtml(item.tipo_servicio || 'Servicio')}:</b> ${escapeHtml(item.observaciones || item.descripcion || 'Sin observaciones')}</p>
+          ${item.fecha_entrega_estimada ? `<p><b>Entrega estimada:</b> ${escapeHtml(fmtDate(item.fecha_entrega_estimada))}</p>` : ''}
           ${detail ? `<ul>${detail}</ul>` : ''}
         </section>`;
       }).join('');
     const latestKm = Math.max(...clientHistory.map(item => Number(item.kilometraje || 0)));
     const w = window.open('', '_blank', 'width=900,height=760');
     if (!w) { toast.error('Activa las ventanas emergentes para imprimir'); return; }
-    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Historial ${historyName}</title><style>
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Historial ${escapeHtml(historyName)}</title><style>
       *{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#172033;margin:0;padding:28px;background:#eef1f5}
       main{max-width:820px;margin:auto;background:white;padding:34px;border-top:6px solid #e11428}
       h1{margin:0;font-size:28px}.sub{color:#64748b;margin:6px 0 24px}.client{display:grid;grid-template-columns:1fr 1fr;gap:8px 24px;padding:16px;background:#f8fafc;border:1px solid #e2e8f0}
@@ -783,8 +783,8 @@ export default function RecordsPage() {
       .summary{display:flex;justify-content:space-between;margin-top:22px;padding:18px;background:#172033;color:#fff}.summary b{font-size:24px}.recommend{margin-top:14px;padding:14px;border-left:4px solid #f59e0b;background:#fffbeb;font-size:13px}
       @media print{body{background:#fff;padding:0}main{max-width:none;padding:18px}.no-print{display:none}}
     </style></head><body><main>
-      <h1>Historial general de vehículos</h1><p class="sub">OpenMotors · Emitido ${fmtDate(isoDateOffset())}</p>
-      <div class="client"><span><b>Cliente:</b> ${historyName}</span><span><b>CI/RUC:</b> ${cedula}</span><span><b>Telefono:</b> ${telefono}</span><span><b>Correo:</b> ${correo}</span><span style="grid-column:1/-1"><b>Direccion:</b> ${direccion}</span></div>
+      <h1>Historial general de vehículos</h1><p class="sub">OpenMotors · Emitido ${escapeHtml(fmtDate(isoDateOffset()))}</p>
+      <div class="client"><span><b>Cliente:</b> ${escapeHtml(historyName)}</span><span><b>CI/RUC:</b> ${escapeHtml(cedula)}</span><span><b>Teléfono:</b> ${escapeHtml(telefono)}</span><span><b>Correo:</b> ${escapeHtml(correo)}</span><span style="grid-column:1/-1"><b>Dirección:</b> ${escapeHtml(direccion)}</span></div>
       ${rows}
       <div class="summary"><span>${clientHistory.length} servicios registrados</span><b>${fmtMoney(total)}</b></div>
       ${latestKm > 0 ? `<div class="recommend"><b>Seguimiento recomendado:</b> revisar el plan de mantenimiento al llegar aproximadamente a ${(latestKm + 1000).toLocaleString('es-EC')} km, ajustandolo segun el manual del vehículo.</div>` : ''}
@@ -910,9 +910,9 @@ export default function RecordsPage() {
             Taller · Servicios
           </p>
           <h1 className="text-[1.9rem] font-black dark:text-white text-slate-900 leading-tight tracking-tight">
-            Registros de servicio
+            Órdenes de trabajo
           </h1>
-          <p className="dark:text-white/35 text-slate-900/35 text-sm mt-1">{registros.length} órdenes en total</p>
+          <p className="dark:text-white/40 text-slate-600 text-sm mt-1">{registros.length} órdenes en total · Abre una orden para recepción, diagnóstico, repuestos y cobro</p>
         </div>
         {isAdmin && (
           <div className="flex flex-wrap items-center gap-2">

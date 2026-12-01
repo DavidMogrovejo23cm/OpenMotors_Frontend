@@ -5,9 +5,10 @@
 
 import { useEffect, useState, type SyntheticEvent } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Printer, ArrowLeft, AlertCircle, CheckCircle, Clock, Package, FileText } from 'lucide-react';
-import { registrosApi, detallesFacturaApi, facturasApi } from '../../lib/api';
-import { fmtDate, fmtMoney, extractCedula, extractPhone, ordenNumero } from '../../lib/utils';
+import { Printer, ArrowLeft, AlertCircle, CheckCircle, Clock, Package, FileText, Mail } from 'lucide-react';
+import { registrosApi, detallesFacturaApi, facturasApi, productosApi } from '../../lib/api';
+import { fmtDate, fmtMoney, extractCedula, extractPhone, ordenNumero, getErrorMsg } from '../../lib/utils';
+import { useToast } from '../../components/ui/Toast';
 import { WORKSHOP_CONTACT, whatsappCitaLink } from '../../lib/constants';
 import { useTheme } from '../../lib/theme';
 import { useAuth } from '../../contexts/AuthContext';
@@ -39,12 +40,15 @@ export default function InvoicePage() {
   const navigate = useNavigate();
   const [theme]  = useTheme();
   const isDark   = theme === 'dark';
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
+  const toast = useToast();
 
   const [reg,       setReg]       = useState<RegistroDetalle | null>(null);
   const [detalles,  setDetalles]  = useState<DetalleFila[]>([]);
   const [loading,   setLoading]   = useState(true);
   const [error,     setError]     = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
+  const [resendEmail, setResendEmail] = useState('');
   const returnPath = id?.startsWith('f_') ? '/inventario' : `/ordenes/${id}`;
 
   const handleBack = (event?: SyntheticEvent<HTMLElement>) => {
@@ -204,13 +208,64 @@ export default function InvoicePage() {
           <span style={{ color: sc.btnBackBord }}>·</span>
           <span className="text-sm font-mono" style={{ color: sc.btnBackTxt, opacity: 0.7 }}>{numComp}</span>
         </div>
-        <button
-          onClick={() => window.print()}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm text-white transition-all"
-          style={{ background: '#E11428', boxShadow: '0 0 24px rgba(225,20,40,0.35)' }}
-        >
-          <Printer size={15} /> Imprimir / PDF
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {id?.startsWith('f_') && isAdmin && (
+            <div className="flex items-center gap-1.5">
+              <input
+                type="email"
+                aria-label="Correo para enviar comprobante"
+                placeholder={correoCliente || 'correo@cliente.com'}
+                value={resendEmail}
+                onChange={e => setResendEmail(e.target.value)}
+                className="gm-input-d text-xs w-48"
+              />
+              <button
+                type="button"
+                disabled={resending}
+                onClick={async () => {
+                  const destino = (resendEmail || correoCliente || '').trim();
+                  if (!destino || !destino.includes('@')) {
+                    toast.error('Escribe un correo válido para enviar el comprobante');
+                    return;
+                  }
+                  setResending(true);
+                  try {
+                    const res = (await productosApi.enviarComprobante({
+                      correo: destino,
+                      nombreCliente: reg.nombre_cliente || 'Consumidor final',
+                      idFactura: reg.id_factura || null,
+                      referencia: reg.id_factura ? `FAC-${String(reg.id_factura).padStart(5, '0')}` : undefined,
+                      total: subtotalFactura,
+                      items: detalles.map(d => ({
+                        idProducto: d.idProducto ?? 0,
+                        cantidad: d.cantidad ?? 1,
+                        nombreProducto: d.descripcion || 'Producto',
+                        pvp: d.precioUnitario ?? 0,
+                        subtotal: d.subtotal ?? 0,
+                      })),
+                    })).data as { sent?: boolean; mensaje?: string };
+                    if (res.sent) toast.success(`Comprobante enviado a ${destino}`);
+                    else toast.warning(res.mensaje || 'No se pudo enviar el correo; la venta sigue guardada.');
+                  } catch (err) {
+                    toast.error(getErrorMsg(err));
+                  } finally {
+                    setResending(false);
+                  }
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl font-bold text-xs border border-slate-300 dark:border-white/15 hover:bg-slate-100 dark:hover:bg-white/10"
+              >
+                <Mail size={14} /> {resending ? 'Enviando…' : 'Reenviar correo'}
+              </button>
+            </div>
+          )}
+          <button
+            onClick={() => window.print()}
+            className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm text-white transition-all"
+            style={{ background: '#E11428', boxShadow: '0 0 24px rgba(225,20,40,0.35)' }}
+          >
+            <Printer size={15} /> Imprimir / PDF
+          </button>
+        </div>
       </div>
 
       {/* ══ COMPROBANTE ══ */}

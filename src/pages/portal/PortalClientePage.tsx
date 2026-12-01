@@ -6,8 +6,8 @@
 
 import { useEffect, useState, useMemo, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { Car, ChevronRight } from 'lucide-react';
-import { carrosApi, registrosApi } from '../../lib/api';
+import { Bell, Car, Check, ChevronRight } from 'lucide-react';
+import { carrosApi, notificacionesApi, registrosApi, type NotificacionClienteAPI } from '../../lib/api';
 import { usePolling } from '../../hooks/usePolling';
 import { useAuth } from '../../contexts/AuthContext';
 import type { Carro, RegistroDetalle } from '../../types';
@@ -36,13 +36,14 @@ export default function PortalClientePage() {
   const { user } = useAuth();
   const [carros,    setCarros]    = useState<Carro[]>([]);
   const [registros,setRegistros]= useState<RegistroDetalle[]>([]);
+  const [notifs,   setNotifs]   = useState<NotificacionClienteAPI[]>([]);
   const [loading,  setLoading]  = useState(true);
   const [filterPlaca, setFilterPlaca] = useState('');
   const load = useCallback(async () => {
     const uid = user?.id_usuario;
     if (uid == null) { setLoading(false); return; }
-    const [mr, rr] = await Promise.allSettled([
-      carrosApi.byUser(uid), registrosApi.byClient(uid),
+    const [mr, rr, nr] = await Promise.allSettled([
+      carrosApi.byUser(uid), registrosApi.byClient(uid), notificacionesApi.list(),
     ]);
     const allCarros:    Carro[]            = mr.status === 'fulfilled' ? mr.value.data : [];
     const allRegistros:RegistroDetalle[] = rr.status === 'fulfilled' ? rr.value.data : [];
@@ -53,6 +54,7 @@ export default function PortalClientePage() {
 
     setCarros(myCarros);
     setRegistros(myRegistros);
+    if (nr.status === 'fulfilled') setNotifs(nr.value.data ?? []);
     setLoading(false);
   }, [user]);
 
@@ -124,20 +126,61 @@ export default function PortalClientePage() {
         </div>
       </div>
 
+      {/* ── Notificaciones persistentes (HU-63) ── */}
+      {notifs.length > 0 && (
+        <div className="gm-card-d rounded-2xl p-4 space-y-2">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-black dark:text-white/85 text-slate-900 flex items-center gap-2">
+              <Bell size={14} className="text-gm-red" /> Actualizaciones de tus órdenes
+            </h2>
+            <span className="text-[11px] dark:text-white/40 text-slate-500">
+              {notifs.filter(n => !n.leida).length} sin leer
+            </span>
+          </div>
+          <div className="space-y-1.5">
+            {notifs.slice(0, 6).map(n => (
+              <div key={n.id_notificacion} className={`flex items-start justify-between gap-3 rounded-xl px-3 py-2 text-xs ${n.leida ? 'opacity-65' : 'bg-red-500/10 border border-red-500/20'}`}>
+                <div>
+                  <p className="font-bold dark:text-white text-slate-900">{n.titulo}</p>
+                  <p className="dark:text-white/60 text-slate-600">{n.mensaje}</p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {n.id_registro && (
+                    <Link to={`/ordenes/${n.id_registro}`} className="text-gm-red font-bold hover:underline">Ver orden</Link>
+                  )}
+                  {!n.leida && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        notificacionesApi.marcarLeida(n.id_notificacion).catch(() => {});
+                        setNotifs(prev => prev.map(x => x.id_notificacion === n.id_notificacion ? { ...x, leida: true } : x));
+                      }}
+                      className="text-emerald-500 hover:underline flex items-center gap-0.5"
+                    >
+                      <Check size={12} /> Leída
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* ── Mis carros ── */}
       <div>
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-base font-black dark:text-white/80 text-slate-900/80">Mis vehículos</h2>
-          <Link to="/carros" className="text-[11px] text-gm-red font-bold hover:text-gm-red-lt flex items-center gap-1">
-            Administrar <ChevronRight size={11} />
+          <Link to="/mi-carro" className="text-[11px] text-gm-red font-bold hover:text-gm-red-lt flex items-center gap-1">
+            Ver mi vehículo <ChevronRight size={11} />
           </Link>
         </div>
         {carros.length === 0 ? (
           <div className="gm-card-d rounded-2xl py-10 text-center">
             <Car size={28} className="mx-auto mb-2 dark:text-white/15 text-slate-900/15" />
             <p className="dark:text-white/30 text-slate-900/30 text-sm">Sin vehículos registrados</p>
-            <Link to="/carros" className="mt-3 inline-flex text-gm-red text-sm font-bold">
-              Registrar vehículo →
+            <Link to="/mi-carro" className="mt-3 inline-flex text-gm-red text-sm font-bold">
+              Ver sección Mi vehículo →
             </Link>
           </div>
         ) : (
@@ -234,12 +277,10 @@ export default function PortalClientePage() {
                         </span>
                       </td>
                       <td>
-                        {r.id_factura > 0 && (
-                          <Link to={`/ordenes/${r.id_registro}`}
-                                className="text-gm-red text-xs font-bold hover:text-gm-red-lt whitespace-nowrap">
-                            Ver →
-                          </Link>
-                        )}
+                        <Link to={`/ordenes/${r.id_registro}`}
+                              className="text-gm-red text-xs font-bold hover:text-gm-red-lt whitespace-nowrap">
+                          Ver seguimiento →
+                        </Link>
                       </td>
                     </tr>
                   ))}

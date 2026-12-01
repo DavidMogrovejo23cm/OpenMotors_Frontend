@@ -17,6 +17,14 @@ import {
 import { useToast } from '../../components/ui/Toast';
 import { useAuth } from '../../contexts/AuthContext';
 import { fmtDate, fmtMoney, ESTADO_REGISTRO, extractPhone, extractCedula, initials, toIsoStr, getErrorMsg } from '../../lib/utils';
+import {
+  generarUsuarioDesdeNombre,
+  validarCedulaRuc,
+  validarCelular,
+  validarCorreo,
+  validarNombreYApellido,
+  validarUsuario,
+} from '../../lib/validaciones';
 import { imagenCarro } from '../../lib/fotos';
 import { cleanDescripcion, detalleKind } from '../../lib/detalles';
 import type { Usuario, Carro, Factura, DetalleFactura } from '../../types';
@@ -653,14 +661,39 @@ export default function ClientesPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [editSaving, setEditSaving] = useState(false);
   const [editForm, setEditForm] = useState({
-    nombre_completo: '', cedula: '', telefono: '', correo: '', ciudad: '', direccion: '',
+    nombre_completo: '', nombre_usuario: '', cedula: '', telefono: '', correo: '', ciudad: '', direccion: '',
   });
+  const [editErrors, setEditErrors] = useState<Record<string, string>>({});
   const [createOpen, setCreateOpen] = useState(false);
   const [createSaving, setCreateSaving] = useState(false);
   const [createForm, setCreateForm] = useState({
     nombre_completo: '', nombre_usuario: '', correo: '', cedula: '', telefono: '', ciudad: 'Cuenca', direccion: '',
   });
+  const [createErrors, setCreateErrors] = useState<Record<string, string>>({});
+  const [createUserManual, setCreateUserManual] = useState(false);
   const [createdCreds, setCreatedCreds] = useState<{ nombreUsuario: string; contrasena: string } | null>(null);
+
+  useEffect(() => {
+    if (!createOpen || createUserManual) return;
+    const base = generarUsuarioDesdeNombre(createForm.nombre_completo);
+    if (!base) {
+      setCreateForm((f) => (f.nombre_usuario ? { ...f, nombre_usuario: '' } : f));
+      return;
+    }
+    setCreateForm((f) => ({ ...f, nombre_usuario: base }));
+    const timer = window.setTimeout(async () => {
+      try {
+        const { data } = await authApi.sugerirUsuario(createForm.nombre_completo);
+        if (data?.nombre_usuario) {
+          setCreateForm((f) => ({ ...f, nombre_usuario: data.nombre_usuario }));
+          setCreateErrors((e) => ({ ...e, nombre_usuario: '' }));
+        }
+      } catch {
+        /* mantener propuesta local */
+      }
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [createForm.nombre_completo, createOpen, createUserManual]);
 
   /* Ofertas / email masivo */
   const [ofertaOpen, setOfertaOpen] = useState(false);
@@ -850,31 +883,51 @@ export default function ClientesPage() {
   const openEditModal = (c: Usuario) => {
     setEditForm({
       nombre_completo: c.nombre_completo ?? '',
+      nombre_usuario: c.nombre_usuario ?? '',
       cedula: c.cedula ?? extractCedula(c.descripcion) ?? '',
       telefono: c.telefono ?? extractPhone(c.descripcion) ?? '',
       correo: c.correo ?? '',
       ciudad: c.ciudad ?? '',
       direccion: c.direccion ?? '',
     });
+    setEditErrors({});
     setEditOpen(true);
   };
 
   const handleSaveClient = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selected || editSaving) return;
-    if (!editForm.nombre_completo.trim()) { toast.error('El nombre completo es obligatorio'); return; }
-    if (!editForm.telefono.trim()) { toast.error('El teléfono es obligatorio'); return; }
+    const errs: Record<string, string> = {};
+    const errNom = validarNombreYApellido(editForm.nombre_completo);
+    if (errNom) errs.nombre_completo = errNom;
+    const errUsr = validarUsuario(editForm.nombre_usuario);
+    if (errUsr) errs.nombre_usuario = errUsr;
+    const errTel = validarCelular(editForm.telefono, true);
+    if (errTel) errs.telefono = errTel;
+    const errCed = validarCedulaRuc(editForm.cedula, false);
+    if (errCed) errs.cedula = errCed;
+    if (isAdmin) {
+      const errMail = validarCorreo(editForm.correo);
+      if (errMail) errs.correo = errMail;
+    }
+    setEditErrors(errs);
+    if (Object.keys(errs).length > 0) {
+      toast.error('Corrige los errores marcados en el formulario');
+      return;
+    }
+
     setEditSaving(true);
     try {
       const payload: Record<string, unknown> = {
         nombre_completo: editForm.nombre_completo.trim(),
+        nombre_usuario: editForm.nombre_usuario.trim(),
         cedula: editForm.cedula.trim() || null,
         telefono: editForm.telefono.trim(),
         ciudad: editForm.ciudad.trim() || null,
         direccion: editForm.direccion.trim() || null,
       };
       if (isAdmin && editForm.correo.trim()) {
-        payload.correo = editForm.correo.trim();
+        payload.correo = editForm.correo.trim().toLowerCase();
       }
       const { data } = await usuariosApi.update(selected.id_usuario, payload);
       const updated = data as Usuario;
@@ -883,7 +936,15 @@ export default function ClientesPage() {
       setEditOpen(false);
       toast.success('Información del cliente actualizada');
     } catch (err) {
-      toast.error(getErrorMsg(err) || 'Error al actualizar cliente');
+      const msg = getErrorMsg(err) || 'Error al actualizar cliente';
+      const low = msg.toLowerCase();
+      const srv: Record<string, string> = {};
+      if (low.includes('usuario')) srv.nombre_usuario = msg;
+      if (low.includes('correo')) srv.correo = msg;
+      if (low.includes('cédula') || low.includes('cedula')) srv.cedula = msg;
+      if (low.includes('celular') || low.includes('teléfono') || low.includes('telefono')) srv.telefono = msg;
+      if (Object.keys(srv).length) setEditErrors(srv);
+      toast.error(msg);
     } finally {
       setEditSaving(false);
     }
@@ -892,16 +953,32 @@ export default function ClientesPage() {
   const handleCreateClient = async (e: React.FormEvent) => {
     e.preventDefault();
     if (createSaving) return;
-    if (!createForm.nombre_completo.trim() || !createForm.nombre_usuario.trim() || !createForm.correo.trim()) {
-      toast.error('Nombre, usuario y correo son obligatorios');
+    const errs: Record<string, string> = {};
+    const errNom = validarNombreYApellido(createForm.nombre_completo);
+    if (errNom) errs.nombre_completo = errNom;
+    if (createForm.nombre_usuario.trim()) {
+      const errUsr = validarUsuario(createForm.nombre_usuario);
+      if (errUsr) errs.nombre_usuario = errUsr;
+    }
+    const errMail = validarCorreo(createForm.correo);
+    if (errMail) errs.correo = errMail;
+    const errTel = validarCelular(createForm.telefono, true);
+    if (errTel) errs.telefono = errTel;
+    const errCed = validarCedulaRuc(createForm.cedula, true);
+    if (errCed) errs.cedula = errCed;
+
+    setCreateErrors(errs);
+    if (Object.keys(errs).length > 0) {
+      toast.error('Corrige los errores marcados antes de registrar al cliente');
       return;
     }
+
     setCreateSaving(true);
     try {
       const { data } = await usuariosApi.createClient({
         nombre_completo: createForm.nombre_completo.trim(),
-        nombre_usuario: createForm.nombre_usuario.trim(),
-        correo: createForm.correo.trim(),
+        nombre_usuario: createForm.nombre_usuario.trim() || generarUsuarioDesdeNombre(createForm.nombre_completo),
+        correo: createForm.correo.trim().toLowerCase(),
         cedula: createForm.cedula.trim() || undefined,
         telefono: createForm.telefono.trim() || undefined,
         ciudad: createForm.ciudad.trim() || undefined,
@@ -911,7 +988,15 @@ export default function ClientesPage() {
       setCreatedCreds(data.credencialTemporal);
       toast.success('Cliente registrado correctamente');
     } catch (err) {
-      toast.error(getErrorMsg(err) || 'Error al registrar cliente');
+      const msg = getErrorMsg(err) || 'Error al registrar cliente';
+      const low = msg.toLowerCase();
+      const srv: Record<string, string> = {};
+      if (low.includes('usuario')) srv.nombre_usuario = msg;
+      if (low.includes('correo')) srv.correo = msg;
+      if (low.includes('cédula') || low.includes('cedula')) srv.cedula = msg;
+      if (low.includes('celular') || low.includes('teléfono') || low.includes('telefono')) srv.telefono = msg;
+      if (Object.keys(srv).length) setCreateErrors(srv);
+      toast.error(msg);
     } finally {
       setCreateSaving(false);
     }
@@ -950,6 +1035,8 @@ export default function ClientesPage() {
               <Button
                 onClick={() => {
                   setCreatedCreds(null);
+                  setCreateErrors({});
+                  setCreateUserManual(false);
                   setCreateForm({ nombre_completo: '', nombre_usuario: '', correo: '', cedula: '', telefono: '', ciudad: 'Cuenca', direccion: '' });
                   setCreateOpen(true);
                 }}
@@ -1217,47 +1304,64 @@ export default function ClientesPage() {
         title="Editar información del cliente"
         size="md"
       >
-        <form onSubmit={handleSaveClient} className="space-y-4">
+        <form onSubmit={handleSaveClient} noValidate className="space-y-4">
           <div className="grid sm:grid-cols-2 gap-3">
             <Input
-              label="Nombre completo *"
+              label="Nombre y apellido *"
               value={editForm.nombre_completo}
-              onChange={e => setEditForm(f => ({ ...f, nombre_completo: e.target.value }))}
+              onChange={e => { setEditForm(f => ({ ...f, nombre_completo: e.target.value })); setEditErrors(p => ({ ...p, nombre_completo: '' })); }}
+              error={editErrors.nombre_completo}
               required
             />
             <Input
-              label="Cédula / RUC"
-              value={editForm.cedula}
-              onChange={e => setEditForm(f => ({ ...f, cedula: e.target.value }))}
+              label="Usuario único *"
+              value={editForm.nombre_usuario}
+              onChange={e => { setEditForm(f => ({ ...f, nombre_usuario: e.target.value })); setEditErrors(p => ({ ...p, nombre_usuario: '' })); }}
+              error={editErrors.nombre_usuario}
+              required
             />
           </div>
           <div className="grid sm:grid-cols-2 gap-3">
             <Input
-              label="Teléfono / WhatsApp *"
+              label="Cédula / RUC"
+              inputMode="numeric"
+              maxLength={13}
+              placeholder="10 o 13 dígitos"
+              value={editForm.cedula}
+              onChange={e => { setEditForm(f => ({ ...f, cedula: e.target.value })); setEditErrors(p => ({ ...p, cedula: '' })); }}
+              error={editErrors.cedula}
+            />
+            <Input
+              label="Celular / WhatsApp *"
+              type="tel"
+              maxLength={15}
+              placeholder="0991234567"
               value={editForm.telefono}
-              onChange={e => setEditForm(f => ({ ...f, telefono: e.target.value }))}
+              onChange={e => { setEditForm(f => ({ ...f, telefono: e.target.value })); setEditErrors(p => ({ ...p, telefono: '' })); }}
+              error={editErrors.telefono}
               required
             />
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
             <Input
               label={isAdmin ? 'Correo electrónico *' : 'Correo electrónico (solo administrador)'}
               type="email"
               value={editForm.correo}
               disabled={!isAdmin}
-              onChange={e => setEditForm(f => ({ ...f, correo: e.target.value }))}
+              onChange={e => { setEditForm(f => ({ ...f, correo: e.target.value })); setEditErrors(p => ({ ...p, correo: '' })); }}
+              error={editErrors.correo}
             />
-          </div>
-          <div className="grid sm:grid-cols-2 gap-3">
             <Input
               label="Ciudad"
               value={editForm.ciudad}
               onChange={e => setEditForm(f => ({ ...f, ciudad: e.target.value }))}
             />
-            <Input
-              label="Dirección"
-              value={editForm.direccion}
-              onChange={e => setEditForm(f => ({ ...f, direccion: e.target.value }))}
-            />
           </div>
+          <Input
+            label="Dirección"
+            value={editForm.direccion}
+            onChange={e => setEditForm(f => ({ ...f, direccion: e.target.value }))}
+          />
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={() => setEditOpen(false)} disabled={editSaving}>
               Cancelar
@@ -1290,40 +1394,67 @@ export default function ClientesPage() {
             </div>
           </div>
         ) : (
-          <form onSubmit={handleCreateClient} className="space-y-4">
+          <form onSubmit={handleCreateClient} noValidate className="space-y-4">
             <div className="grid sm:grid-cols-2 gap-3">
               <Input
-                label="Nombre completo *"
+                label="Nombre y apellido *"
+                placeholder="Ej. María López"
                 value={createForm.nombre_completo}
-                onChange={e => setCreateForm(f => ({ ...f, nombre_completo: e.target.value }))}
+                onChange={e => { setCreateForm(f => ({ ...f, nombre_completo: e.target.value })); setCreateErrors(p => ({ ...p, nombre_completo: '' })); }}
+                error={createErrors.nombre_completo}
                 required
               />
-              <Input
-                label="Usuario *"
-                value={createForm.nombre_usuario}
-                onChange={e => setCreateForm(f => ({ ...f, nombre_usuario: e.target.value }))}
-                required
-              />
+              <div>
+                <Input
+                  label="Usuario único (automático) *"
+                  placeholder="maria.lopez"
+                  value={createForm.nombre_usuario}
+                  onChange={e => { setCreateUserManual(true); setCreateForm(f => ({ ...f, nombre_usuario: e.target.value })); setCreateErrors(p => ({ ...p, nombre_usuario: '' })); }}
+                  error={createErrors.nombre_usuario}
+                  required
+                />
+                {createUserManual && createForm.nombre_completo.trim() && (
+                  <button
+                    type="button"
+                    className="text-[11px] font-semibold text-gm-red hover:underline mt-1"
+                    onClick={() => setCreateUserManual(false)}
+                  >
+                    Regenerar automático
+                  </button>
+                )}
+              </div>
             </div>
             <div className="grid sm:grid-cols-2 gap-3">
               <Input
                 label="Correo electrónico *"
                 type="email"
+                placeholder="maria@correo.com"
                 value={createForm.correo}
-                onChange={e => setCreateForm(f => ({ ...f, correo: e.target.value }))}
+                onChange={e => { setCreateForm(f => ({ ...f, correo: e.target.value })); setCreateErrors(p => ({ ...p, correo: '' })); }}
+                error={createErrors.correo}
                 required
               />
               <Input
-                label="Teléfono / WhatsApp"
+                label="Celular / WhatsApp *"
+                type="tel"
+                maxLength={15}
+                placeholder="0991234567"
                 value={createForm.telefono}
-                onChange={e => setCreateForm(f => ({ ...f, telefono: e.target.value }))}
+                onChange={e => { setCreateForm(f => ({ ...f, telefono: e.target.value })); setCreateErrors(p => ({ ...p, telefono: '' })); }}
+                error={createErrors.telefono}
+                required
               />
             </div>
             <div className="grid sm:grid-cols-2 gap-3">
               <Input
-                label="Cédula / RUC"
+                label="Cédula / RUC *"
+                inputMode="numeric"
+                maxLength={13}
+                placeholder="10 o 13 dígitos"
                 value={createForm.cedula}
-                onChange={e => setCreateForm(f => ({ ...f, cedula: e.target.value }))}
+                onChange={e => { setCreateForm(f => ({ ...f, cedula: e.target.value })); setCreateErrors(p => ({ ...p, cedula: '' })); }}
+                error={createErrors.cedula}
+                required
               />
               <Input
                 label="Ciudad"

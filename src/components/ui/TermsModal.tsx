@@ -4,11 +4,7 @@ import { Shield, CheckCircle2 } from 'lucide-react';
 
 const STORAGE_KEY = 'gm_terms_v1';
 
-export function useTermsAccepted() {
-  return localStorage.getItem(STORAGE_KEY) === 'accepted';
-}
-
-export function acceptTerms() {
+function acceptTerms() {
   localStorage.setItem(STORAGE_KEY, 'accepted');
 }
 

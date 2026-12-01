@@ -21,7 +21,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { splitTotales, detalleCostoManual, detalleKind, type DetalleLike } from '../../lib/detalles';
 
 type DetalleFila = DetalleLike;
-import { fmtMoney, fmtDate, getErrorMsg, toIsoStr } from '../../lib/utils';
+import { fmtMoney, fmtDate, getErrorMsg, toIsoStr, escapeHtml } from '../../lib/utils';
 import { useToast } from '../../components/ui/Toast';
 import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
@@ -430,7 +430,7 @@ function buildReportSheet(
     
     let subTotal = 0;
     ingresos.forEach(r => {
-      const estStr = ['Pendiente','En proceso','Completado','Entregado','Cobrado'][r.estado] ?? 'Desconocido';
+      const estStr = ['Pendiente','En proceso','Finalizada','Entregada'][r.estado] ?? 'Desconocido';
       const monto = montoIngreso(r);
       subTotal += monto;
       R.push({
@@ -958,8 +958,8 @@ export default function ContabilidadPage() {
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
           <div>
             <p className="text-[10px] tracking-[0.3em] text-gm-red font-black uppercase mb-1">Taller · Finanzas</p>
-            <h1 className="text-3xl font-black dark:text-white text-slate-900">Contabilidad</h1>
-            <p className="dark:text-white/30 text-slate-900/30 text-sm mt-1">Ingresos, gastos, caja y balance del negocio</p>
+            <h1 className="text-3xl font-black dark:text-white text-slate-900">Finanzas y reportes</h1>
+            <p className="dark:text-white/40 text-slate-600 text-sm mt-1">Ingresos, gastos, caja diaria y reportes para descargar o imprimir</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex rounded-xl overflow-hidden border border-slate-200 dark:border-white/10">
@@ -987,9 +987,9 @@ export default function ContabilidadPage() {
                     if (!w) { toast.error('Activa las ventanas emergentes para imprimir el reporte PDF'); return; }
                     const labelPeriodo = filtroLabel(filtroTipo, filtroFecha, filtroMes, filtroAnio);
                     const rowsHtml = movimientos.map(m =>
-                      `<tr><td>${fmtDate(m.fecha)}</td><td>${m.categoria}</td><td>${m.desc}</td><td style="text-align:right;font-weight:700;color:${m.tipo === 'ingreso' ? '#059669' : '#dc2626'}">${m.tipo === 'ingreso' ? '+' : '-'}${fmtMoney(m.monto)}</td></tr>`
+                      `<tr><td>${escapeHtml(fmtDate(m.fecha))}</td><td>${escapeHtml(m.categoria)}</td><td>${escapeHtml(m.desc)}</td><td style="text-align:right;font-weight:700;color:${m.tipo === 'ingreso' ? '#059669' : '#dc2626'}">${m.tipo === 'ingreso' ? '+' : '-'}${escapeHtml(fmtMoney(m.monto))}</td></tr>`
                     ).join('');
-                    w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Reporte Financiero OpenMotors — ${labelPeriodo}</title><style>body{font-family:Arial,sans-serif;padding:28px;color:#0f172a}h1{margin:0;font-size:22px}.sub{color:#64748b;margin:4px 0 18px}.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:20px}.kpi{padding:12px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc}.kpi small{display:block;color:#64748b;font-size:11px;text-transform:uppercase}.kpi b{font-size:18px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:left}th{background:#f1f5f9;font-size:11px;text-transform:uppercase}</style></head><body><h1>OpenMotors — Reporte Financiero</h1><p class="sub">Período: ${labelPeriodo} · Emitido: ${fmtDate(hoyStr)}</p><div class="kpis"><div class="kpi"><small>Ingresos totales</small><b>${fmtMoney(ingresosPeriodo)}</b></div><div class="kpi"><small>Gastos totales</small><b>${fmtMoney(totalGastos)}</b></div><div class="kpi"><small>Balance neto</small><b>${fmtMoney(balance)}</b></div></div><table><thead><tr><th>Fecha</th><th>Categoría</th><th>Descripción</th><th style="text-align:right">Monto</th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="4">Sin movimientos en el período</td></tr>'}</tbody></table></body></html>`);
+                    w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Reporte Financiero OpenMotors — ${escapeHtml(labelPeriodo)}</title><style>body{font-family:Arial,sans-serif;padding:28px;color:#0f172a}h1{margin:0;font-size:22px}.sub{color:#64748b;margin:4px 0 18px}.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:20px}.kpi{padding:12px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc}.kpi small{display:block;color:#64748b;font-size:11px;text-transform:uppercase}.kpi b{font-size:18px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:left}th{background:#f1f5f9;font-size:11px;text-transform:uppercase}</style></head><body><h1>OpenMotors — Reporte Financiero</h1><p class="sub">Período: ${escapeHtml(labelPeriodo)} · Emitido: ${escapeHtml(fmtDate(hoyStr))}</p><div class="kpis"><div class="kpi"><small>Ingresos totales</small><b>${escapeHtml(fmtMoney(ingresosPeriodo))}</b></div><div class="kpi"><small>Gastos totales</small><b>${escapeHtml(fmtMoney(totalGastos))}</b></div><div class="kpi"><small>Balance neto</small><b>${escapeHtml(fmtMoney(balance))}</b></div></div><table><thead><tr><th>Fecha</th><th>Categoría</th><th>Descripción</th><th style="text-align:right">Monto</th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="4">Sin movimientos en el período</td></tr>'}</tbody></table></body></html>`);
                     w.document.close(); w.focus(); setTimeout(() => w.print(), 400);
                   }}
                   className="flex items-center gap-1.5 text-[11px] font-bold px-3 py-2 rounded-xl border border-slate-300 dark:border-white/15 hover:opacity-85"

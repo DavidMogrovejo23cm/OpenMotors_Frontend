@@ -20,10 +20,13 @@ interface Contacto {
   producto: string;
 }
 
-/* ── Stock badge utils ── */
-function stockLevel(stock: number): 'red' | 'yellow' | 'green' {
-  if (stock === 0)     return 'red';
-  if (stock <= 5)      return 'yellow';
+/* ── Stock badge utils (unificado con stock_minimo real del producto) ── */
+function isLowStockProduct(p: Producto): boolean {
+  return p.alerta_stock_minimo ?? (p.stock <= (p.stock_minimo ?? 2));
+}
+function stockLevel(p: Producto): 'red' | 'yellow' | 'green' {
+  if (p.stock === 0) return 'red';
+  if (isLowStockProduct(p)) return 'yellow';
   return 'green';
 }
 const LEVEL_STYLE = {
@@ -44,10 +47,10 @@ interface ProveedorCardProps {
 function ProveedorCard({ codigo, productos, contacto, onEdit, onView }: ProveedorCardProps) {
   const [theme] = useTheme();
   const isDark = theme === 'dark';
-  const tieneAlerta = productos.some(p => p.stock <= 5);
+  const tieneAlerta = productos.some(p => isLowStockProduct(p));
   const sinStock    = productos.filter(p => p.stock === 0).length;
-  const bajo        = productos.filter(p => p.stock > 0 && p.stock <= 5).length;
-  const ok          = productos.filter(p => p.stock > 5).length;
+  const bajo        = productos.filter(p => p.stock > 0 && isLowStockProduct(p)).length;
+  const ok          = productos.filter(p => p.stock > 0 && !isLowStockProduct(p)).length;
 
   const cardColor = sinStock > 0 ? '#E11428' : tieneAlerta ? '#F59E0B' : '#10B981';
 
@@ -153,7 +156,7 @@ function ProveedorCard({ codigo, productos, contacto, onEdit, onView }: Proveedo
                   </span>
                 );
               }
-              const items = productos.filter(p => p.stock <= 5).map(p => `• ${p.nombre} (${p.stock} u.)`).join('\n');
+              const items = productos.filter(p => isLowStockProduct(p)).map(p => `• ${p.nombre} (${p.stock} u.)`).join('\n');
               const msg = encodeURIComponent(`Hola! Soy OpenMotors\n\nNecesitamos reponer:\n${items}\n\nGracias.`);
               return (
                 <a
@@ -353,8 +356,8 @@ export default function ProveedoresPage() {
     });
     /* Ordenar: primero los que tienen alertas */
     return Object.entries(map).sort(([, a], [, b]) => {
-      const aAlert = a.some(p => p.stock <= 5) ? 0 : 1;
-      const bAlert = b.some(p => p.stock <= 5) ? 0 : 1;
+      const aAlert = a.some(p => isLowStockProduct(p)) ? 0 : 1;
+      const bAlert = b.some(p => isLowStockProduct(p)) ? 0 : 1;
       return aAlert - bAlert;
     });
   }, [productos, contactos]);
@@ -362,7 +365,7 @@ export default function ProveedoresPage() {
   /* Filtrado por búsqueda y estado */
   const gruposFiltrados = useMemo(() => {
     return grupos.filter(([codigo, ps]) => {
-      if (filterAlert && !ps.some(p => p.stock <= 5)) return false;
+      if (filterAlert && !ps.some(p => isLowStockProduct(p))) return false;
       if (!search) return true;
       const q = search.toLowerCase();
       const contacto = contactos[codigo];
@@ -375,7 +378,7 @@ export default function ProveedoresPage() {
   }, [grupos, search, filterAlert, contactos]);
 
   const totalAlertas = useMemo(
-    () => grupos.filter(([, ps]) => ps.some(p => p.stock <= 5)).length,
+    () => grupos.filter(([, ps]) => ps.some(p => isLowStockProduct(p))).length,
     [grupos]
   );
 
@@ -400,30 +403,20 @@ export default function ProveedoresPage() {
   };
 
   const handleDelete = async (codigo: string) => {
-    const productosProveedor = productos.filter(p => p.codigo_proveedor === codigo);
-    const confirmMsg = productosProveedor.length > 0
-      ? `¿Eliminar este proveedor y sus ${productosProveedor.length} producto(s) del inventario?`
-      : '¿Eliminar este proveedor?';
+    const confirmMsg = '¿Eliminar los datos de contacto de este proveedor? Los productos del inventario se conservarán intactos.';
     if (!window.confirm(confirmMsg)) return;
 
     setEditCodigo(null);
+    const prevContacto = contactos[codigo];
     setContactos(prev => { const n = { ...prev }; delete n[codigo]; return n; });
-    setProductos(prev => prev.filter(p => p.codigo_proveedor !== codigo));
 
-    // allSettled: si falla el borrado de algún producto, sabemos exactamente cuántos
-    // y avisamos del fallo parcial en vez de un error genérico que oculta lo que quedó a medias.
-    const resultados = await Promise.allSettled([
-      proveedorContactosApi.borrar(codigo),
-      ...productosProveedor.map(p => productosApi.remove(p.id_producto)),
-    ]);
-    const fallidos = resultados.filter(r => r.status === 'rejected').length;
-    if (fallidos === 0) {
-      toast.success(productosProveedor.length > 0
-        ? `Proveedor y ${productosProveedor.length} producto(s) eliminados`
-        : 'Proveedor eliminado');
-    } else {
-      toast.error(`Eliminación parcial: ${fallidos} operación(es) fallaron. Reintenta.`);
-      fetchData(); // re-sincroniza el estado con el backend real
+    try {
+      await proveedorContactosApi.borrar(codigo);
+      toast.success('Contacto de proveedor eliminado (productos preservados)');
+    } catch (err) {
+      toast.error(getErrorMsg(err));
+      if (prevContacto) setContactos(prev => ({ ...prev, [codigo]: prevContacto }));
+      fetchData();
     }
   };
 
@@ -620,7 +613,7 @@ export default function ProveedoresPage() {
                   (p.codigo_distribuidor ?? '').toLowerCase().includes(q)
                 );
               }).map(p => {
-                const lvl = stockLevel(p.stock);
+                const lvl = stockLevel(p);
                 const st  = LEVEL_STYLE[lvl];
                 return (
                   <div

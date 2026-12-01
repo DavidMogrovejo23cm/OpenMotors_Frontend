@@ -144,21 +144,31 @@ function TabPagos({ idEmpleado }: { idEmpleado: number }) {
   const [loading, setLoading] = useState(true);
   const [modal, setModal]   = useState(false);
   const [saving, setSaving] = useState(false);
+  const [filtroInicio, setFiltroInicio] = useState('');
+  const [filtroFin, setFiltroFin] = useState('');
+  const [filtroPeriodo, setFiltroPeriodo] = useState('');
   const [form, setForm] = useState({
     fecha:    new Date().toISOString().slice(0, 10),
     concepto: 'Sueldo' as ConceptoPago,
     monto:    '',
+    metodo_pago: 'TRANSFERENCIA',
+    periodo_cubierto: '',
+    comprobante_ref: '',
     notas:    '',
   });
 
   const cargar = useCallback(async () => {
     setLoading(true);
     try {
-      const { data } = await pagosEmpleadoApi.listByEmployee(idEmpleado);
+      const { data } = await pagosEmpleadoApi.listByEmployee(idEmpleado, {
+        fecha_inicio: filtroInicio || undefined,
+        fecha_fin: filtroFin || undefined,
+        periodo_cubierto: filtroPeriodo || undefined,
+      });
       setPagos(Array.isArray(data) ? data : []);
     } catch { /* silencioso */ }
     finally { setLoading(false); }
-  }, [idEmpleado]);
+  }, [idEmpleado, filtroInicio, filtroFin, filtroPeriodo]);
 
   useEffect(() => { cargar(); }, [cargar]);
 
@@ -171,12 +181,24 @@ function TabPagos({ idEmpleado }: { idEmpleado: number }) {
         id_empleado: idEmpleado,
         fecha:    form.fecha,
         concepto: form.concepto,
+        categoria: form.concepto,
         monto,
+        metodo_pago: form.metodo_pago || undefined,
+        periodo_cubierto: form.periodo_cubierto.trim() || undefined,
+        comprobante_ref: form.comprobante_ref.trim() || undefined,
         notas: form.notas || undefined,
       });
       toast.success('Pago registrado');
       setModal(false);
-      setForm({ fecha: new Date().toISOString().slice(0, 10), concepto: 'Sueldo', monto: '', notas: '' });
+      setForm({
+        fecha: new Date().toISOString().slice(0, 10),
+        concepto: 'Sueldo',
+        monto: '',
+        metodo_pago: 'TRANSFERENCIA',
+        periodo_cubierto: '',
+        comprobante_ref: '',
+        notas: '',
+      });
       cargar();
     } catch (err) { toast.error(getErrorMsg(err)); }
     finally { setSaving(false); }
@@ -200,7 +222,21 @@ function TabPagos({ idEmpleado }: { idEmpleado: number }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-wrap gap-2 items-end">
+          <div>
+            <label className="text-[11px] dark:text-white/40 text-slate-500 block mb-1">Desde</label>
+            <input type="date" className="gm-input-d text-xs" value={filtroInicio} onChange={e => setFiltroInicio(e.target.value)} />
+          </div>
+          <div>
+            <label className="text-[11px] dark:text-white/40 text-slate-500 block mb-1">Hasta</label>
+            <input type="date" className="gm-input-d text-xs" value={filtroFin} onChange={e => setFiltroFin(e.target.value)} />
+          </div>
+          <div>
+            <label className="text-[11px] dark:text-white/40 text-slate-500 block mb-1">Período</label>
+            <input type="text" className="gm-input-d text-xs w-40" placeholder="Ej. 2026-11" value={filtroPeriodo} onChange={e => setFiltroPeriodo(e.target.value)} />
+          </div>
+        </div>
         <Button icon={<Plus size={14} />} onClick={() => setModal(true)}>Registrar pago</Button>
       </div>
 
@@ -209,19 +245,19 @@ function TabPagos({ idEmpleado }: { idEmpleado: number }) {
           <table className="gm-table-d">
             <thead>
               <tr>
-                <th>Fecha</th><th>Concepto</th><th>Monto</th><th>Notas</th><th></th>
+                <th>Fecha</th><th>Concepto</th><th>Período</th><th>Método</th><th>Monto</th><th>Notas</th><th></th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 [1,2,3].map(i => (
-                  <tr key={i}>{[60,80,80,120,40].map((w,j) => (
+                  <tr key={i}>{[60,80,90,80,80,120,40].map((w,j) => (
                     <td key={j} className="px-4 py-3.5"><div className="skeleton-d h-3.5 rounded" style={{width:w}} /></td>
                   ))}</tr>
                 ))
               ) : pagos.length === 0 ? (
                 <tr>
-                  <td colSpan={5}>
+                  <td colSpan={7}>
                     <div className="py-14 text-center flex flex-col items-center gap-3">
                       <DollarSign size={28} className="dark:text-white/12 text-slate-900/12" />
                       <p className="text-sm dark:text-white/25 text-slate-900/25">Sin pagos registrados</p>
@@ -236,13 +272,15 @@ function TabPagos({ idEmpleado }: { idEmpleado: number }) {
                       {p.concepto}
                     </span>
                   </td>
+                  <td className="dark:text-white/55 text-slate-600 text-xs">{p.periodo_cubierto ?? '—'}</td>
+                  <td className="dark:text-white/55 text-slate-600 text-xs">{p.metodo_pago ?? '—'}</td>
                   <td className="font-black dark:text-white/85 text-slate-900/85 tabular-nums">{fmtMoney(Number(p.monto))}</td>
                   <td className="dark:text-white/35 text-slate-900/35 text-xs max-w-[180px] truncate">{p.notas ?? '—'}</td>
                   <td>
                     <button
                       onClick={() => handleEliminar(p.id_pago)}
                       className="icon-btn danger"
-                      title="Eliminar"
+                      title="Anular pago"
                     >
                       <Trash2 size={12} />
                     </button>
@@ -277,25 +315,62 @@ function TabPagos({ idEmpleado }: { idEmpleado: number }) {
               {CONCEPTOS.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
-          <div>
-            <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Fecha</label>
-            <input
-              type="date"
-              className="gm-input-d"
-              value={form.fecha}
-              onChange={e => setForm(f => ({ ...f, fecha: e.target.value }))}
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Fecha</label>
+              <input
+                type="date"
+                className="gm-input-d"
+                value={form.fecha}
+                onChange={e => setForm(f => ({ ...f, fecha: e.target.value }))}
+              />
+            </div>
+            <div>
+              <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Método de pago</label>
+              <select
+                className="gm-select-d w-full"
+                value={form.metodo_pago}
+                onChange={e => setForm(f => ({ ...f, metodo_pago: e.target.value }))}
+              >
+                <option value="EFECTIVO">Efectivo</option>
+                <option value="TRANSFERENCIA">Transferencia</option>
+                <option value="TARJETA">Tarjeta</option>
+                <option value="OTRO">Otro</option>
+              </select>
+            </div>
           </div>
           <div>
-            <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Monto ($)</label>
+            <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Período cubierto</label>
             <input
-              type="number"
+              type="text"
               className="gm-input-d"
-              placeholder="0.00"
-              step="0.01"
-              value={form.monto}
-              onChange={e => setForm(f => ({ ...f, monto: e.target.value }))}
+              placeholder="Ej. 2026-11 Quincena 2"
+              value={form.periodo_cubierto}
+              onChange={e => setForm(f => ({ ...f, periodo_cubierto: e.target.value }))}
             />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Monto ($)</label>
+              <input
+                type="number"
+                className="gm-input-d"
+                placeholder="0.00"
+                step="0.01"
+                value={form.monto}
+                onChange={e => setForm(f => ({ ...f, monto: e.target.value }))}
+              />
+            </div>
+            <div>
+              <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Comprobante / Ref.</label>
+              <input
+                type="text"
+                className="gm-input-d"
+                placeholder="TRF-001"
+                value={form.comprobante_ref}
+                onChange={e => setForm(f => ({ ...f, comprobante_ref: e.target.value }))}
+              />
+            </div>
           </div>
           <div>
             <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Notas (opcional)</label>
@@ -346,7 +421,7 @@ function TabPermisos({
       await usuariosApi.guardarPermisos(empleado.id_usuario, autorizados);
       onUpdate(empleado.descripcion ?? '');
       toast.success('Autorizaciones guardadas');
-      navigate('/perfiles');
+      navigate('/usuarios');
     } catch (err) {
       toast.error(getErrorMsg(err));
     } finally {
@@ -685,7 +760,7 @@ export default function EmpleadoDetailPage() {
   useEffect(() => {
     usuariosApi.get(idEmpleado)
       .then(({ data }) => setEmpleado(data as Usuario))
-      .catch(() => { toast.error('Empleado no encontrado'); navigate('/perfiles'); })
+      .catch(() => { toast.error('Empleado no encontrado'); navigate('/usuarios'); })
       .finally(() => setLoading(false));
   }, [idEmpleado, navigate, toast]);
 
@@ -724,7 +799,7 @@ export default function EmpleadoDetailPage() {
       {/* ─── Back + Header ─── */}
       <div className="header-enter">
         <Link
-          to="/perfiles"
+          to="/usuarios"
           className="inline-flex items-center gap-1.5 text-[11px] dark:text-white/30 text-slate-900/30 hover:dark:text-white/60 text-slate-900/60 transition-colors font-semibold tracking-wide mb-4"
         >
           <ChevronLeft size={13} /> Volver a Perfiles

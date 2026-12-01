@@ -4,17 +4,27 @@
    ───────────────────────────────────────────── */
 
 import { useState, useEffect } from 'react';
-import { Phone, Bell, BellOff, MessageCircle, Lock, Shield, Info, ChevronRight, Check, Save, ExternalLink, RefreshCw, LogOut, HelpCircle } from 'lucide-react';
+import { Phone, Bell, BellOff, MessageCircle, Lock, Shield, Info, ChevronRight, Check, Save, ExternalLink, RefreshCw, LogOut, HelpCircle, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../lib/theme';
 import { usuariosApi, authApi } from '../../lib/api';
 import { useToast } from '../../components/ui/Toast';
-import { extractPhone, getErrorMsg } from '../../lib/utils';
+import { extractPhone, extractCedula, getErrorMsg } from '../../lib/utils';
+import {
+  evaluarContrasenaFuerte,
+  validarCedulaRuc,
+  validarCelular,
+  validarCorreo,
+  validarNombreYApellido,
+  validarUsuario,
+} from '../../lib/validaciones';
 import { WORKSHOP_CONTACT } from '../../lib/constants';
 import { useNavigate } from 'react-router-dom';
+import type { Usuario } from '../../types';
 import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
+import PasswordStrengthMeter from '../../components/ui/PasswordStrengthMeter';
 
 const APP_VERSION = '1.0.0';
 
@@ -108,7 +118,7 @@ function Row({
 }
 
 export default function AjustesPage() {
-  const { user, logout } = useAuth();
+  const { user, logout, login, updateUser } = useAuth();
   const [theme] = useTheme();
   const isDark = theme === 'dark';
   const [notif, toggleNotif] = useNotifPref();
@@ -118,9 +128,13 @@ export default function AjustesPage() {
   /* ─── Editar perfil ─── */
   const [editOpen,   setEditOpen]   = useState(false);
   const [editNombre, setEditNombre] = useState(user?.nombre_completo ?? '');
+  const [editUser,   setEditUser]   = useState(user?.nombre_usuario ?? '');
+  const [editCorreo, setEditCorreo] = useState(user?.correo ?? '');
   const [editTel,    setEditTel]    = useState(user?.telefono ?? '');
   const [editCedula, setEditCedula] = useState(user?.cedula ?? '');
+  const [editCiudad, setEditCiudad] = useState(user?.ciudad ?? '');
   const [editDir,    setEditDir]    = useState(user?.direccion ?? '');
+  const [editErrors, setEditErrors] = useState<Record<string, string>>({});
   const [editSaving, setEditSaving] = useState(false);
 
   /* ─── Cambiar contraseña ─── */
@@ -128,70 +142,134 @@ export default function AjustesPage() {
   const [pwCurrent, setPwCurrent] = useState('');
   const [pw1,       setPw1]       = useState('');
   const [pw2,       setPw2]       = useState('');
+  const [showPw,    setShowPw]    = useState(false);
+  const [pwErrors,  setPwErrors]  = useState<Record<string, string>>({});
   const [pwSaving,  setPwSaving]  = useState(false);
 
   useEffect(() => {
     if (user) {
       setEditNombre(user.nombre_completo ?? '');
+      setEditUser(user.nombre_usuario ?? '');
+      setEditCorreo(user.correo ?? '');
       setEditTel(user.telefono ?? extractPhone(user.descripcion ?? '') ?? '');
-      setEditCedula(user.cedula ?? '');
+      setEditCedula(user.cedula ?? extractCedula(user.descripcion ?? '') ?? '');
+      setEditCiudad(user.ciudad ?? '');
       setEditDir(user.direccion ?? '');
     }
   }, [user]);
 
+  const openEditProfile = () => {
+    if (user) {
+      setEditNombre(user.nombre_completo ?? '');
+      setEditUser(user.nombre_usuario ?? '');
+      setEditCorreo(user.correo ?? '');
+      setEditTel(user.telefono ?? extractPhone(user.descripcion ?? '') ?? '');
+      setEditCedula(user.cedula ?? extractCedula(user.descripcion ?? '') ?? '');
+      setEditCiudad(user.ciudad ?? '');
+      setEditDir(user.direccion ?? '');
+    }
+    setEditErrors({});
+    setEditOpen(true);
+  };
+
   const saveProfile = async () => {
     if (!user?.id_usuario) return;
-    if (!editNombre.trim()) { toast.error('El nombre no puede estar vacío'); return; }
+    const errs: Record<string, string> = {};
+    const errNom = validarNombreYApellido(editNombre);
+    if (errNom) errs.nombre = errNom;
+    const errUsr = validarUsuario(editUser);
+    if (errUsr) errs.usuario = errUsr;
+    const errMail = validarCorreo(editCorreo);
+    if (errMail) errs.correo = errMail;
+    const errCed = validarCedulaRuc(editCedula, false);
+    if (errCed) errs.cedula = errCed;
+    const errTel = validarCelular(editTel, false);
+    if (errTel) errs.telefono = errTel;
+
+    setEditErrors(errs);
+    if (Object.keys(errs).length > 0) {
+      toast.error('Revisa los campos marcados en el formulario');
+      return;
+    }
+
     setEditSaving(true);
     try {
       const telClean = editTel.trim();
       const cedClean = editCedula.trim();
       const dirClean = editDir.trim();
+      const ciudadClean = editCiudad.trim();
 
-      const newDesc = telClean
-        ? (user.descripcion ?? '').replace(/TELEFONO:\s*[^\s|]*/i, `TELEFONO: ${telClean}`) ||
-          `${user.descripcion ? user.descripcion + ' | ' : ''}TELEFONO: ${telClean}`
-        : user.descripcion ?? '';
-
-      await usuariosApi.update(user.id_usuario, {
+      const { data } = await usuariosApi.update(user.id_usuario, {
         nombre_completo: editNombre.trim(),
-        descripcion: newDesc,
-        telefono: telClean,
-        cedula: cedClean,
-        direccion: dirClean,
+        nombre_usuario: editUser.trim(),
+        correo: editCorreo.trim().toLowerCase(),
+        telefono: telClean || null,
+        cedula: cedClean || null,
+        ciudad: ciudadClean || null,
+        direccion: dirClean || null,
       });
-      toast.success('Datos actualizados');
+      updateUser(data as Partial<Usuario>);
+      toast.success('Datos de tu cuenta actualizados correctamente');
       setEditOpen(false);
-    } catch (err) { toast.error(getErrorMsg(err)); }
-    finally { setEditSaving(false); }
+    } catch (err) {
+      const msg = getErrorMsg(err);
+      const low = msg.toLowerCase();
+      const srvErrs: Record<string, string> = {};
+      if (low.includes('usuario')) srvErrs.usuario = msg;
+      if (low.includes('correo')) srvErrs.correo = msg;
+      if (low.includes('cédula') || low.includes('cedula')) srvErrs.cedula = msg;
+      if (low.includes('celular') || low.includes('teléfono') || low.includes('telefono')) srvErrs.telefono = msg;
+      if (Object.keys(srvErrs).length > 0) setEditErrors(srvErrs);
+      toast.error(msg);
+    } finally {
+      setEditSaving(false);
+    }
   };
 
   const savePassword = async () => {
-    if (pw1.length < 6) { toast.error('Mínimo 6 caracteres'); return; }
-    if (pw1 !== pw2)    { toast.error('Las contraseñas no coinciden'); return; }
+    const errs: Record<string, string> = {};
+    if (!pwCurrent.trim()) errs.current = 'Ingresa tu contraseña actual';
+    const evalPwd = evaluarContrasenaFuerte(pw1);
+    if (!evalPwd.valida) errs.pw1 = evalPwd.mensajeError || 'La contraseña no cumple requisitos de seguridad';
+    if (pw1 !== pw2) errs.pw2 = 'Las contraseñas no coinciden';
+    if (pwCurrent.trim() && pw1 === pwCurrent.trim()) errs.pw1 = 'La nueva contraseña debe ser distinta a la actual';
+
+    setPwErrors(errs);
+    if (Object.keys(errs).length > 0) return;
     if (!user?.id_usuario || !user.correo) return;
+
     setPwSaving(true);
     try {
-      if (pwCurrent.trim()) {
-        // Verificar contraseña actual
-        try {
-          await authApi.login(user.correo, pwCurrent.trim());
-        } catch {
-          toast.error('La contraseña actual es incorrecta');
-          setPwSaving(false);
-          return;
-        }
+      try {
+        await authApi.login(user.correo, pwCurrent.trim());
+      } catch {
+        setPwErrors({ current: 'La contraseña actual es incorrecta' });
+        setPwSaving(false);
+        return;
       }
       await usuariosApi.update(user.id_usuario, { contrasena: pw1 });
-      toast.success('Contraseña actualizada');
-      setPwOpen(false); setPwCurrent(''); setPw1(''); setPw2('');
-    } catch (err) { toast.error(getErrorMsg(err)); }
-    finally { setPwSaving(false); }
+      // Renovar JWT ya que el servidor invalida el token previo al cambiar la clave
+      try {
+        await login(user.correo, pw1);
+      } catch {
+        /* si falla re-login silencioso, el usuario podrá iniciar con la nueva clave */
+      }
+      toast.success('Contraseña actualizada correctamente');
+      setPwOpen(false);
+      setPwCurrent('');
+      setPw1('');
+      setPw2('');
+      setPwErrors({});
+    } catch (err) {
+      toast.error(getErrorMsg(err));
+    } finally {
+      setPwSaving(false);
+    }
   };
 
   const handleLogout = () => { logout(); navigate('/login'); };
 
-  const tel = extractPhone(user?.descripcion ?? '');
+  const tel = user?.telefono || extractPhone(user?.descripcion ?? '');
 
   return (
     <div className="space-y-5 pb-10 max-w-lg mx-auto">
@@ -218,7 +296,7 @@ export default function AjustesPage() {
           {tel && <p className="text-[11px] mt-0.5" style={{ color: isDark ? 'rgba(255,255,255,0.3)' : 'rgba(21,21,27,0.42)' }}>{tel}</p>}
         </div>
         <button
-          onClick={() => setEditOpen(true)}
+          onClick={openEditProfile}
           className="shrink-0 px-3 py-1.5 rounded-xl text-[12px] font-bold transition-all"
           style={{ background: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.03)', border: isDark ? '1px solid rgba(255,255,255,0.1)' : '1px solid #E4E7EC', color: isDark ? 'rgba(255,255,255,0.7)' : '#15151B' }}
         >
@@ -325,91 +403,143 @@ export default function AjustesPage() {
       {/* ══ MODAL EDITAR PERFIL ══ */}
       <Modal
         open={editOpen}
-        onClose={() => setEditOpen(false)}
-        title="Editar perfil"
-        size="sm"
+        onClose={() => { if (!editSaving) setEditOpen(false); }}
+        title="Editar datos de mi cuenta"
+        size="md"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setEditOpen(false)}>Cancelar</Button>
+            <Button variant="secondary" onClick={() => setEditOpen(false)} disabled={editSaving}>Cancelar</Button>
             <Button onClick={saveProfile} loading={editSaving} icon={<Save size={14}/>}>
-              Guardar
+              Guardar cambios
             </Button>
           </>
         }
       >
-        <div className="space-y-4 pt-1">
-          <Input label="Nombres completos" value={editNombre} onChange={e => setEditNombre(e.target.value)} disabled={editSaving} />
-          <Input label="Cédula" value={editCedula} onChange={e => setEditCedula(e.target.value)} disabled={editSaving} placeholder="0123456789" />
-          <Input label="Teléfono" value={editTel} onChange={e => setEditTel(e.target.value)} disabled={editSaving} placeholder="0999999999" />
-          <Input label="Dirección de casa" value={editDir} onChange={e => setEditDir(e.target.value)} disabled={editSaving} placeholder="Av. Principal y Secundaria" />
-          
-          <p className="text-[11px] dark:text-white/30 text-slate-900/30 pt-2">
-            El correo electrónico no se puede cambiar aquí. Contacta al soporte si necesitas actualizarlo.
-          </p>
+        <div className="space-y-3.5 pt-1">
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Input
+              label="Nombre y apellido *"
+              value={editNombre}
+              onChange={e => { setEditNombre(e.target.value); setEditErrors(p => ({ ...p, nombre: '' })); }}
+              disabled={editSaving}
+              placeholder="Ej. Juan Pérez"
+              error={editErrors.nombre}
+            />
+            <Input
+              label="Usuario único *"
+              value={editUser}
+              onChange={e => { setEditUser(e.target.value); setEditErrors(p => ({ ...p, usuario: '' })); }}
+              disabled={editSaving}
+              placeholder="juan.perez"
+              error={editErrors.usuario}
+            />
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Input
+              label="Correo electrónico *"
+              type="email"
+              value={editCorreo}
+              onChange={e => { setEditCorreo(e.target.value); setEditErrors(p => ({ ...p, correo: '' })); }}
+              disabled={editSaving}
+              placeholder="nombre@correo.com"
+              error={editErrors.correo}
+            />
+            <Input
+              label="Celular"
+              type="tel"
+              maxLength={15}
+              value={editTel}
+              onChange={e => { setEditTel(e.target.value); setEditErrors(p => ({ ...p, telefono: '' })); }}
+              disabled={editSaving}
+              placeholder="0991234567"
+              error={editErrors.telefono}
+            />
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Input
+              label="Cédula o RUC"
+              inputMode="numeric"
+              maxLength={13}
+              value={editCedula}
+              onChange={e => { setEditCedula(e.target.value); setEditErrors(p => ({ ...p, cedula: '' })); }}
+              disabled={editSaving}
+              placeholder="10 o 13 dígitos"
+              error={editErrors.cedula}
+            />
+            <Input
+              label="Ciudad"
+              value={editCiudad}
+              onChange={e => setEditCiudad(e.target.value)}
+              disabled={editSaving}
+              placeholder="Quito / Cuenca"
+            />
+          </div>
+          <Input
+            label="Dirección de casa"
+            value={editDir}
+            onChange={e => setEditDir(e.target.value)}
+            disabled={editSaving}
+            placeholder="Av. Principal y Secundaria"
+          />
         </div>
       </Modal>
 
       {/* ══ MODAL CAMBIAR CONTRASEÑA ══ */}
       <Modal
         open={pwOpen}
-        onClose={() => { setPwOpen(false); setPwCurrent(''); setPw1(''); setPw2(''); }}
+        onClose={() => { if (!pwSaving) { setPwOpen(false); setPwCurrent(''); setPw1(''); setPw2(''); setPwErrors({}); } }}
         title="Cambiar contraseña"
         size="sm"
         footer={
           <>
-            <Button variant="secondary" onClick={() => { setPwOpen(false); setPwCurrent(''); setPw1(''); setPw2(''); }}>
+            <Button variant="secondary" onClick={() => { setPwOpen(false); setPwCurrent(''); setPw1(''); setPw2(''); setPwErrors({}); }} disabled={pwSaving}>
               Cancelar
             </Button>
-            <Button onClick={savePassword} loading={pwSaving} disabled={!pw1 || !pw2} icon={<Check size={14}/>}>
+            <Button onClick={savePassword} loading={pwSaving} disabled={!pwCurrent || !pw1 || !pw2} icon={<Check size={14}/>}>
               Actualizar
             </Button>
           </>
         }
       >
-        <div className="space-y-4">
-          <div>
-            <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">
-              Contraseña actual
-              <span className="normal-case font-normal ml-1 dark:text-white/25 text-slate-900/25">(déjalo vacío si es primera vez)</span>
-            </label>
-            <input
-              className="gm-input-d w-full"
-              type="password"
-              value={pwCurrent}
-              onChange={e => setPwCurrent(e.target.value)}
-              placeholder="Contraseña actual (opcional)"
-              autoComplete="current-password"
-            />
-          </div>
-          <div>
-            <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">
-              Nueva contraseña
-            </label>
-            <input
-              className="gm-input-d w-full"
-              type="password"
-              value={pw1}
-              onChange={e => setPw1(e.target.value)}
-              placeholder="Mínimo 6 caracteres"
-              autoComplete="new-password"
-            />
-          </div>
-          <div>
-            <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">
-              Confirmar contraseña
-            </label>
-            <input
-              className="gm-input-d w-full"
-              type="password"
-              value={pw2}
-              onChange={e => setPw2(e.target.value)}
-              placeholder="Repite la contraseña"
-              autoComplete="new-password"
-            />
-          </div>
-          {pw1 && pw2 && pw1 !== pw2 && (
-            <p className="text-xs text-red-400">Las contraseñas no coinciden</p>
-          )}
+        <div className="space-y-3.5">
+          <Input
+            label="Contraseña actual *"
+            type={showPw ? 'text' : 'password'}
+            value={pwCurrent}
+            onChange={e => { setPwCurrent(e.target.value); setPwErrors(p => ({ ...p, current: '' })); }}
+            placeholder="Tu contraseña actual"
+            autoComplete="current-password"
+            error={pwErrors.current}
+            suffix={
+              <button
+                type="button"
+                onClick={() => setShowPw(v => !v)}
+                className="opacity-60 hover:opacity-100"
+                aria-label={showPw ? 'Ocultar contraseñas' : 'Mostrar contraseñas'}
+              >
+                {showPw ? <EyeOff size={15} /> : <Eye size={15} />}
+              </button>
+            }
+          />
+          <Input
+            label="Nueva contraseña fuerte *"
+            type={showPw ? 'text' : 'password'}
+            value={pw1}
+            onChange={e => { setPw1(e.target.value); setPwErrors(p => ({ ...p, pw1: '' })); }}
+            placeholder="Mín. 8 chars, mayúscula y número"
+            autoComplete="new-password"
+            error={pwErrors.pw1}
+          />
+          <PasswordStrengthMeter password={pw1} />
+          <Input
+            label="Confirmar nueva contraseña *"
+            type={showPw ? 'text' : 'password'}
+            value={pw2}
+            onChange={e => { setPw2(e.target.value); setPwErrors(p => ({ ...p, pw2: '' })); }}
+            placeholder="Repite la nueva contraseña"
+            autoComplete="new-password"
+            error={pwErrors.pw2}
+          />
         </div>
       </Modal>
 

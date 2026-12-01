@@ -9,16 +9,22 @@ import {
   ArrowLeft, Car, Gauge, Calendar, User,
   ClipboardList, Plus, Clock, CheckCircle, AlertTriangle,
   XCircle, ChevronDown, ChevronUp, Cog, Link2, Shield,
-  Circle, ArrowUpDown, Droplets, Zap, Activity, type LucideIcon,
+  Circle, ArrowUpDown, Droplets, Zap, Activity, Pencil, Save, type LucideIcon,
 } from 'lucide-react';
 import { carrosApi, diagnosticosApi, usuariosApi, registrosApi } from '../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { usePolling } from '../../hooks/usePolling';
-import { nivelDiagnostico, fmtMoney, fmtDate, toIsoStr, ESTADO_REGISTRO } from '../../lib/utils';
+import { useToast } from '../../components/ui/Toast';
+import { nivelDiagnostico, fmtMoney, fmtDate, toIsoStr, ESTADO_REGISTRO, getErrorMsg } from '../../lib/utils';
+import { validarPlacaVehiculo } from '../../lib/validaciones';
+import { VEHICLE_TYPES } from '../../lib/constants';
 import type { Carro, Usuario, DiagnosticoCarro, RegistroDetalle } from '../../types';
 import { EstadoCarroLive } from '../../components/mantenimiento/EstadoMantenimiento';
 import { imagenCarro } from '../../lib/fotos';
 import { useTheme } from '../../lib/theme';
+import Modal from '../../components/ui/Modal';
+import Button from '../../components/ui/Button';
+import Input from '../../components/ui/Input';
 
 /* ── Constantes ── */
 const TIPO_COLOR: Record<string, string> = {
@@ -130,6 +136,7 @@ export default function CarroPerfilPage() {
   const [theme]                    = useTheme();
   const isDark                     = theme === 'dark';
   const { isAdmin, isMecanico, isCliente, user: me } = useAuth();
+  const toast                      = useToast();
   const canManage                  = isAdmin || (isMecanico && (me?.permisos?.includes("recepcion") ?? false));
 
   const [carro,     setCarro]     = useState<Carro | null>(null);
@@ -140,6 +147,109 @@ export default function CarroPerfilPage() {
   const [loading,  setLoading]  = useState(true);
   const [loadDx,   setLoadDx]   = useState(true);
   const [error,    setError]    = useState('');
+
+  /* Edición del vehículo y asociación con cliente propietario */
+  const [editOpen, setEditOpen] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editErrors, setEditErrors] = useState<Record<string, string>>({});
+  const [editForm, setEditForm] = useState({
+    placa: '',
+    anio: new Date().getFullYear(),
+    marca: '',
+    modelo: '',
+    nombre_vehiculo: '',
+    tipo_vehiculo: 'Sedán',
+    kilometraje: 0,
+    color: '',
+    vin: '',
+    id_usuario: 0,
+    confirmar_retroceso_km: false,
+    motivo_retroceso_km: '',
+  });
+
+  const openEditCarro = () => {
+    if (!carro) return;
+    setEditForm({
+      placa: carro.placa ?? '',
+      anio: carro.anio ?? new Date().getFullYear(),
+      marca: carro.marca ?? '',
+      modelo: carro.modelo ?? '',
+      nombre_vehiculo: carro.nombre_vehiculo ?? '',
+      tipo_vehiculo: carro.tipo_vehiculo ?? 'Sedán',
+      kilometraje: carro.kilometraje ?? 0,
+      color: carro.color ?? '',
+      vin: carro.vin ?? '',
+      id_usuario: carro.id_usuario ?? 0,
+      confirmar_retroceso_km: false,
+      motivo_retroceso_km: '',
+    });
+    setEditErrors({});
+    setEditOpen(true);
+  };
+
+  const handleSaveCarro = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!carro || editSaving) return;
+    const errs: Record<string, string> = {};
+    const errPlaca = validarPlacaVehiculo(editForm.placa);
+    if (errPlaca) errs.placa = errPlaca;
+    const maxAnio = new Date().getFullYear() + 1;
+    if (!Number.isInteger(Number(editForm.anio)) || Number(editForm.anio) < 1950 || Number(editForm.anio) > maxAnio) {
+      errs.anio = `El año debe estar entre 1950 y ${maxAnio}`;
+    }
+    if (editForm.marca.trim().length < 2) errs.marca = 'La marca debe tener al menos 2 caracteres';
+    if (!editForm.modelo.trim()) errs.modelo = 'El modelo es obligatorio';
+    if (!editForm.tipo_vehiculo) errs.tipo_vehiculo = 'Selecciona el tipo de vehículo';
+    if (Number(editForm.kilometraje) < 0 || !Number.isFinite(Number(editForm.kilometraje))) {
+      errs.kilometraje = 'El kilometraje no puede ser negativo';
+    } else if (Number(editForm.kilometraje) < (carro.kilometraje ?? 0) && !editForm.confirmar_retroceso_km) {
+      errs.kilometraje = `Es menor al actual (${carro.kilometraje} km). Marca la confirmación abajo.`;
+    }
+    if (!editForm.id_usuario || editForm.id_usuario <= 0) {
+      errs.id_usuario = 'Debes seleccionar un cliente propietario';
+    }
+
+    setEditErrors(errs);
+    if (Object.keys(errs).length > 0) {
+      toast.error('Revisa los errores marcados en el formulario');
+      return;
+    }
+
+    setEditSaving(true);
+    try {
+      const { data } = await carrosApi.update(carro.id_vehiculo, {
+        placa: editForm.placa.trim().toUpperCase(),
+        anio: Number(editForm.anio),
+        marca: editForm.marca.trim(),
+        modelo: editForm.modelo.trim(),
+        nombre_vehiculo: editForm.nombre_vehiculo.trim() || undefined,
+        tipo_vehiculo: editForm.tipo_vehiculo,
+        kilometraje: Number(editForm.kilometraje),
+        color: editForm.color.trim() || undefined,
+        vin: editForm.vin.trim() || undefined,
+        id_usuario: Number(editForm.id_usuario),
+        confirmar_retroceso_km: editForm.confirmar_retroceso_km,
+        motivo_retroceso_km: editForm.motivo_retroceso_km.trim() || undefined,
+      });
+      const updated = data as Carro;
+      setCarro(updated);
+      const nuevoOwner = usuarios.find(u => u.id_usuario === updated.id_usuario) ?? null;
+      setOwner(nuevoOwner);
+      setEditOpen(false);
+      toast.success('Datos del vehículo y propietario actualizados');
+    } catch (err) {
+      const msg = getErrorMsg(err);
+      const low = msg.toLowerCase();
+      const srv: Record<string, string> = {};
+      if (low.includes('placa')) srv.placa = msg;
+      if (low.includes('propietario') || low.includes('usuario')) srv.id_usuario = msg;
+      if (low.includes('kilometraje')) srv.kilometraje = msg;
+      if (Object.keys(srv).length) setEditErrors(srv);
+      toast.error(msg);
+    } finally {
+      setEditSaving(false);
+    }
+  };
 
   useEffect(() => {
     if (!id) return;
@@ -287,7 +397,14 @@ export default function CarroPerfilPage() {
 
             {/* Acciones */}
             {canManage && (
-              <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+              <div style={{ display: 'flex', gap: 8, flexShrink: 0, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={openEditCarro}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: ct, background: cbg, border: `1px solid ${cbd}`, borderRadius: 9, padding: '8px 14px', cursor: 'pointer' }}
+                >
+                  <Pencil size={13} /> Editar vehículo / propietario
+                </button>
                 <Link
                   to={`/diagnostico?carro_id=${carro.id_vehiculo}`}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: '#fff', background: '#3B82F6', border: 'none', borderRadius: 9, padding: '8px 16px', textDecoration: 'none', cursor: 'pointer' }}
@@ -479,6 +596,140 @@ export default function CarroPerfilPage() {
           </div>
         )}
       </div>
+
+      {/* ── Modal: Editar datos del vehículo y propietario ── */}
+      <Modal
+        open={editOpen}
+        onClose={() => { if (!editSaving) setEditOpen(false); }}
+        title="Editar vehículo y propietario"
+        size="lg"
+      >
+        <form onSubmit={handleSaveCarro} noValidate className="space-y-4">
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Input
+              label="Placa *"
+              placeholder="ABC-1234"
+              value={editForm.placa}
+              onChange={(e) => { setEditForm(f => ({ ...f, placa: e.target.value.toUpperCase() })); setEditErrors(p => ({ ...p, placa: '' })); }}
+              error={editErrors.placa}
+              required
+            />
+            <Input
+              label="Año *"
+              type="number"
+              value={String(editForm.anio)}
+              onChange={(e) => { setEditForm(f => ({ ...f, anio: Number(e.target.value) })); setEditErrors(p => ({ ...p, anio: '' })); }}
+              error={editErrors.anio}
+              required
+            />
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Input
+              label="Marca *"
+              value={editForm.marca}
+              onChange={(e) => { setEditForm(f => ({ ...f, marca: e.target.value })); setEditErrors(p => ({ ...p, marca: '' })); }}
+              error={editErrors.marca}
+              required
+            />
+            <Input
+              label="Modelo *"
+              value={editForm.modelo}
+              onChange={(e) => { setEditForm(f => ({ ...f, modelo: e.target.value })); setEditErrors(p => ({ ...p, modelo: '' })); }}
+              error={editErrors.modelo}
+              required
+            />
+          </div>
+          <div className="grid sm:grid-cols-3 gap-3">
+            <div>
+              <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Tipo *</label>
+              <select
+                className="gm-input-d w-full"
+                value={editForm.tipo_vehiculo}
+                onChange={(e) => { setEditForm(f => ({ ...f, tipo_vehiculo: e.target.value })); setEditErrors(p => ({ ...p, tipo_vehiculo: '' })); }}
+              >
+                <option value="">Seleccionar</option>
+                {(carro && !VEHICLE_TYPES.includes(carro.tipo_vehiculo) ? [...VEHICLE_TYPES, carro.tipo_vehiculo] : VEHICLE_TYPES).map(t => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+              {editErrors.tipo_vehiculo && <p className="text-xs text-gm-red mt-1">{editErrors.tipo_vehiculo}</p>}
+            </div>
+            <Input
+              label="Kilometraje *"
+              type="number"
+              min={0}
+              value={String(editForm.kilometraje)}
+              onChange={(e) => { setEditForm(f => ({ ...f, kilometraje: Number(e.target.value) })); setEditErrors(p => ({ ...p, kilometraje: '' })); }}
+              error={editErrors.kilometraje}
+            />
+            <Input
+              label="Color"
+              value={editForm.color}
+              onChange={(e) => setEditForm(f => ({ ...f, color: e.target.value }))}
+            />
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Input
+              label="Alias / Nombre (opcional)"
+              value={editForm.nombre_vehiculo}
+              onChange={(e) => setEditForm(f => ({ ...f, nombre_vehiculo: e.target.value }))}
+            />
+            <Input
+              label="VIN / Chasis (opcional)"
+              value={editForm.vin}
+              onChange={(e) => setEditForm(f => ({ ...f, vin: e.target.value }))}
+            />
+          </div>
+
+          {Number(editForm.kilometraje) < (carro.kilometraje ?? 0) && (
+            <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 space-y-2">
+              <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editForm.confirmar_retroceso_km}
+                  onChange={(e) => setEditForm(f => ({ ...f, confirmar_retroceso_km: e.target.checked }))}
+                />
+                Confirmo corrección de kilometraje menor al actual ({carro.kilometraje.toLocaleString('es-EC')} km)
+              </label>
+              <Input
+                label="Motivo de corrección"
+                value={editForm.motivo_retroceso_km}
+                onChange={(e) => setEditForm(f => ({ ...f, motivo_retroceso_km: e.target.value }))}
+              />
+            </div>
+          )}
+
+          <div>
+            <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">
+              Propietario (cliente asociado) *
+            </label>
+            <select
+              className="gm-input-d w-full"
+              value={editForm.id_usuario}
+              onChange={(e) => { setEditForm(f => ({ ...f, id_usuario: Number(e.target.value) })); setEditErrors(p => ({ ...p, id_usuario: '' })); }}
+            >
+              <option value={0}>Seleccionar propietario</option>
+              {usuarios
+                .filter(u => u.activo !== false || u.id_usuario === carro.id_usuario)
+                .map(u => (
+                  <option key={u.id_usuario} value={u.id_usuario}>
+                    {u.nombre_completo}{u.cedula ? ` · C.I. ${u.cedula}` : ''} — {u.correo}
+                  </option>
+                ))}
+            </select>
+            {editErrors.id_usuario && <p className="text-xs text-gm-red mt-1">{editErrors.id_usuario}</p>}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setEditOpen(false)} disabled={editSaving}>
+              Cancelar
+            </Button>
+            <Button type="submit" loading={editSaving} icon={<Save size={14} />}>
+              Guardar cambios
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

@@ -11,9 +11,54 @@ import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
      una ruta relativa '/api' apuntaría al propio dispositivo y fallaría.
      Por eso el fallback es la URL ABSOLUTA del backend en Render.
    - En Vercel se puede sobreescribir con VITE_API_URL si hiciera falta. */
-const BASE_URL =
+export const BASE_URL =
   (import.meta.env.VITE_API_URL as string | undefined) ??
   (import.meta.env.DEV ? '/api' : 'https://backend-openmotors.onrender.com/api');
+
+/** Resuelve URLs de archivos al origen configurado sin exponer jamás el JWT de sesión en la query string. */
+export function resolverUrlArchivoPrivado(url?: string | null): string {
+  if (!url) return '';
+  const limpia = url.trim();
+  if (!limpia) return '';
+  if (limpia.startsWith('data:') || limpia.startsWith('blob:')) return limpia;
+  const originBase = BASE_URL.replace(/\/api\/?$/, '');
+  return limpia.startsWith('http') ? limpia : `${originBase}${limpia.startsWith('/') ? '' : '/'}${limpia}`;
+}
+
+export function esRutaArchivoPrivado(url?: string | null): boolean {
+  if (!url) return false;
+  const limpia = url.trim();
+  if (!limpia || limpia.startsWith('data:') || limpia.startsWith('blob:')) return false;
+  if (limpia.includes('sig=')) return false;
+  return limpia.includes('/api/archivos/') || limpia.includes('/static/uploads/');
+}
+
+const _signedUrlCache = new Map<string, { url: string; urlDescarga: string; expMs: number }>();
+
+/** Solicita al backend vía Axios autenticado (header Authorization) una URL firmada HMAC de corta duración. */
+export async function obtenerUrlArchivoFirmado(
+  url?: string | null,
+): Promise<{ url: string; urlDescarga: string }> {
+  const resuelta = resolverUrlArchivoPrivado(url);
+  if (!resuelta || !esRutaArchivoPrivado(url)) {
+    return { url: resuelta, urlDescarga: resuelta };
+  }
+  const ahora = Date.now();
+  const hit = _signedUrlCache.get(resuelta);
+  if (hit && hit.expMs > ahora) {
+    return { url: hit.url, urlDescarga: hit.urlDescarga };
+  }
+  const { data } = await api.get<{ url: string; url_descarga?: string; ruta: string }>('/archivos/firmar', {
+    params: { ruta: url!.trim() },
+  });
+  const originBase = BASE_URL.replace(/\/api\/?$/, '');
+  const fullUrl = data.url.startsWith('http') ? data.url : `${originBase}${data.url}`;
+  const fullDown = data.url_descarga
+    ? (data.url_descarga.startsWith('http') ? data.url_descarga : `${originBase}${data.url_descarga}`)
+    : `${fullUrl}&download=1`;
+  _signedUrlCache.set(resuelta, { url: fullUrl, urlDescarga: fullDown, expMs: ahora + 10 * 60_000 });
+  return { url: fullUrl, urlDescarga: fullDown };
+}
 
 export const api = axios.create({
   baseURL: BASE_URL,
@@ -114,9 +159,17 @@ export const authApi = {
       ...(identificador.includes('@') ? { correo: identificador } : { nombre_usuario: identificador }),
       contrasena,
     }),
-  logout: () => api.post('/usuarios/logout'),
+  logout: () => api.post('/usuarios/logout', undefined, { timeout: 2500 }),
   register: (data: UsuarioRegisterPayload) =>
     api.post<{ mensaje: string; usuario: Usuario }>('/usuarios/registro', data),
+  sugerirUsuario: (nombre_completo: string, candidato?: string, excluir_id?: number) =>
+    api.get<{ nombre_usuario: string; disponible: boolean }>('/usuarios/sugerir-usuario', {
+      params: {
+        nombre_completo,
+        ...(candidato ? { candidato } : {}),
+        ...(excluir_id ? { excluir_id } : {}),
+      },
+    }),
   recover:  (correo: string) =>
     api.post('/usuarios/recuperacion/solicitar', { correo }),
   resetPassword: (token: string, nueva_contrasena: string) =>
@@ -221,6 +274,8 @@ export const registrosApi = {
   byMechanic:(id: number)=> api.get(`/registros/encargado/${id}`),
   create:  (data: Record<string, unknown>) => api.post('/registros', data),
   update:  (id: number, data: Record<string, unknown>) => api.put(`/registros/${id}/factura`, data),
+  guardarDetalles: (id: number, detalles: Record<string, unknown>[], observaciones?: string) =>
+    api.put(`/registros/${id}/detalles-factura`, { detalles, ...(observaciones !== undefined ? { observaciones } : {}) }),
   estado:  (id: number, estado: number, extra: Record<string, unknown> = {}) =>
     api.patch(`/registros/${id}/estado`, { estado, ...extra }),
   remove:  (id: number)  => api.delete(`/registros/${id}`),
@@ -230,10 +285,11 @@ export const registrosApi = {
 
 /* ── Productos ── */
 export const productosApi = {
-  list:   ()            => api.get('/productos'),
+  list:   (params?: { incluir_inactivos?: boolean }) => api.get('/productos', { params }),
   get:    (id: number)  => api.get(`/productos/${id}`),
   create: (data: Record<string, unknown>) => api.post('/productos', data),
   update: (id: number, data: Record<string, unknown>) => api.put(`/productos/${id}`, data),
+  cambiarEstado: (id: number, activo: boolean) => api.patch(`/productos/${id}/estado`, { activo }),
   remove: (id: number)  => api.delete(`/productos/${id}`),
   upload: (form: FormData) => {
     const token = localStorage.getItem('gm_token');
@@ -338,18 +394,29 @@ export const combustibleApi = {
 
 /* ── Pagos de empleados + gastos generales ── */
 export interface PagoEmpleadoAPI {
-  id_pago:      number;
-  id_empleado:  number;   // 0 = gasto general (compra de inventario, etc.)
-  fecha:        string;   // yyyy-MM-dd
-  concepto:     string;
-  categoria?:   string;
-  monto:        number;
-  notas?:       string;
+  id_pago:          number;
+  id_empleado:      number;   // 0 = gasto general (compra de inventario, etc.)
+  fecha:            string;   // yyyy-MM-dd
+  concepto:         string;
+  categoria?:       string;
+  monto:            number;
+  notas?:           string;
+  periodo_cubierto?: string;
+  periodo_inicio?:  string;
+  periodo_fin?:     string;
+  metodo_pago?:     string;
+  beneficiario?:    string;
+  comprobante_ref?: string;
+  id_movimiento_kardex?: number | null;
+  anulado?:         boolean;
 }
 
 export const pagosEmpleadoApi = {
-  listByEmployee: (idEmpleado: number)  => api.get<PagoEmpleadoAPI[]>(`/pagos-empleado/${idEmpleado}`),
-  listAll:        (params?: { fecha_inicio?: string; fecha_fin?: string; categoria?: string; id_empleado?: number }) =>
+  listByEmployee: (
+    idEmpleado: number,
+    params?: { fecha_inicio?: string; fecha_fin?: string; periodo_cubierto?: string },
+  ) => api.get<PagoEmpleadoAPI[]>(`/pagos-empleado/${idEmpleado}`, { params }),
+  listAll:        (params?: { fecha_inicio?: string; fecha_fin?: string; categoria?: string; periodo_cubierto?: string; id_empleado?: number }) =>
     api.get<PagoEmpleadoAPI[]>('/pagos-empleado', { params }),
   create:         (data: Omit<PagoEmpleadoAPI, 'id_pago'>) => api.post<PagoEmpleadoAPI>('/pagos-empleado', data),
   remove:         (id: number)          => api.delete(`/pagos-empleado/${id}`),
@@ -642,6 +709,29 @@ export interface AuditoriaOperacion {
 export const sistemaApi = {
   auditoria: (params?: { entidad?: string; accion?: string; id_usuario?: number; limit?: number }) =>
     api.get<AuditoriaOperacion[]>('/sistema/auditoria', { params }),
+  diagnosticoIntegridad: () => api.get('/sistema/diagnostico-integridad'),
+};
+
+export interface NotificacionClienteAPI {
+  id_notificacion: number;
+  id_usuario: number;
+  id_registro?: number | null;
+  estado_anterior?: number | null;
+  estado_nuevo?: number | null;
+  titulo: string;
+  mensaje: string;
+  leida: boolean;
+  fecha: string;
+}
+
+export const notificacionesApi = {
+  list: (soloNoLeidas = false) =>
+    api.get<NotificacionClienteAPI[]>('/notificaciones', { params: soloNoLeidas ? { solo_no_leidas: true } : undefined }),
+  marcarLeida: (id: number) => api.patch<NotificacionClienteAPI>(`/notificaciones/${id}/leer`),
+};
+
+export const seguimientoApi = {
+  consultar: (token: string) => api.get(`/seguimiento/${encodeURIComponent(token)}`),
 };
 
 /* ── Upload con retry: despierta backend si está dormido y reintenta ─────────
@@ -654,7 +744,7 @@ export async function uploadWithRetry(
   onProgress?: (msg: string) => void
 ): Promise<string> {
   const fd = new FormData();
-  fd.append('file', file);
+  fd.append('archivo', file);
 
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {

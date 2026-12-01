@@ -51,6 +51,16 @@ export function initials(name: string): string {
     .join('');
 }
 
+/** Escapa caracteres HTML especiales para prevenir inyección XSS en vistas imprimibles (P2-01). */
+export function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /** Mapa estado de registro → texto + color */
 export const ESTADO_REGISTRO: Record<number, { label: string; color: string }> = {
   0: { label: 'Pendiente', color: 'bg-amber-100 text-amber-700' },
@@ -150,7 +160,7 @@ export function getErrorMsg(err: unknown): string {
     const status = e.response.status;
 
     if (status === 502 || status === 503 || status === 504) {
-      return 'El servidor está iniciando (plan gratuito). Espera unos segundos e intenta de nuevo.';
+      return 'No se pudo conectar con el servidor en este momento. Tus datos se conservaron; espera unos segundos e intenta de nuevo.';
     }
     if (status === 401) {
       return 'Correo o contraseña incorrectos.';

@@ -9,7 +9,8 @@
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test tests/*.test.mjs"
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "test:e2e": "node tests/e2e_navegador_reproducible.mjs"
   },
   "dependencies": {
     "@capacitor-firebase/authentication": "^8.3.0",

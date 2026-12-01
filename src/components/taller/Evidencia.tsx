@@ -1,20 +1,30 @@
 import { useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import { subirEvidencia } from '../../lib/tallerApi';
+import { useArchivoPrivadoUrl } from '../../hooks/useArchivoPrivadoUrl';
 import { getErrorMsg } from '../../lib/utils';
 import Button from '../ui/Button';
 
-export function Foto({ label, value, onChange, endpoint, disabled = false }: { label: string; value?: string; onChange: (value: string) => void; endpoint: string; disabled?: boolean }) {
+export function Foto({ label, value, onChange, endpoint, disabled = false, allowPdf = false }: { label: string; value?: string; onChange: (value: string) => void; endpoint: string; disabled?: boolean; allowPdf?: boolean }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const { urlFirmada, urlDescarga, loading: signing } = useArchivoPrivadoUrl(value);
+  const isPdf = Boolean(value && value.toLowerCase().split('?')[0].endsWith('.pdf'));
   return <label className="block space-y-2 text-sm">{label}
-    {value && <img className="h-24 w-40 rounded-lg object-cover border" src={value} alt={label} />}
-    <input type="file" accept="image/*" disabled={busy || disabled} className="block w-full text-xs" onChange={async e => {
+    {value && (signing
+      ? <span className="block text-xs opacity-60">Preparando enlace seguro…</span>
+      : isPdf
+        ? (urlFirmada && <div className="flex items-center gap-3 text-xs">
+            <a href={urlFirmada} target="_blank" rel="noreferrer" className="text-gm-red underline font-semibold">Ver reporte PDF adjunto</a>
+            <a href={urlDescarga} download className="underline opacity-75">Descargar PDF</a>
+          </div>)
+        : (urlFirmada && <img className="h-24 w-40 rounded-lg object-cover border" src={urlFirmada} alt={label} />))}
+    <input type="file" accept={allowPdf ? 'image/*,application/pdf' : 'image/*'} disabled={busy || disabled} className="block w-full text-xs" onChange={async e => {
       const file = e.target.files?.[0]; if (!file) return;
       setBusy(true); setError('');
-      try { onChange(await subirEvidencia(file, endpoint)); } catch (err) { setError(getErrorMsg(err)); } finally { setBusy(false); }
+      try { onChange(await subirEvidencia(file, endpoint, allowPdf)); } catch (err) { setError(getErrorMsg(err)); } finally { setBusy(false); }
       e.target.value = '';
     }} />
-    {busy && <span role="status">Subiendo imagen…</span>}{error && <span className="text-red-500 block" role="alert">{error}</span>}
+    {busy && <span role="status">Subiendo archivo…</span>}{error && <span className="text-red-500 block" role="alert">{error}</span>}
   </label>;
 }
 export function Firma({ value, onChange, disabled = false }: { value?: string; onChange: (value: string) => void; disabled?: boolean }) {

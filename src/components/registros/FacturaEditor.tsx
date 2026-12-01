@@ -141,9 +141,9 @@ export default function FacturaEditor({
   const patch = (uid: string, upd: Partial<LineItem>) =>
     setItems(p => p.map(i => i.uid === uid ? { ...i, ...upd } : i));
   const remove = (uid: string) => setItems(p => p.filter(i => i.uid !== uid));
-  const prodsFiltrados = useMemo(() => {
+    const prodsFiltrados = useMemo(() => {
     const q = prodQuery.trim().toLowerCase();
-    const base = productos.filter(p => (p.stock ?? 0) > 0 || q);
+    const base = productos.filter(p => p.activo !== false && ((p.stock_disponible ?? p.stock ?? 0) > 0 || q));
     if (!q) return base.slice(0, 30);
     return base.filter(p =>
       (p.nombre ?? '').toLowerCase().includes(q) ||
@@ -180,26 +180,31 @@ export default function FacturaEditor({
     }
     const dtos = limpios.map(i => {
       if (i.idProducto != null) {
-        return { idProducto: i.idProducto, cantidad: i.cantidad };
+        return {
+          id_producto: i.idProducto,
+          descripcion: i.nombre || 'Repuesto',
+          cantidad: i.cantidad,
+          precio_unitario: i.precio,
+        };
       }
       if (i.kind === 'descuento') {
         const puntos = i.puntos ?? puntosPorDescuentoUsd(Math.abs(i.precio));
         return {
-          idProducto: null,
+          id_producto: null,
           cantidad: 1,
-          precioUnitario: i.precio,
+          precio_unitario: i.precio,
           descripcion: buildDescuentoPuntosDescripcion(puntos),
         };
       }
       const descripcion = i.kind === 'mano'
         ? buildManoDescripcion(i.nombre || 'Mano de obra')
         : buildRepuestoDescripcion(i.nombre || 'Repuesto', i.categoria, i.costo);
-      return { idProducto: null, cantidad: i.cantidad, precioUnitario: i.precio, descripcion };
+      return { id_producto: null, cantidad: i.cantidad, precio_unitario: i.precio, descripcion };
     });
 
     setSaving(true);
     try {
-      await registrosApi.update(registro.id_registro, dtos as unknown as Record<string, unknown>);
+      await registrosApi.guardarDetalles(registro.id_registro, dtos);
 
       /* Auto-registro de mantenimiento al completar el trabajo.
          Lee inventario, repuestos manuales y la descripción original de la
@@ -455,7 +460,10 @@ export default function FacturaEditor({
                     )}
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: txt, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.nombre || p.descripcion}</p>
-                      <p style={{ margin: 0, fontSize: 11, color: muted }}>{p.codigo_personal} · Stock {p.stock}</p>
+                      <p style={{ margin: 0, fontSize: 11, color: muted }}>
+                        {p.codigo_personal} · Disp. {p.stock_disponible ?? Math.max(0, (p.stock ?? 0) - (p.stock_reservado ?? 0))}
+                        {(p.stock_reservado ?? 0) > 0 ? ` (Res. ${p.stock_reservado})` : ''}
+                      </p>
                     </div>
                     <span style={{ fontSize: 13, fontWeight: 800, color: '#10B981' }}>{fmtMoney(Number(p.pvp ?? 0))}</span>
                   </button>

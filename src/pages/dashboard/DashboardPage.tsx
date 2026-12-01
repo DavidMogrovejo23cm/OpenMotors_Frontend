@@ -8,7 +8,7 @@ import type { LucideIcon } from 'lucide-react';
 
 import { useEffect, useState, useMemo, useCallback, useRef, useLayoutEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Wrench, Package, Car, Users, ArrowRight, TrendingUp, TrendingDown, Clock, Zap, Activity, Star, AlertTriangle, ChevronRight, Printer } from 'lucide-react';
+import { Wrench, Package, Car, Users, ArrowRight, TrendingUp, TrendingDown, Clock, Zap, Activity, Star, AlertTriangle, ChevronRight, Printer, PackagePlus, ShoppingCart, ScanBarcode } from 'lucide-react';
 import {
   AreaChart, Area, PieChart, Pie, Cell,
   XAxis, YAxis, Tooltip, CartesianGrid,
@@ -17,7 +17,7 @@ import ContabilidadChart from '../../components/charts/ContabilidadChart';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../lib/theme';
 import { carrosApi, registrosApi, productosApi, usuariosApi, pagosEmpleadoApi, facturasApi, type PagoEmpleadoAPI } from '../../lib/api';
-import { fmtDate, fmtMoney } from '../../lib/utils';
+import { fmtDate, fmtMoney, escapeHtml } from '../../lib/utils';
 import { usePolling } from '../../hooks/usePolling';
 import { useCountUp } from '../../hooks/useGsap';
 import type { Factura, RegistroDetalle, Carro, Producto } from '../../types';
@@ -226,7 +226,7 @@ function WebDashboard() {
     if (f.status === 'fulfilled') setFacturas(f.value.data);
 
     setLoading(false);
-  }, [isAdmin]);
+  }, [isAdmin, isMecanico]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -239,7 +239,7 @@ function WebDashboard() {
   , [registros, facturas]);
 
   const stockCritico = useMemo(() =>
-    productos.filter(p => p.stock <= 3).length
+    productos.filter(p => p.activo !== false && (p.alerta_stock_minimo ?? p.stock <= (p.stock_minimo ?? 2))).length
   , [productos]);
 
   const activas = useMemo(() =>
@@ -325,7 +325,7 @@ function WebDashboard() {
     regsWeek.forEach(r => { const t = r.tipo_servicio ?? 'Otro'; tiposWeek[t] = (tiposWeek[t] ?? 0) + 1; });
     const topTipos = Object.entries(tiposWeek).sort((a, b) => b[1] - a[1]).slice(0, 5);
 
-    const bajos = productos.filter(p => p.stock <= 3).sort((a, b) => a.stock - b.stock);
+    const bajos = productos.filter(p => p.activo !== false && (p.alerta_stock_minimo ?? (p.stock <= (p.stock_minimo ?? 2)))).sort((a, b) => a.stock - b.stock);
 
     const rango = `${hace7.toLocaleDateString('es-EC', { day: 'numeric', month: 'short' })} – ${hoy.toLocaleDateString('es-EC', { day: 'numeric', month: 'short', year: 'numeric' })}`;
     const w = window.open('', '_blank', 'width=900,height=760');
@@ -373,24 +373,24 @@ function WebDashboard() {
       <h3>Servicios de la semana (${regsWeek.length})</h3>
       <table><thead><tr><th>Fecha</th><th>Cliente</th><th>Placa</th><th>Servicio</th><th class="r">Total</th></tr></thead><tbody>
         ${regsWeek.slice(0, 30).map(r => `<tr>
-          <td>${fmtDate(r.fecha)}</td>
-          <td>${r.nombre_cliente ?? '—'}</td>
-          <td>${r.placa ?? '—'}</td>
-          <td>${r.tipo_servicio ?? '—'}</td>
-          <td class="r b">${fmtMoney(r.costo_total ?? 0)}</td></tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:#94A3B8;padding:18px">Sin servicios esta semana</td></tr>'}
+          <td>${escapeHtml(fmtDate(r.fecha))}</td>
+          <td>${escapeHtml(r.nombre_cliente ?? '—')}</td>
+          <td>${escapeHtml(r.placa ?? '—')}</td>
+          <td>${escapeHtml(r.tipo_servicio ?? '—')}</td>
+          <td class="r b">${escapeHtml(fmtMoney(r.costo_total ?? 0))}</td></tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:#94A3B8;padding:18px">Sin servicios esta semana</td></tr>'}
       </tbody></table>
 
       <div style="display:flex;gap:28px;flex-wrap:wrap">
         <div style="flex:1;min-width:240px">
           <h3>Servicios más solicitados</h3>
           <table><tbody>
-            ${topTipos.map(([t, n]) => `<tr><td>${t}</td><td class="r b">${n}</td></tr>`).join('') || '<tr><td style="color:#94A3B8">—</td></tr>'}
+            ${topTipos.map(([t, n]) => `<tr><td>${escapeHtml(t)}</td><td class="r b">${n}</td></tr>`).join('') || '<tr><td style="color:#94A3B8">—</td></tr>'}
           </tbody></table>
         </div>
         <div style="flex:1;min-width:240px">
-          <h3>Stock crítico (≤3)</h3>
+          <h3>Stock bajo mínimo</h3>
           <table><tbody>
-            ${bajos.slice(0, 8).map(p => `<tr><td>${p.nombre}</td><td class="r b" style="color:${p.stock === 0 ? '#E11428' : '#F59E0B'}">${p.stock} u.</td></tr>`).join('') || '<tr><td style="color:#10B981">Todo en orden ✓</td></tr>'}
+            ${bajos.slice(0, 8).map(p => `<tr><td>${escapeHtml(p.nombre)}</td><td class="r b" style="color:${p.stock === 0 ? '#E11428' : '#F59E0B'}">${p.stock} u.</td></tr>`).join('') || '<tr><td style="color:#10B981">Todo en orden ✓</td></tr>'}
           </tbody></table>
         </div>
       </div>
@@ -462,9 +462,11 @@ function WebDashboard() {
         <div>
           <p className="text-[11px] dark:text-white/28 text-slate-900/28 font-bold uppercase tracking-widest">{greeting}, {firstName}</p>
           <h1 className="text-[1.85rem] font-black dark:text-white text-slate-900 leading-tight tracking-tight">
-            Panel de control
+            Inicio del taller
           </h1>
-          <p className="dark:text-white/30 text-slate-900/30 text-sm mt-0.5">{new Date().toLocaleDateString('es-EC', { weekday:'long', day:'numeric', month:'long' })}</p>
+          <p className="dark:text-white/40 text-slate-600 text-sm mt-0.5">
+            {new Date().toLocaleDateString('es-EC', { weekday:'long', day:'numeric', month:'long' })} · Elige una tarea para comenzar
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {isAdmin && (
@@ -495,12 +497,61 @@ function WebDashboard() {
         </div>
       </div>
 
+      {/* ── Tareas frecuentes según tu rol (orientado al trabajo diario) ── */}
+      <section aria-label="Tareas frecuentes de hoy" className="space-y-3">
+        <h2 className="dashboard-section-title">¿Qué quieres hacer hoy?</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {(isAdmin || user?.permisos?.includes('inventario_entradas')) && (
+            <Link to="/inventario/escaneo?tipo=entrada" className="gm-card-d rounded-2xl p-4 flex items-center gap-3 hover:border-emerald-500/40 transition-all">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
+                <PackagePlus size={18} />
+              </div>
+              <div className="min-w-0">
+                <p className="font-bold text-sm">Recibir productos</p>
+                <p className="text-xs opacity-65 truncate">Sumar compras por código</p>
+              </div>
+            </Link>
+          )}
+          {isAdmin && (
+            <Link to="/inventario/escaneo?tipo=venta" className="gm-card-d rounded-2xl p-4 flex items-center gap-3 hover:border-gm-red/40 transition-all">
+              <div className="w-10 h-10 rounded-xl bg-red-500/15 text-gm-red flex items-center justify-center shrink-0">
+                <ShoppingCart size={18} />
+              </div>
+              <div className="min-w-0">
+                <p className="font-bold text-sm">Vender productos</p>
+                <p className="text-xs opacity-65 truncate">Venta directa sin orden</p>
+              </div>
+            </Link>
+          )}
+          {(isAdmin || user?.permisos?.includes('inventario_consumos')) && (
+            <Link to="/inventario/escaneo?tipo=salida" className="gm-card-d rounded-2xl p-4 flex items-center gap-3 hover:border-orange-500/40 transition-all">
+              <div className="w-10 h-10 rounded-xl bg-orange-500/15 text-orange-500 flex items-center justify-center shrink-0">
+                <ScanBarcode size={18} />
+              </div>
+              <div className="min-w-0">
+                <p className="font-bold text-sm">Usar en una orden</p>
+                <p className="text-xs opacity-65 truncate">Apartar o descontar repuesto</p>
+              </div>
+            </Link>
+          )}
+          <Link to="/registros" className="gm-card-d rounded-2xl p-4 flex items-center gap-3 hover:border-blue-500/40 transition-all">
+            <div className="w-10 h-10 rounded-xl bg-blue-500/15 text-blue-500 flex items-center justify-center shrink-0">
+              <Wrench size={18} />
+            </div>
+            <div className="min-w-0">
+              <p className="font-bold text-sm">{isAdmin ? 'Órdenes de trabajo' : 'Mis órdenes'}</p>
+              <p className="text-xs opacity-65 truncate">{activas} activa{activas === 1 ? '' : 's'} ahora</p>
+            </div>
+          </Link>
+        </div>
+      </section>
+
       {/* ── KPI Cards ── */}
       <div className="dashboard-metrics">
         <KpiCard icon={Car}    label="Vehículos registrados" target={carros.length}    sub="vehículos totales"   to="/carros"      color="#3B82F6" />
-        <KpiCard icon={Wrench}  label="Órdenes activas"   target={activas}         sub="en proceso/pendiente" to="/registros"  color="#E11428" />
-        <KpiCard icon={Package} label="Stock crítico"      target={stockCritico}   sub="productos ≤3 unidades" to="/inventario" color="#F59E0B" />
-        {isAdmin && <KpiCard icon={Users} label="Usuarios" target={usuarios.length} sub="cuentas del sistema" to="/perfiles"   color="#8B5CF6" />}
+        <KpiCard icon={Wrench}  label="Órdenes activas"   target={activas}         sub="pendientes o en proceso" to="/registros"  color="#E11428" />
+        <KpiCard icon={Package} label="Stock bajo mínimo"  target={stockCritico}   sub="productos por reponer" to="/inventario" color="#F59E0B" />
+        {isAdmin && <KpiCard icon={Users} label="Usuarios" target={usuarios.length} sub="cuentas del sistema" to="/usuarios"   color="#8B5CF6" />}
       </div>
 
       {/* ── Panel general de módulos (SOLO admin/mecánico · sin Contabilidad) ── */}
@@ -523,7 +574,7 @@ function WebDashboard() {
           { to:'/clientes',    label:'Clientes',     icon:Users,       color:'#10B981',
             val: usuarios.length,   sub:`usuarios del sistema`, pct: 100 },
           ...(isAdmin ? [
-            { to:'/perfiles',  label:'Perfiles',     icon:Star,        color:'#14B8A6',
+            { to:'/usuarios',  label:'Usuarios',     icon:Star,        color:'#14B8A6',
               val: usuarios.length, sub:`cuentas activas`, pct: 100 },
           ] : []),
         ];
@@ -645,15 +696,18 @@ function WebDashboard() {
             {recientes.length === 0 ? (
               <div className="py-12 text-center dark:text-white/25 text-slate-900/25 text-sm">Sin actividad</div>
             ) : recientes.map(r => (
-              <div key={r.id_registro}
-                   className="flex items-center gap-3 py-3 border-b border-white/[0.035] last:border-0">
+              <Link
+                key={r.id_registro}
+                to={`/ordenes/${r.id_registro}`}
+                className="flex items-center gap-3 py-3 border-b border-white/[0.035] last:border-0 hover:bg-black/[0.03] dark:hover:bg-white/[0.03] rounded-lg px-2 transition-colors"
+              >
                 <div className="w-9 h-9 rounded-xl bg-gm-red/8 border border-gm-red/12 flex items-center justify-center shrink-0">
                   <Wrench size={13} className="text-gm-red" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold dark:text-white/80 text-slate-900/80 truncate">{r.nombre_cliente}</p>
                   <p className="text-[11px] dark:text-white/32 text-slate-900/32 font-mono tracking-wider truncate">
-                    {r.placa} · {fmtDate(r.fecha)}
+                    #{r.id_registro} · {r.placa} · {fmtDate(r.fecha)}
                   </p>
                 </div>
                 <div className="text-right shrink-0">
@@ -666,7 +720,7 @@ function WebDashboard() {
                     {ESTADO_LABELS[r.estado] ?? '—'}
                   </span>
                 </div>
-              </div>
+              </Link>
             ))}
           </div>
         </div>
@@ -713,7 +767,7 @@ function WebDashboard() {
                 { label: 'Registrar vehículo', icon: Car,    to: '/carros',       desc: 'Nuevo vehículo'   },
                 ...(isAdmin ? [
                   { label: 'Pagos',         icon: Activity, to: '/pagos',     desc: 'Cobros y facturas' },
-                  { label: 'Perfiles',      icon: Users,    to: '/perfiles',  desc: 'Equipo' },
+                  { label: 'Usuarios',      icon: Users,    to: '/usuarios',  desc: 'Equipo' },
                 ] : []),
               ].map(({ label, icon: Icon, to, desc }) => (
                 <Link key={to} to={to}

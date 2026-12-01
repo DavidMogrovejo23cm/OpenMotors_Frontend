@@ -20,14 +20,18 @@ import type { Carro, Usuario, DiagnosticoCarro, DetalleDiagnostico, RegistroDeta
 
 /* ─── Partes a evaluar ─── */
 const PARTES: { key: string; label: string; Icon: LucideIcon }[] = [
-  { key: 'MOTOR',         label: 'Motor',                Icon: Cog        },
-  { key: 'TRANSMISION',   label: 'Transmisión / Cadena', Icon: Link2      },
-  { key: 'FRENOS',        label: 'Sistema de Frenos',    Icon: Shield     },
-  { key: 'LLANTAS',       label: 'Llantas',              Icon: Circle     },
-  { key: 'SUSPENSION',    label: 'Suspensión',           Icon: ArrowUpDown},
-  { key: 'ELECTRICO',     label: 'Sistema Eléctrico',    Icon: Zap        },
-  { key: 'CARROCERIA',    label: 'Carrocería',           Icon: Car       },
-  { key: 'REFRIGERACION', label: 'Refrigeración',        Icon: Droplets   },
+  { key: 'MOTOR',             label: 'Motor',                 Icon: Cog         },
+  { key: 'FRENOS',            label: 'Sistema de Frenos',     Icon: Shield      },
+  { key: 'SUSPENSION',        label: 'Suspensión',            Icon: ArrowUpDown },
+  { key: 'DIRECCION',         label: 'Dirección',             Icon: Car         },
+  { key: 'TRANSMISION',       label: 'Transmisión',           Icon: Link2       },
+  { key: 'SISTEMA_ELECTRICO', label: 'Sistema Eléctrico',     Icon: Zap         },
+  { key: 'CLIMATIZACION',     label: 'Climatización (A/C)',   Icon: Droplets    },
+  { key: 'ESCAPE_EMISIONES',  label: 'Escape y Emisiones',    Icon: Gauge       },
+  { key: 'ELECTRICO',         label: 'Sistema Eléctrico',     Icon: Zap         },
+  { key: 'LLANTAS',           label: 'Llantas',               Icon: Circle      },
+  { key: 'CARROCERIA',        label: 'Carrocería',            Icon: Car         },
+  { key: 'REFRIGERACION',     label: 'Refrigeración',         Icon: Droplets    },
 ];
 
 const ESTADO_CONFIG = {
@@ -50,8 +54,8 @@ function DiagnosticoCard({ d, carros, usuarios }: { d: DiagnosticoCarro; carros:
   const carro = carros.find(m => m.id_vehiculo === d.id_vehiculo);
   const mec  = usuarios.find(u => u.id_usuario === d.id_mecanico);
 
-  const worst = d.detalles.reduce((a, b) => Math.max(a, nivelDiagnostico(b.estado)), 1) as 1 | 2 | 3;
-  const ec = ESTADO_CONFIG[worst];
+  const worst = (d.detalles ?? []).reduce((a, b) => Math.max(a, nivelDiagnostico(b.estado)), 1) as 1 | 2 | 3;
+  const ec = ESTADO_CONFIG[worst] ?? ESTADO_CONFIG[1];
 
   return (
     <div style={{ background: isDark ? '#111117' : '#FFFFFF', border: `1px solid ${ec.border}`, borderRadius: 14, overflow: 'hidden' }}>
@@ -125,9 +129,9 @@ function DiagnosticoCard({ d, carros, usuarios }: { d: DiagnosticoCarro; carros:
             </p>
           )}
           <div className="gm-respgrid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 8, marginTop: 12 }}>
-            {d.detalles.map(det => {
+            {(d.detalles ?? []).map(det => {
               const estado = nivelDiagnostico(det.estado);
-              const pc = ESTADO_CONFIG[estado];
+              const pc = ESTADO_CONFIG[estado] ?? ESTADO_CONFIG[1];
               const part = PARTES.find(p => p.key === det.parte);
               return (
                 <div key={det.parte} style={{ background: pc.bg, border: `1px solid ${pc.border}`, borderRadius: 10, padding: '10px 12px', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
@@ -185,17 +189,39 @@ export default function DiagnosticoPage() {
   const [dtc, setDtc] = useState('');
   const [lectura, setLectura] = useState('');
   const ordenesVehiculo = ordenes.filter(o => o.id_vehiculo === carroSel?.id_vehiculo && o.estado < 2);
-  useEffect(() => { setOrdenId(''); }, [carroSel?.id_vehiculo]);
-  const [plantilla, setPlantilla] = useState(PARTES);
+  useEffect(() => {
+    if (!carroSel) {
+      setOrdenId('');
+      return;
+    }
+    const abiertas = ordenes.filter(o => o.id_vehiculo === carroSel.id_vehiculo && o.estado < 2);
+    setOrdenId(prev => {
+      if (prev && abiertas.some(o => String(o.id_registro) === prev)) return prev;
+      return abiertas.length === 1 ? String(abiertas[0].id_registro) : '';
+    });
+  }, [carroSel, ordenes]);
+  const [plantilla, setPlantilla] = useState(() => PARTES.slice(0, 8));
   useEffect(() => {
     let active = true;
     diagnosticosApi.plantilla().then(({ data }) => {
       if (active && Array.isArray(data) && data.length) {
-        setPlantilla(data.map(({ sistema, nombre }) => ({
+        const items = data.map(({ sistema, nombre }) => ({
           key: sistema,
           label: nombre,
           Icon: PARTES.find(p => p.key === sistema)?.Icon ?? ClipboardList,
-        })));
+        }));
+        setPlantilla(items);
+        setDetalles(prev => {
+          const next = { ...prev };
+          for (const item of items) {
+            const actual = next[item.key];
+            next[item.key] = {
+              estado: actual?.estado === 2 || actual?.estado === 3 ? actual.estado : 1,
+              obs: typeof actual?.obs === 'string' ? actual.obs : '',
+            };
+          }
+          return next;
+        });
       }
     }).catch(() => {});
     return () => { active = false; };
@@ -216,7 +242,12 @@ export default function DiagnosticoPage() {
       setCarros(lista);
       if (preselected.current) {
         const found = lista.find(mo => mo.id_vehiculo === parseInt(preselected.current!));
-        if (found) { setCarroSel(found); setKmIngreso(String(found.kilometraje)); setBusqueda(`${found.marca} ${found.modelo}`); preselected.current = null; }
+        if (found) {
+          setCarroSel(found);
+          setKmIngreso(found.kilometraje != null ? String(found.kilometraje) : '');
+          setBusqueda(`${found.marca} ${found.modelo}`);
+          preselected.current = null;
+        }
       }
     }
     if (orders.status === 'fulfilled') setOrdenes(orders.value.data as RegistroDetalle[]);
@@ -240,15 +271,35 @@ export default function DiagnosticoPage() {
   }).slice(0, 8);
 
   const setEstado = (parte: string, estado: 1 | 2 | 3) =>
-    setDetalles(prev => ({ ...prev, [parte]: { ...prev[parte], estado } }));
+    setDetalles(prev => ({
+      ...prev,
+      [parte]: { estado, obs: typeof prev[parte]?.obs === 'string' ? prev[parte].obs : '' },
+    }));
 
   const setObs = (parte: string, obs: string) =>
-    setDetalles(prev => ({ ...prev, [parte]: { ...prev[parte], obs } }));
+    setDetalles(prev => ({
+      ...prev,
+      [parte]: { estado: prev[parte]?.estado === 2 || prev[parte]?.estado === 3 ? prev[parte].estado : 1, obs },
+    }));
 
   const handleGuardar = async () => {
     if (!carroSel || !user) return;
-    if (!ordenId) { toast.error('Selecciona la orden de trabajo correspondiente'); return; }
-    if (!obsGen.trim()) { toast.error('Describe los hallazgos del diagnóstico'); return; }
+    if (!ordenId) {
+      toast.error(
+        ordenesVehiculo.length === 0
+          ? 'Este vehículo no tiene una orden abierta. Créala primero en Registros y completa su recepción.'
+          : 'Selecciona la orden de trabajo correspondiente',
+      );
+      return;
+    }
+    const tieneHallazgos =
+      Boolean(obsGen.trim()) ||
+      Boolean(lectura.trim()) ||
+      plantilla.some(p => (detalles[p.key]?.obs ?? '').trim().length > 0);
+    if (!tieneHallazgos) {
+      toast.error('Describe los hallazgos generales o en al menos un componente');
+      return;
+    }
     const km = Number(kmIngreso);
     if (!Number.isInteger(km) || km < 0) { toast.error('Ingresa el kilometraje de ingreso', 'Error'); return; }
 
@@ -285,15 +336,15 @@ export default function DiagnosticoPage() {
         carroLabel: `${carroSel.marca} ${carroSel.modelo}`,
         placa:     carroSel.placa,
         correo:    owner?.correo ?? '',
-        malos:     plantilla.filter(p => detalles[p.key]?.estado === 3).map(p => ({ label: p.label, obs: detalles[p.key].obs })),
-        regulares: plantilla.filter(p => detalles[p.key]?.estado === 2).map(p => ({ label: p.label, obs: detalles[p.key].obs })),
+        malos:     plantilla.filter(p => detalles[p.key]?.estado === 3).map(p => ({ label: p.label, obs: detalles[p.key]?.obs ?? '' })),
+        regulares: plantilla.filter(p => detalles[p.key]?.estado === 2).map(p => ({ label: p.label, obs: detalles[p.key]?.obs ?? '' })),
       });
       // Reset form
       setCarroSel(null);
       setBusqueda('');
       setKmIngreso('');
       setObsGen(''); setOrdenId(''); setOrigen('CRITERIO_TECNICO'); setEscaner(''); setDtc(''); setLectura('');
-      setDetalles(Object.fromEntries(PARTES.map(p => [p.key, { estado: 1, obs: '' }])));
+      setDetalles(Object.fromEntries(plantilla.map(p => [p.key, { estado: 1 as const, obs: '' }])));
     } catch (err) {
       toast.error(getErrorMsg(err), 'Error al guardar');
     } finally {
@@ -410,7 +461,7 @@ export default function DiagnosticoPage() {
                 ) : carrosFiltradas.map(m => {
                   const owner = usuarios.find(u => u.id_usuario === m.id_usuario);
                   return (
-                    <div key={m.id_vehiculo} onClick={() => { setCarroSel(m); setKmIngreso(String(m.kilometraje)); setBusqueda(''); }}
+                    <div key={m.id_vehiculo} onClick={() => { setCarroSel(m); setKmIngreso(m.kilometraje != null ? String(m.kilometraje) : ''); setBusqueda(''); }}
                       style={{ padding: '12px 14px', cursor: 'pointer', display: 'flex', gap: 12, alignItems: 'center', borderBottom: isDark ? '1px solid rgba(255,255,255,0.05)' : '1px solid #E4E7EC', background: isDark ? '#16161E' : '#FFFFFF' }}
                       onMouseEnter={e => (e.currentTarget.style.background = isDark ? '#1E1E2A' : '#F0F1F3')}
                       onMouseLeave={e => (e.currentTarget.style.background = isDark ? '#16161E' : '#FFFFFF')}
@@ -459,13 +510,30 @@ export default function DiagnosticoPage() {
         )}
 
         {carroSel && <div className="space-y-3 mb-5">
-          <label style={lbl}>Orden de trabajo
+          <label style={lbl}>Orden de trabajo *
             <select className="gm-input-d block w-full" value={ordenId} onChange={e => setOrdenId(e.target.value)}>
-              <option value="">Selecciona la orden de este ingreso</option>
+              <option value="">
+                {ordenesVehiculo.length === 0
+                  ? 'Sin órdenes abiertas para este vehículo'
+                  : 'Selecciona la orden de este ingreso'}
+              </option>
               {ordenesVehiculo.map(o => <option key={o.id_registro} value={o.id_registro}>Orden #{o.id_registro} · {o.descripcion || 'Ingreso al taller'}</option>)}
             </select>
           </label>
-          <p className="text-sm">Completa las cuatro fotos y la firma en la recepción antes de diagnosticar. {ordenId ? <Link to={`/ordenes/${ordenId}`}>Abrir recepción de la orden</Link> : <Link to="/registros">Consultar o crear una orden</Link>}</p>
+          {ordenesVehiculo.length === 0 ? (
+            <div style={{ padding: '10px 12px', borderRadius: 10, background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.3)', fontSize: 12.5, color: isDark ? '#FCD34D' : '#92400E' }}>
+              Este vehículo no tiene órdenes pendientes o en proceso.{' '}
+              <Link to="/registros" style={{ fontWeight: 700, textDecoration: 'underline' }}>
+                Crear orden en Registros
+              </Link>{' '}
+              y completar sus 4 fotos y firma antes de diagnosticar.
+            </div>
+          ) : (
+            <p className="text-sm">
+              Completa las cuatro fotos y la firma en la recepción antes de diagnosticar.{' '}
+              {ordenId ? <Link to={`/ordenes/${ordenId}`} style={{ fontWeight: 700, textDecoration: 'underline' }}>Abrir recepción de la orden #{ordenId}</Link> : <Link to="/registros" style={{ fontWeight: 700, textDecoration: 'underline' }}>Consultar o crear una orden</Link>}
+            </p>
+          )}
           <label style={lbl}>Origen del diagnóstico
             <select className="gm-input-d block w-full" value={origen} onChange={e => setOrigen(e.target.value)}>
               <option value="CRITERIO_TECNICO">Criterio técnico del mecánico</option><option value="ESCANER">Resultados del escáner</option><option value="AMBOS">Criterio técnico y escáner</option>
@@ -506,8 +574,10 @@ export default function DiagnosticoPage() {
           <label style={{ ...lbl, marginBottom: 12 }}>Estado de cada componente</label>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {plantilla.map(parte => {
-              const det = detalles[parte.key] ?? { estado: 1, obs: "" };
-              const ec  = ESTADO_CONFIG[det.estado];
+              const det = detalles[parte.key];
+              const estadoActual: 1 | 2 | 3 = det?.estado === 2 || det?.estado === 3 ? det.estado : 1;
+              const obsActual = typeof det?.obs === 'string' ? det.obs : '';
+              const ec = ESTADO_CONFIG[estadoActual];
               return (
                 <div key={parte.key} style={{ background: isDark ? '#16161E' : '#F8F9FB', borderRadius: 12, border: `1px solid ${ec.border}`, padding: '12px 14px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
@@ -517,7 +587,7 @@ export default function DiagnosticoPage() {
                     <div style={{ display: 'flex', gap: 6 }}>
                       {([1, 2, 3] as const).map(est => {
                         const ecc = ESTADO_CONFIG[est];
-                        const active = det.estado === est;
+                        const active = estadoActual === est;
                         return (
                           <button key={est} onClick={() => setEstado(parte.key, est)}
                             style={{ fontSize: 11, fontWeight: 700, padding: '5px 12px', borderRadius: 8, border: `1px solid ${active ? ecc.color : (isDark ? 'rgba(255,255,255,0.1)' : '#E4E7EC')}`, background: active ? ecc.bg : (isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.02)'), color: active ? ecc.color : (isDark ? 'rgba(255,255,255,0.4)' : 'rgba(21,21,27,0.5)'), cursor: 'pointer', transition: 'all 150ms' }}>
@@ -528,7 +598,7 @@ export default function DiagnosticoPage() {
                     </div>
                     {/* Nota de la parte */}
                     <input
-                      value={det.obs} onChange={e => setObs(parte.key, e.target.value)}
+                      value={obsActual} onChange={e => setObs(parte.key, e.target.value)}
                       placeholder="Nota (opcional)"
                       style={{ flex: 2, minWidth: 160, height: 34, borderRadius: 8, padding: '0 10px', background: isDark ? '#1A1A22' : '#FFFFFF', border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid #D1D5DB', color: isDark ? 'rgba(255,255,255,0.6)' : 'rgba(21,21,27,0.7)', fontSize: 12, outline: 'none' }}
                     />
@@ -540,7 +610,7 @@ export default function DiagnosticoPage() {
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 18 }}>
-          <button onClick={handleGuardar} disabled={!carroSel || !ordenId || !obsGen.trim() || saving}
+          <button onClick={handleGuardar} disabled={!carroSel || saving}
             style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700, color: '#fff', background: (!carroSel || saving) ? 'rgba(59,130,246,0.4)' : '#3B82F6', border: 'none', borderRadius: 10, padding: '10px 22px', cursor: (!carroSel || saving) ? 'not-allowed' : 'pointer' }}>
             <Save size={14} /> {saving ? 'Guardando…' : 'Registrar diagnóstico'}
           </button>

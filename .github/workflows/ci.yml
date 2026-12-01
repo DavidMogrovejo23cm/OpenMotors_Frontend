@@ -1,0 +1,27 @@
+name: CI Frontend OpenMotors
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - name: Instalar dependencias
+        run: npm ci
+      - name: Pruebas unitarias
+        run: npm test
+      - name: Verificación de tipos TypeScript
+        run: npx tsc -b
+      - name: Linter ESLint (cero errores y cero advertencias)
+        run: npx eslint . --max-warnings=0
+      - name: Compilación de producción Vite
+        run: npm run build

@@ -13,9 +13,10 @@ export default defineConfig({
       stream: path.resolve(__dirname, 'src/lib/mocks/streamMock.ts'),
     },
   },
-  /* base relativa ('./') para que los assets carguen dentro del APK (WebView
-     en https://localhost) sin importar cómo resuelva la raíz. */
-  base: './',
+  /* base absoluta ('/') por defecto para que rutas anidadas (/seguimiento/:token, /ordenes/:id,
+     /inventario/escaneo, /perfiles/:id) resuelvan /assets/* en web/Vercel y Capacitor (https://localhost).
+     Se puede sobreescribir con VITE_BASE_PATH=./ solo para builds file:// especiales. */
+  base: process.env.VITE_BASE_PATH || '/',
   server: {
     port: 4200,
     open: true,

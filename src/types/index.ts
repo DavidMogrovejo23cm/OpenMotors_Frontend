@@ -50,6 +50,8 @@ export interface Carro {
   tipo_vehiculo:         string;
   kilometraje:       number;
   cilindraje:        number;
+  color?:            string | null;
+  vin?:              string | null;
   id_usuario:        number;
   ruta_imagen_vehiculo: string | null;
 }
@@ -61,10 +63,16 @@ export interface Categoria {
 }
 
 export interface Producto {
-  codigo_barras?: string;
+  codigo_barras?: string | null;
   stock_minimo?: number;
   stock_reservado?: number;
   stock_disponible?: number;
+  alerta_stock_minimo?: boolean;
+  unidad_medida?: string;
+  activo?: boolean;
+  marca?: string | null;
+  proveedor?: string | null;
+  ubicacion_bodega?: string | null;
   id_producto:         number;
   codigo_proveedor:    string;
   codigo_distribuidor?: string | null;

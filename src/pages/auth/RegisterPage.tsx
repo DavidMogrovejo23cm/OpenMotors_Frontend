@@ -1,13 +1,26 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { isAxiosError } from 'axios';
-import { User, Mail, Lock, Phone, MapPin, Shield, ArrowRight } from 'lucide-react';
+import {
+  User, Mail, Lock, Phone, MapPin, Shield, ArrowRight,
+  Eye, EyeOff, Sparkles, CheckCircle2, AlertCircle,
+} from 'lucide-react';
 import { useToast } from '../../components/ui/Toast';
 import { getErrorMsg } from '../../lib/utils';
+import {
+  evaluarContrasenaFuerte,
+  generarUsuarioDesdeNombre,
+  validarCedulaRuc,
+  validarCelular,
+  validarCorreo,
+  validarNombreYApellido,
+  validarUsuario,
+} from '../../lib/validaciones';
 import Input from '../../components/ui/Input';
+import PasswordStrengthMeter from '../../components/ui/PasswordStrengthMeter';
 import { authApi } from '../../lib/api';
 
 const schema = z
@@ -15,20 +28,31 @@ const schema = z
     nombre_completo: z
       .string()
       .trim()
-      .min(3, 'El nombre completo debe tener al menos 3 caracteres'),
+      .superRefine((val, ctx) => {
+        const err = validarNombreYApellido(val);
+        if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+      }),
     cedula: z
       .string()
       .trim()
-      .regex(/^\d{10}$/, 'La cédula ecuatoriana debe tener exactamente 10 dígitos numéricos'),
+      .superRefine((val, ctx) => {
+        const err = validarCedulaRuc(val, true);
+        if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+      }),
     correo: z
       .string()
       .trim()
-      .email('Ingresa un correo electrónico válido'),
+      .superRefine((val, ctx) => {
+        const err = validarCorreo(val);
+        if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+      }),
     telefono: z
       .string()
       .trim()
-      .min(7, 'El teléfono debe tener entre 7 y 15 dígitos')
-      .max(15, 'El teléfono no puede superar los 15 dígitos'),
+      .superRefine((val, ctx) => {
+        const err = validarCelular(val, true);
+        if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+      }),
     direccion: z
       .string()
       .trim()
@@ -36,12 +60,18 @@ const schema = z
     nombre_usuario: z
       .string()
       .trim()
-      .min(3, 'El usuario debe tener al menos 3 caracteres')
-      .max(30, 'El usuario no puede superar 30 caracteres')
-      .regex(/^[a-zA-Z0-9_.-]+$/, 'Solo letras, números, puntos o guiones'),
+      .superRefine((val, ctx) => {
+        const err = validarUsuario(val);
+        if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+      }),
     contrasena: z
       .string()
-      .min(8, 'La contraseña debe tener al menos 8 caracteres'),
+      .superRefine((val, ctx) => {
+        const res = evaluarContrasenaFuerte(val);
+        if (!res.valida) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: res.mensajeError || 'Contraseña débil' });
+        }
+      }),
     confirmar_contrasena: z
       .string()
       .min(1, 'Confirma tu contraseña'),
@@ -77,46 +107,151 @@ export default function RegisterPage() {
   const navigate = useNavigate();
   const toast = useToast();
   const [submitting, setSubmitting] = useState(false);
+  const [showPwd, setShowPwd] = useState(false);
+  const [userEditedUsername, setUserEditedUsername] = useState(false);
+  const [usernameDisponible, setUsernameDisponible] = useState<boolean | null>(null);
+  const [checkingUsername, setCheckingUsername] = useState(false);
+  const [formError, setFormError] = useState('');
 
   const {
     register,
     handleSubmit,
+    watch,
+    setValue,
+    setError,
+    clearErrors,
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
+    mode: 'onBlur',
   });
+
+  const nombreCompleto = watch('nombre_completo') ?? '';
+  const nombreUsuario = watch('nombre_usuario') ?? '';
+  const contrasenaActual = watch('contrasena') ?? '';
+
+  // Generar usuario automáticamente único a partir de nombre y apellido
+  useEffect(() => {
+    if (userEditedUsername) return;
+    const baseLocal = generarUsuarioDesdeNombre(nombreCompleto);
+    if (!baseLocal) {
+      setValue('nombre_usuario', '', { shouldValidate: false });
+      setUsernameDisponible(null);
+      return;
+    }
+    setValue('nombre_usuario', baseLocal, { shouldValidate: false });
+    const timer = window.setTimeout(async () => {
+      setCheckingUsername(true);
+      try {
+        const { data } = await authApi.sugerirUsuario(nombreCompleto);
+        if (data?.nombre_usuario) {
+          setValue('nombre_usuario', data.nombre_usuario, { shouldValidate: true });
+          setUsernameDisponible(true);
+          clearErrors('nombre_usuario');
+        }
+      } catch {
+        setUsernameDisponible(null);
+      } finally {
+        setCheckingUsername(false);
+      }
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [nombreCompleto, userEditedUsername, setValue, clearErrors]);
+
+  // Si el usuario editó manualmente el campo usuario, verificar unicidad en el servidor
+  useEffect(() => {
+    if (!userEditedUsername) return;
+    const limpio = nombreUsuario.trim();
+    if (validarUsuario(limpio)) {
+      setUsernameDisponible(null);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      setCheckingUsername(true);
+      try {
+        const { data } = await authApi.sugerirUsuario(nombreCompleto || limpio, limpio);
+        setUsernameDisponible(Boolean(data.disponible));
+        if (!data.disponible) {
+          setError('nombre_usuario', {
+            type: 'manual',
+            message: `Ese usuario ya está en uso. Sugerencia libre: ${data.nombre_usuario}`,
+          });
+        } else {
+          clearErrors('nombre_usuario');
+        }
+      } catch {
+        setUsernameDisponible(null);
+      } finally {
+        setCheckingUsername(false);
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [nombreUsuario, nombreCompleto, userEditedUsername, setError, clearErrors]);
+
+  const regenerarAutomatico = async () => {
+    setUserEditedUsername(false);
+    if (!nombreCompleto.trim()) return;
+    setCheckingUsername(true);
+    try {
+      const { data } = await authApi.sugerirUsuario(nombreCompleto);
+      if (data?.nombre_usuario) {
+        setValue('nombre_usuario', data.nombre_usuario, { shouldValidate: true });
+        setUsernameDisponible(true);
+        clearErrors('nombre_usuario');
+      }
+    } catch {
+      const local = generarUsuarioDesdeNombre(nombreCompleto);
+      setValue('nombre_usuario', local, { shouldValidate: true });
+    } finally {
+      setCheckingUsername(false);
+    }
+  };
 
   const onSubmit = useCallback(
     async (values: FormValues) => {
+      setFormError('');
+      if (usernameDisponible === false) {
+        setError('nombre_usuario', { type: 'manual', message: 'El nombre de usuario ya está en uso' });
+        return;
+      }
       setSubmitting(true);
       try {
-        await authApi.register({
-          nombre_completo: values.nombre_completo,
-          nombre_usuario: values.nombre_usuario,
-          correo: values.correo,
+        const { data } = await authApi.register({
+          nombre_completo: values.nombre_completo.trim(),
+          nombre_usuario: values.nombre_usuario.trim(),
+          correo: values.correo.trim().toLowerCase(),
           contrasena: values.contrasena,
-          cedula: values.cedula,
-          telefono: values.telefono,
-          direccion: values.direccion,
+          cedula: values.cedula.trim(),
+          telefono: values.telefono.trim(),
+          direccion: values.direccion.trim(),
           ciudad: 'Quito',
         });
 
+        const usuarioCreado = data?.usuario?.nombre_usuario ?? values.nombre_usuario;
         toast.success(
-          '¡Cuenta creada exitosamente! Ahora puedes iniciar sesión con tus credenciales.',
-          'Registro exitoso'
+          `¡Cuenta creada! Tu usuario de acceso es "${usuarioCreado}".`,
+          'Registro exitoso',
         );
         navigate('/login', { replace: true });
       } catch (err) {
-        toast.error(
-          isAxiosError(err) ? getErrorMsg(err) : (err as Error).message,
-          'Error en el registro'
-        );
+        const msg = isAxiosError(err) ? getErrorMsg(err) : (err as Error).message;
+        setFormError(msg);
+        const low = msg.toLowerCase();
+        if (low.includes('usuario')) setError('nombre_usuario', { type: 'server', message: msg });
+        if (low.includes('correo')) setError('correo', { type: 'server', message: msg });
+        if (low.includes('cédula') || low.includes('cedula')) setError('cedula', { type: 'server', message: msg });
+        if (low.includes('celular') || low.includes('teléfono') || low.includes('telefono')) {
+          setError('telefono', { type: 'server', message: msg });
+        }
+        toast.error(msg, 'Error en el registro');
       } finally {
         setSubmitting(false);
       }
     },
-    [navigate, toast]
+    [navigate, toast, usernameDisponible, setError],
   );
+
+  const usernameReg = register('nombre_usuario');
 
   return (
     <main className="login-layout">
@@ -131,7 +266,7 @@ export default function RegisterPage() {
       </header>
 
       <section className="login-content" aria-labelledby="register-title">
-        <div className="login-form" style={{ width: 'min(100%, 480px)' }}>
+        <div className="login-form" style={{ width: 'min(100%, 500px)' }}>
           <h1 id="register-title">
             Crear
             <br />
@@ -139,10 +274,17 @@ export default function RegisterPage() {
           </h1>
           <p>Regístrate en OpenMotors para acceder a tu historial vehicular y servicios.</p>
 
+          {formError && (
+            <div role="alert" className="mb-4 flex items-start gap-2 rounded-xl border border-red-500/35 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-400">
+              <AlertCircle size={15} className="mt-0.5 shrink-0" />
+              <span>{formError}</span>
+            </div>
+          )}
+
           <form onSubmit={handleSubmit(onSubmit)} noValidate>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Input
-                label="Nombre completo *"
+                label="Nombre y apellido *"
                 type="text"
                 autoComplete="name"
                 placeholder="Ej. Juan Pérez"
@@ -151,10 +293,12 @@ export default function RegisterPage() {
                 {...register('nombre_completo')}
               />
               <Input
-                label="Cédula *"
+                label="Cédula o RUC *"
                 type="text"
+                inputMode="numeric"
+                maxLength={13}
                 autoComplete="off"
-                placeholder="10 dígitos"
+                placeholder="10 dígitos (o 13 RUC)"
                 prefix={<Shield size={16} />}
                 error={errors.cedula?.message}
                 {...register('cedula')}
@@ -172,10 +316,12 @@ export default function RegisterPage() {
                 {...register('correo')}
               />
               <Input
-                label="Teléfono *"
+                label="Celular *"
                 type="tel"
+                inputMode="tel"
+                maxLength={15}
                 autoComplete="tel"
-                placeholder="0987654321"
+                placeholder="0991234567"
                 prefix={<Phone size={16} />}
                 error={errors.telefono?.message}
                 {...register('telefono')}
@@ -194,32 +340,68 @@ export default function RegisterPage() {
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] opacity-65 flex items-center gap-1">
+                  <Sparkles size={11} className="text-gm-red" />
+                  Usuario generado automáticamente desde tu nombre y apellido
+                </span>
+                {userEditedUsername && nombreCompleto.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => void regenerarAutomatico()}
+                    className="text-[11px] font-semibold text-gm-red hover:underline"
+                  >
+                    Regenerar automático
+                  </button>
+                )}
+              </div>
               <Input
-                label="Usuario (login) *"
+                label="Usuario único (login) *"
                 type="text"
                 autoComplete="username"
                 autoCapitalize="none"
-                placeholder="juanp"
+                placeholder="juan.perez"
                 prefix={<User size={16} />}
+                suffix={
+                  checkingUsername ? (
+                    <Ring size={14} />
+                  ) : usernameDisponible === true ? (
+                    <CheckCircle2 size={15} className="text-emerald-500" aria-label="Usuario disponible" />
+                  ) : undefined
+                }
                 error={errors.nombre_usuario?.message}
-                {...register('nombre_usuario')}
-              />
-              <Input
-                label="Contraseña *"
-                type="password"
-                autoComplete="new-password"
-                placeholder="Mínimo 8 caracteres"
-                prefix={<Lock size={16} />}
-                error={errors.contrasena?.message}
-                {...register('contrasena')}
+                {...usernameReg}
+                onChange={(e) => {
+                  setUserEditedUsername(true);
+                  usernameReg.onChange(e);
+                }}
               />
             </div>
 
-            <div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label="Contraseña fuerte *"
+                type={showPwd ? 'text' : 'password'}
+                autoComplete="new-password"
+                placeholder="Mín. 8 chars, Mayús y # "
+                prefix={<Lock size={16} />}
+                suffix={
+                  <button
+                    type="button"
+                    onClick={() => setShowPwd((v) => !v)}
+                    className="opacity-60 hover:opacity-100"
+                    aria-label={showPwd ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                  >
+                    {showPwd ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                }
+                error={errors.contrasena?.message}
+                {...register('contrasena')}
+              />
               <Input
                 label="Confirmar contraseña *"
-                type="password"
+                type={showPwd ? 'text' : 'password'}
                 autoComplete="new-password"
                 placeholder="Repite tu contraseña"
                 prefix={<Lock size={16} />}
@@ -228,7 +410,9 @@ export default function RegisterPage() {
               />
             </div>
 
-            <button className="login-submit" type="submit" disabled={submitting}>
+            <PasswordStrengthMeter password={contrasenaActual} />
+
+            <button className="login-submit mt-2" type="submit" disabled={submitting || checkingUsername}>
               {submitting ? 'Creando cuenta…' : 'Registrarme'}
               {submitting ? <Ring color="#fff" /> : <ArrowRight size={20} aria-hidden="true" />}
             </button>

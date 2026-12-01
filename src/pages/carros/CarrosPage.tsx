@@ -15,6 +15,7 @@ import { comprimirImagen, imagenCarro } from '../../lib/fotos';
 import { useToast } from '../../components/ui/Toast';
 import { useAuth } from '../../contexts/AuthContext';
 import { getErrorMsg } from '../../lib/utils';
+import { validarPlacaVehiculo } from '../../lib/validaciones';
 import type { Carro, Usuario } from '../../types';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
@@ -39,14 +40,35 @@ const getTipoConfig = (tipo: string) =>
   TIPO_CONFIG[tipo] ?? TIPO_CONFIG['Otro'];
 
 const schema = z.object({
-  placa: z.string().min(6, 'Mínimo 6 caracteres').transform((v) => v.toUpperCase()),
-  anio: z.coerce.number().int().min(1980).max(new Date().getFullYear() + 1),
-  marca: z.string().min(2),
-  modelo: z.string().min(1),
-  nombre_vehiculo: z.string().optional(),
-  tipo_vehiculo: z.string().min(1, 'Selecciona el tipo'),
-  kilometraje: z.coerce.number().int().nonnegative(),
-  id_usuario: z.coerce.number().positive('Selecciona un propietario'),
+  placa: z
+    .string()
+    .trim()
+    .transform((v) => v.toUpperCase())
+    .superRefine((val, ctx) => {
+      const err = validarPlacaVehiculo(val);
+      if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+    }),
+  anio: z.coerce
+    .number({ error: 'Ingresa un año válido' })
+    .int('El año debe ser un número entero')
+    .min(1950, 'El año mínimo permitido es 1950')
+    .max(new Date().getFullYear() + 1, `El año máximo permitido es ${new Date().getFullYear() + 1}`),
+  marca: z.string().trim().min(2, 'La marca debe tener al menos 2 caracteres'),
+  modelo: z.string().trim().min(1, 'El modelo es obligatorio'),
+  nombre_vehiculo: z.string().trim().optional(),
+  tipo_vehiculo: z.string().min(1, 'Selecciona el tipo de vehículo'),
+  kilometraje: z.coerce
+    .number({ error: 'Ingresa un kilometraje válido' })
+    .int('El kilometraje debe ser entero')
+    .nonnegative('El kilometraje no puede ser negativo'),
+  color: z.string().trim().max(60, 'Máximo 60 caracteres').optional(),
+  vin: z.string().trim().max(50, 'Máximo 50 caracteres').optional(),
+  id_usuario: z.coerce
+    .number({ error: 'Selecciona un cliente propietario' })
+    .int()
+    .positive('Debes asociar el vehículo a un cliente propietario'),
+  confirmar_retroceso_km: z.boolean().optional(),
+  motivo_retroceso_km: z.string().trim().optional(),
   /* La foto NO va en el formulario: se maneja aparte (imageFile) para no
      arrastrar valores viejos/vacíos al PUT y dañar otros carros. */
 });
@@ -249,10 +271,13 @@ export default function CarrosPage() {
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
+  const [ownerQuery, setOwnerQuery] = useState('');
 
-  const { register, handleSubmit, reset, formState: { errors } } = useForm<Form>({
+  const { register, handleSubmit, reset, watch, setError, formState: { errors } } = useForm<Form>({
     resolver: zodResolver(schema) as Resolver<Form>,
   });
+  const watchedKm = watch('kilometraje');
+  const kmRetrocede = Boolean(editTarget && Number(watchedKm) < Number(editTarget.kilometraje ?? 0));
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -270,7 +295,7 @@ export default function CarrosPage() {
       }
     } catch { /* silent */ }
     finally { setLoading(false); }
-  }, [isCliente, canManage, me]);
+  }, [isCliente, isMecanico, canManage, me]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -289,22 +314,45 @@ export default function CarrosPage() {
   const openCreate = () => {
     setEditTarget(null);
     setImageFile(null); setImagePreview(null);
-    reset({ id_usuario: 0 });
+    setOwnerQuery('');
+    reset({
+      placa: '',
+      anio: new Date().getFullYear(),
+      marca: '',
+      modelo: '',
+      nombre_vehiculo: '',
+      tipo_vehiculo: '',
+      kilometraje: 0,
+      color: '',
+      vin: '',
+      id_usuario: canManage ? 0 : (me?.id_usuario ?? 0),
+      confirmar_retroceso_km: false,
+      motivo_retroceso_km: '',
+    });
     setModalOpen(true);
   };
 
   const openEdit = (m: Carro) => {
     setEditTarget(m);
     setImageFile(null); setImagePreview(null);
+    setOwnerQuery('');
     reset({
       placa: m.placa, anio: m.anio, marca: m.marca, modelo: m.modelo,
       nombre_vehiculo: m.nombre_vehiculo ?? '', tipo_vehiculo: m.tipo_vehiculo,
-      kilometraje: m.kilometraje, id_usuario: m.id_usuario,
+      kilometraje: m.kilometraje, color: m.color ?? '', vin: m.vin ?? '',
+      id_usuario: m.id_usuario, confirmar_retroceso_km: false, motivo_retroceso_km: '',
     });
     setModalOpen(true);
   };
 
   const onSubmit = async (data: Form) => {
+    if (editTarget && data.kilometraje < (editTarget.kilometraje ?? 0) && !data.confirmar_retroceso_km) {
+      setError('kilometraje', {
+        type: 'manual',
+        message: `El kilometraje es menor al actual (${editTarget.kilometraje} km). Marca la confirmación de corrección abajo.`,
+      });
+      return;
+    }
     setSaving(true);
     /* Capturamos el id del carro editado UNA sola vez: así una foto SIEMPRE
        se guarda en el carro correcta, sin importar re-renders o cambios de estado. */
@@ -321,22 +369,29 @@ export default function CarrosPage() {
         await carrosApi.update(carroIdEditada, data);
         if (fotoBase64) {
           try { await carrosApi.update(carroIdEditada, { ruta_imagen_vehiculo: fotoBase64 }); }
-          catch { toast.error('Datos guardados, pero la foto no (actualiza el backend a columna TEXT).'); }
+          catch { toast.error('Datos guardados, pero la foto no se pudo actualizar.'); }
         }
-        toast.success('Vehículo actualizado');
+        toast.success('Vehículo y propietario actualizados correctamente');
       } else {
         const { data: nueva } = await carrosApi.create(data);
         const creada = nueva as Carro;
         if (fotoBase64 && creada?.id_vehiculo) {
           try { await carrosApi.update(creada.id_vehiculo, { ruta_imagen_vehiculo: fotoBase64 }); }
-          catch { toast.error('Vehículo creado, pero la foto no se guardó (actualiza el backend a columna TEXT).'); }
+          catch { toast.error('Vehículo creado, pero la foto no se guardó.'); }
         }
-        toast.success('Vehículo registrado');
+        toast.success('Vehículo registrado y asociado al cliente');
       }
       setModalOpen(false);
       setImageFile(null); setImagePreview(null);
       fetchData();
-    } catch (err) { toast.error(getErrorMsg(err)); }
+    } catch (err) {
+      const msg = getErrorMsg(err);
+      const low = msg.toLowerCase();
+      if (low.includes('placa')) setError('placa', { type: 'server', message: msg });
+      if (low.includes('propietario') || low.includes('usuario')) setError('id_usuario', { type: 'server', message: msg });
+      if (low.includes('kilometraje')) setError('kilometraje', { type: 'server', message: msg });
+      toast.error(msg);
+    }
     finally { setSaving(false); setUploadMsg(null); }
   };
 
@@ -598,25 +653,62 @@ export default function CarrosPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Tipo de vehículo</label>
+              <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Tipo de vehículo *</label>
               <select className="gm-input-d" {...register('tipo_vehiculo')}>
                 <option value="">Seleccionar</option>
                 {(editTarget && !TIPOS.includes(editTarget.tipo_vehiculo) ? [...TIPOS, editTarget.tipo_vehiculo] : TIPOS).map(t => <option key={t} value={t}>{t}</option>)}
               </select>
               {errors.tipo_vehiculo && <p className="text-xs text-gm-red mt-1">{errors.tipo_vehiculo.message}</p>}
             </div>
-            <Input label="Kilometraje" type="number" placeholder="0" error={errors.kilometraje?.message} {...register('kilometraje')} />
+            <Input label="Kilometraje *" type="number" min={0} placeholder="0" error={errors.kilometraje?.message} {...register('kilometraje')} />
+            <Input label="Color (opcional)" placeholder="Blanco / Negro" error={errors.color?.message} {...register('color')} />
           </div>
-          <div>
-            <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Propietario</label>
+          <Input label="VIN / Chasis (opcional)" placeholder="Número de chasis o VIN" error={errors.vin?.message} {...register('vin')} />
+
+          {kmRetrocede && (
+            <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 space-y-2">
+              <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                <input type="checkbox" {...register('confirmar_retroceso_km')} />
+                Confirmo la corrección de kilometraje menor al actual ({editTarget?.kilometraje.toLocaleString('es-EC')} km)
+              </label>
+              <Input
+                label="Motivo de la corrección"
+                placeholder="Ej. Error de digitación anterior"
+                {...register('motivo_retroceso_km')}
+              />
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block">
+              Propietario (cliente asociado) *
+            </label>
             {canManage ? (
-              /* Admin / Mecánico — elige cualquier propietario */
+              /* Admin / Recepción — busca y asocia el vehículo a cualquier cliente activo */
               <>
-                <select className="gm-input-d" {...register('id_usuario')}>
+                <input
+                  type="text"
+                  className="gm-input-d w-full text-xs"
+                  placeholder="Filtrar cliente por nombre, cédula o correo..."
+                  value={ownerQuery}
+                  onChange={e => setOwnerQuery(e.target.value)}
+                />
+                <select className="gm-input-d w-full" {...register('id_usuario')}>
                   <option value="0">Seleccionar propietario</option>
                   {[...usuarios]
+                    .filter(u => {
+                      if (u.activo === false && u.id_usuario !== editTarget?.id_usuario) return false;
+                      const q = ownerQuery.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        (u.nombre_completo ?? '').toLowerCase().includes(q) ||
+                        (u.correo ?? '').toLowerCase().includes(q) ||
+                        (u.cedula ?? '').toLowerCase().includes(q) ||
+                        u.id_usuario === editTarget?.id_usuario
+                      );
+                    })
                     .sort((a, b) => {
                       const aAdmin = a.correo === 'OpenMotors2026@gmail.com';
                       const bAdmin = b.correo === 'OpenMotors2026@gmail.com';
@@ -626,7 +718,7 @@ export default function CarrosPage() {
                     })
                     .map((u) => (
                       <option key={u.id_usuario} value={u.id_usuario}>
-                        {u.nombre_completo} — {u.correo}
+                        {u.nombre_completo}{u.cedula ? ` · C.I. ${u.cedula}` : ''} — {u.correo}
                       </option>
                     ))}
                 </select>

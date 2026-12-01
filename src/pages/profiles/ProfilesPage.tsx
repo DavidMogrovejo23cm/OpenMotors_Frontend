@@ -9,19 +9,29 @@ import { motion, AnimatePresence, type Variants } from "framer-motion";
 import {
   Search, Shield, Users, Mail, MapPin, UserPlus,
   ChevronRight, Wrench, Crown, User, X,
-  Lock, Zap, Star, Activity, Trash2, Ban, CheckCircle, KeyRound,
+  Lock, Zap, Star, Activity, Trash2, Ban, CheckCircle, KeyRound, Pencil, Save,
 } from "lucide-react";
-import { usuariosApi, rolesApi, carrosApi } from "../../lib/api";
+import { usuariosApi, rolesApi, carrosApi, authApi } from "../../lib/api";
 import { useTheme } from "../../lib/theme";
 import { useToast } from "../../components/ui/Toast";
 import { useAuth } from "../../contexts/AuthContext";
-import { initials, extractCedula, getErrorMsg } from "../../lib/utils";
+import { initials, extractCedula, extractPhone, getErrorMsg } from "../../lib/utils";
+import {
+  evaluarContrasenaFuerte,
+  generarUsuarioDesdeNombre,
+  validarCedulaRuc,
+  validarCelular,
+  validarCorreo,
+  validarNombreYApellido,
+  validarUsuario,
+} from "../../lib/validaciones";
 import type { Usuario, Rol, Carro } from "../../types";
 import { useNavigate } from "react-router-dom";
 import { Car, Gauge } from "lucide-react";
 import Button from "../../components/ui/Button";
 import Modal from "../../components/ui/Modal";
 import Input from "../../components/ui/Input";
+import PasswordStrengthMeter from "../../components/ui/PasswordStrengthMeter";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -60,14 +70,32 @@ const TABS = [
 ];
 
 const regSchema = z.object({
-  nombre_completo: z.string().min(3),
-  cedula:          z.string().min(10).max(13),
-  nombre_usuario:  z.string().min(3),
-  contrasena:      z.string().min(12, "Usa al menos 12 caracteres"),
-  correo:          z.string().email().optional().or(z.literal("")),
-  telefono:        z.string().min(7, "Teléfono mínimo 7 dígitos").max(15),
-  direccion:       z.string().min(5, "Ingresa una dirección válida").max(300),
-  rol:             z.string().min(1, "Selecciona un rol"),
+  nombre_completo: z.string().trim().superRefine((val, ctx) => {
+    const err = validarNombreYApellido(val);
+    if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+  }),
+  cedula: z.string().trim().superRefine((val, ctx) => {
+    const err = validarCedulaRuc(val, true);
+    if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+  }),
+  nombre_usuario: z.string().trim().superRefine((val, ctx) => {
+    const err = validarUsuario(val);
+    if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+  }),
+  contrasena: z.string().superRefine((val, ctx) => {
+    const res = evaluarContrasenaFuerte(val);
+    if (!res.valida) ctx.addIssue({ code: z.ZodIssueCode.custom, message: res.mensajeError || "Contraseña débil" });
+  }),
+  correo: z.string().trim().superRefine((val, ctx) => {
+    const err = validarCorreo(val);
+    if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+  }),
+  telefono: z.string().trim().superRefine((val, ctx) => {
+    const err = validarCelular(val, true);
+    if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+  }),
+  direccion: z.string().trim().min(3, "Ingresa una dirección válida").max(300),
+  rol: z.string().min(1, "Selecciona un rol"),
 });
 
 /* ── Framer variants ── */
@@ -102,8 +130,8 @@ function Avatar({ name, size = "md" }: { name: string; size?: "sm" | "md" | "lg"
 }
 
 /* ── Tarjeta de usuario premium ── */
-function UserCard({ u, roleName, onAssign, onToggleActivo, onResetPwd, onDelete, onView, carrosCount = 0 }: {
-  u: Usuario; roleName: string; onAssign: (u: Usuario) => void;
+function UserCard({ u, roleName, onAssign, onEdit, onToggleActivo, onResetPwd, onDelete, onView, carrosCount = 0 }: {
+  u: Usuario; roleName: string; onAssign: (u: Usuario) => void; onEdit?: (u: Usuario) => void;
   onToggleActivo?: (u: Usuario) => void; onResetPwd?: (u: Usuario) => void;
   onDelete?: (u: Usuario) => void; onView?: (u: Usuario) => void; carrosCount?: number;
 }) {
@@ -113,8 +141,8 @@ function UserCard({ u, roleName, onAssign, onToggleActivo, onResetPwd, onDelete,
   const isActivo = u.activo !== false;
   const tab    = TABS.find(t => t.key === roleName);
   const color  = tab?.color ?? "#8B8FA8";
-  const cedula = extractCedula(u.descripcion);
-  const phone  = u.descripcion?.match(/TELEFONO:\s*([^\s|]+)/)?.[1];
+  const cedula = u.cedula || extractCedula(u.descripcion);
+  const phone  = u.telefono || u.descripcion?.match(/TELEFONO:\s*([^\s|]+)/)?.[1];
 
   return (
     <motion.div variants={cardV}>
@@ -243,6 +271,15 @@ function UserCard({ u, roleName, onAssign, onToggleActivo, onResetPwd, onDelete,
                   Ver ficha <ChevronRight size={10} />
                 </Link>
               )}
+              {onEdit && (
+                <button
+                  onClick={() => onEdit(u)}
+                  className="flex items-center gap-1 text-[11px] font-bold dark:text-white/35 text-slate-900/45 hover:text-blue-400 transition-colors duration-150"
+                  title="Editar datos de la cuenta"
+                >
+                  <Pencil size={11} />
+                </button>
+              )}
               {onResetPwd && (
                 <button
                   onClick={() => onResetPwd(u)}
@@ -330,6 +367,21 @@ export default function ProfilesPage() {
   const [resetTempResult, setResetTempResult] = useState<string | null>(null);
   const [resetting,    setResetting]    = useState(false);
 
+  /* Edición completa de cuenta (Admin) */
+  const [editUserTarget, setEditUserTarget] = useState<Usuario | null>(null);
+  const [editUserSaving, setEditUserSaving] = useState(false);
+  const [editUserForm, setEditUserForm] = useState({
+    nombre_completo: "",
+    nombre_usuario: "",
+    correo: "",
+    cedula: "",
+    telefono: "",
+    ciudad: "",
+    direccion: "",
+  });
+  const [editUserErrors, setEditUserErrors] = useState<Record<string, string>>({});
+  const [addUserManualUsername, setAddUserManualUsername] = useState(false);
+
   /* Carros agrupadas por id de propietario */
   const carrosByUser = useMemo(() => {
     const map = new Map<number, Carro[]>();
@@ -341,9 +393,33 @@ export default function ProfilesPage() {
     return map;
   }, [carros]);
 
-  const { register, handleSubmit, reset, formState: { errors } } = useForm({
+  const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm({
     resolver: zodResolver(regSchema),
   });
+
+  const watchedAddNombre = watch("nombre_completo") ?? "";
+  const watchedAddPwd = watch("contrasena") ?? "";
+
+  useEffect(() => {
+    if (!addModal || addUserManualUsername) return;
+    const base = generarUsuarioDesdeNombre(watchedAddNombre);
+    if (!base) {
+      setValue("nombre_usuario", "", { shouldValidate: false });
+      return;
+    }
+    setValue("nombre_usuario", base, { shouldValidate: false });
+    const timer = window.setTimeout(async () => {
+      try {
+        const { data } = await authApi.sugerirUsuario(watchedAddNombre);
+        if (data?.nombre_usuario) {
+          setValue("nombre_usuario", data.nombre_usuario, { shouldValidate: true });
+        }
+      } catch {
+        /* conservar propuesta local */
+      }
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [watchedAddNombre, addModal, addUserManualUsername, setValue]);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -447,12 +523,79 @@ export default function ProfilesPage() {
     }
   };
 
+  const openEditUser = (u: Usuario) => {
+    setEditUserTarget(u);
+    setEditUserForm({
+      nombre_completo: u.nombre_completo ?? "",
+      nombre_usuario: u.nombre_usuario ?? "",
+      correo: u.correo ?? "",
+      cedula: u.cedula ?? extractCedula(u.descripcion) ?? "",
+      telefono: u.telefono ?? extractPhone(u.descripcion) ?? "",
+      ciudad: u.ciudad ?? "",
+      direccion: u.direccion ?? "",
+    });
+    setEditUserErrors({});
+  };
+
+  const handleSaveEditUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editUserTarget || editUserSaving) return;
+    const errs: Record<string, string> = {};
+    const errNom = validarNombreYApellido(editUserForm.nombre_completo);
+    if (errNom) errs.nombre_completo = errNom;
+    const errUsr = validarUsuario(editUserForm.nombre_usuario);
+    if (errUsr) errs.nombre_usuario = errUsr;
+    const errMail = validarCorreo(editUserForm.correo);
+    if (errMail) errs.correo = errMail;
+    const errCed = validarCedulaRuc(editUserForm.cedula, false);
+    if (errCed) errs.cedula = errCed;
+    const errTel = validarCelular(editUserForm.telefono, false);
+    if (errTel) errs.telefono = errTel;
+
+    setEditUserErrors(errs);
+    if (Object.keys(errs).length > 0) {
+      toast.error("Revisa los errores marcados en el formulario");
+      return;
+    }
+
+    setEditUserSaving(true);
+    try {
+      await usuariosApi.update(editUserTarget.id_usuario, {
+        nombre_completo: editUserForm.nombre_completo.trim(),
+        nombre_usuario: editUserForm.nombre_usuario.trim(),
+        correo: editUserForm.correo.trim().toLowerCase(),
+        cedula: editUserForm.cedula.trim() || null,
+        telefono: editUserForm.telefono.trim() || null,
+        ciudad: editUserForm.ciudad.trim() || null,
+        direccion: editUserForm.direccion.trim() || null,
+      });
+      toast.success("Datos de la cuenta actualizados correctamente");
+      setEditUserTarget(null);
+      fetchData();
+    } catch (err) {
+      const msg = getErrorMsg(err);
+      const low = msg.toLowerCase();
+      const srv: Record<string, string> = {};
+      if (low.includes("usuario")) srv.nombre_usuario = msg;
+      if (low.includes("correo")) srv.correo = msg;
+      if (low.includes("cédula") || low.includes("cedula")) srv.cedula = msg;
+      if (low.includes("celular") || low.includes("teléfono") || low.includes("telefono")) srv.telefono = msg;
+      if (Object.keys(srv).length) setEditUserErrors(srv);
+      toast.error(msg);
+    } finally {
+      setEditUserSaving(false);
+    }
+  };
+
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resetTarget || resetting) return;
-    if (resetPwd.trim() && resetPwd.trim().length < 6) {
-      toast.error("La contraseña debe tener al menos 6 caracteres");
-      return;
+    if (resetPwd.trim()) {
+      const ev = evaluarContrasenaFuerte(resetPwd.trim());
+      if (!ev.valida) {
+        toast.error(ev.mensajeError || "La contraseña debe ser fuerte (mín. 8 caracteres, mayúscula, minúscula y número)");
+        return;
+      }
     }
     setResetting(true);
     try {
@@ -689,6 +832,7 @@ export default function ProfilesPage() {
                 roleName={getRolName((u.roles ?? []) as unknown[])}
                 carrosCount={(carrosByUser.get(u.id_usuario) ?? []).length}
                 onAssign={(uu: Usuario) => openRoleModal(uu)}
+                onEdit={isAdmin ? openEditUser : undefined}
                 onToggleActivo={isAdmin && me?.id_usuario !== u.id_usuario ? handleToggleActivo : undefined}
                 onResetPwd={isAdmin ? (uu: Usuario) => { setResetTarget(uu); setResetPwd(""); setResetTempResult(null); } : undefined}
                 onView={(uu: Usuario) => setViewClient(uu)}
@@ -823,11 +967,11 @@ export default function ProfilesPage() {
       {/* ══ MODAL: Agregar usuario ══ */}
       <Modal
         open={addModal}
-        onClose={() => { setAddModal(false); reset(); }}
+        onClose={() => { setAddModal(false); setAddUserManualUsername(false); reset(); }}
         title="Registrar nuevo usuario"
         size="md"
         footer={<>
-          <Button variant="secondary" onClick={() => { setAddModal(false); reset(); }}>Cancelar</Button>
+          <Button variant="secondary" onClick={() => { setAddModal(false); setAddUserManualUsername(false); reset(); }}>Cancelar</Button>
           <Button onClick={handleSubmit(onAddUser)} loading={saving}>
             <UserPlus size={14} /> Registrar
           </Button>
@@ -839,26 +983,51 @@ export default function ProfilesPage() {
                style={{ background: "rgba(59,130,246,0.06)", border: "1px solid rgba(59,130,246,0.2)" }}>
             <Zap size={16} className="text-blue-400 shrink-0" />
             <p className="text-[12px] dark:text-white/50 text-slate-900/50 leading-relaxed">
-              El usuario puede iniciar sesión inmediatamente con las credenciales que definas.
+              El usuario se genera automáticamente desde nombre y apellido asegurando que sea único.
             </p>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <Input label="Cédula *" placeholder="0912345678"
-              error={errors.cedula?.message} {...register("cedula")} />
-            <Input label="Nombre completo *" placeholder="Juan Pérez"
+            <Input label="Nombre y apellido *" placeholder="Juan Pérez"
               error={errors.nombre_completo?.message} {...register("nombre_completo")} />
+            <Input label="Cédula o RUC *" inputMode="numeric" maxLength={13} placeholder="0912345678"
+              error={errors.cedula?.message} {...register("cedula")} />
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <Input label="Usuario (login) *" placeholder="juanp"
-              error={errors.nombre_usuario?.message} {...register("nombre_usuario")} />
-            <Input label="Contraseña *" type="password" placeholder="••••••••"
+            <div>
+              {(() => {
+                const usrField = register("nombre_usuario");
+                return (
+                  <Input
+                    label="Usuario único (automático) *"
+                    placeholder="juan.perez"
+                    error={errors.nombre_usuario?.message}
+                    {...usrField}
+                    onChange={(e) => {
+                      setAddUserManualUsername(true);
+                      usrField.onChange(e);
+                    }}
+                  />
+                );
+              })()}
+              {addUserManualUsername && watchedAddNombre.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setAddUserManualUsername(false)}
+                  className="text-[11px] font-semibold text-gm-red hover:underline mt-1"
+                >
+                  Regenerar automático
+                </button>
+              )}
+            </div>
+            <Input label="Contraseña fuerte *" type="password" placeholder="Mín. 8 chars, Mayús y #"
               error={errors.contrasena?.message} {...register("contrasena")} />
           </div>
+          <PasswordStrengthMeter password={watchedAddPwd} />
           <div className="grid grid-cols-2 gap-3">
-            <Input label="Correo (opcional)" type="email" placeholder="juan@correo.com"
+            <Input label="Correo electrónico *" type="email" placeholder="juan@correo.com"
               error={errors.correo?.message} {...register("correo")} />
-            <Input label="Teléfono *" placeholder="0987654321"
+            <Input label="Celular *" type="tel" maxLength={15} placeholder="0987654321"
               error={errors.telefono?.message} {...register("telefono")} />
           </div>
           <div>
@@ -874,6 +1043,81 @@ export default function ProfilesPage() {
             {errors.rol && <p className="text-xs text-gm-red mt-1">{errors.rol.message}</p>}
           </div>
         </div>
+      </Modal>
+
+      {/* ══ MODAL: Editar datos de cuenta ══ */}
+      <Modal
+        open={!!editUserTarget}
+        onClose={() => { if (!editUserSaving) setEditUserTarget(null); }}
+        title="Editar datos de la cuenta"
+        size="md"
+      >
+        <form onSubmit={handleSaveEditUser} noValidate className="space-y-4">
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Input
+              label="Nombre y apellido *"
+              value={editUserForm.nombre_completo}
+              onChange={(e) => { setEditUserForm(f => ({ ...f, nombre_completo: e.target.value })); setEditUserErrors(p => ({ ...p, nombre_completo: "" })); }}
+              error={editUserErrors.nombre_completo}
+              required
+            />
+            <Input
+              label="Usuario único *"
+              value={editUserForm.nombre_usuario}
+              onChange={(e) => { setEditUserForm(f => ({ ...f, nombre_usuario: e.target.value })); setEditUserErrors(p => ({ ...p, nombre_usuario: "" })); }}
+              error={editUserErrors.nombre_usuario}
+              required
+            />
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Input
+              label="Correo electrónico *"
+              type="email"
+              value={editUserForm.correo}
+              onChange={(e) => { setEditUserForm(f => ({ ...f, correo: e.target.value })); setEditUserErrors(p => ({ ...p, correo: "" })); }}
+              error={editUserErrors.correo}
+              required
+            />
+            <Input
+              label="Celular"
+              type="tel"
+              maxLength={15}
+              placeholder="0991234567"
+              value={editUserForm.telefono}
+              onChange={(e) => { setEditUserForm(f => ({ ...f, telefono: e.target.value })); setEditUserErrors(p => ({ ...p, telefono: "" })); }}
+              error={editUserErrors.telefono}
+            />
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Input
+              label="Cédula o RUC"
+              inputMode="numeric"
+              maxLength={13}
+              placeholder="10 o 13 dígitos"
+              value={editUserForm.cedula}
+              onChange={(e) => { setEditUserForm(f => ({ ...f, cedula: e.target.value })); setEditUserErrors(p => ({ ...p, cedula: "" })); }}
+              error={editUserErrors.cedula}
+            />
+            <Input
+              label="Ciudad"
+              value={editUserForm.ciudad}
+              onChange={(e) => setEditUserForm(f => ({ ...f, ciudad: e.target.value }))}
+            />
+          </div>
+          <Input
+            label="Dirección"
+            value={editUserForm.direccion}
+            onChange={(e) => setEditUserForm(f => ({ ...f, direccion: e.target.value }))}
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setEditUserTarget(null)} disabled={editUserSaving}>
+              Cancelar
+            </Button>
+            <Button type="submit" loading={editUserSaving} icon={<Save size={14} />}>
+              Guardar cambios
+            </Button>
+          </div>
+        </form>
       </Modal>
 
       {/* ══ MODAL: Confirmar eliminación ══ */}

@@ -113,23 +113,24 @@ export default function AppLayout() {
   /* Navegación principal — limpia. Diagnóstico y Metodología viven DENTRO de Carros.
      Combustible y Alertas van en el menú "Más" para no saturar la barra. */
   const NAV = [
-    { label: 'Dashboard',    to: '/dashboard'    },
-    ...(puede('registros')   && (isAdmin || isMecanico) ? [{ label: 'Registros',   to: '/registros'   }] : []),
-    ...(puede('carros')       && (isAdmin || isMecanico) ? [{ label: 'Vehículos',       to: '/carros'       }] : []),
-    ...(puede('inventario')  && (isAdmin || isMecanico) ? [{ label: 'Inventario',  to: '/inventario'  }] : []),
-    ...(puede('proveedores') && (isAdmin || isMecanico) ? [{ label: 'Proveedores', to: '/proveedores' }] : []),
-    ...(puede('clientes')    && (isAdmin || isMecanico) ? [{ label: 'Clientes',    to: '/clientes'    }] : []),
-    ...(isAdmin                                         ? [{ label: 'Pagos',       to: '/pagos'       }] : []),
-    ...(verCliente                                      ? [{ label: 'Mis vehículos',     to: '/mi-carro'     }] : []),
-    ...(verCliente                                      ? [{ label: 'Mi Portal',   to: '/portal'      }] : []),
+    { label: 'Inicio',       to: '/dashboard'    },
+    ...(puede('registros')   && (isAdmin || isMecanico) ? [{ label: 'Órdenes',          to: '/registros'   }] : []),
+    ...(puede('inventario')  && (isAdmin || isMecanico) ? [{ label: 'Escaneo y ventas', to: '/inventario/escaneo' }] : []),
+    ...(puede('inventario')  && (isAdmin || isMecanico) ? [{ label: 'Inventario',       to: '/inventario'  }] : []),
+    ...(puede('carros')      && (isAdmin || isMecanico) ? [{ label: 'Vehículos',        to: '/carros'      }] : []),
+    ...(puede('clientes')    && (isAdmin || isMecanico) ? [{ label: 'Clientes',         to: '/clientes'    }] : []),
+    ...(puede('proveedores') && (isAdmin || isMecanico) ? [{ label: 'Proveedores',      to: '/proveedores' }] : []),
+    ...(isAdmin                                         ? [{ label: 'Cobros y pagos',   to: '/pagos'       }] : []),
+    ...(verCliente                                      ? [{ label: 'Mis vehículos',    to: '/mi-carro'    }] : []),
+    ...(verCliente                                      ? [{ label: 'Mi portal',        to: '/portal'      }] : []),
   ];
 
   /* Menú "Más" — secundarios, no saturan la barra principal */
   const NAV_MORE = [
-    ...(isAdmin || isMecanico ? [{ label: 'Herramientas', to: '/herramientas' }] : []),
-    ...(isAdmin || isMecanico ? [{ label: 'Personal',     to: '/personal'     }] : []),
-    ...(isAdmin                                         ? [{ label: 'Contabilidad', to: '/contabilidad'  }] : []),
-    ...(isAdmin                                         ? [{ label: 'Perfiles',     to: '/perfiles'      }] : []),
+    ...(isAdmin || isMecanico ? [{ label: 'Herramientas',        to: '/herramientas' }] : []),
+    ...(isAdmin || isMecanico ? [{ label: 'Personal',            to: '/personal'     }] : []),
+    ...(isAdmin               ? [{ label: 'Finanzas y reportes', to: '/contabilidad' }] : []),
+    ...(isAdmin               ? [{ label: 'Usuarios',            to: '/usuarios'     }] : []),
   ];
 
   const handleLogout = () => { setMobileOpen(false); logout(); navigate('/login'); };

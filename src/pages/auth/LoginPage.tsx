@@ -4,20 +4,27 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { isAxiosError } from 'axios';
-import { Mail, Lock, ArrowRight } from 'lucide-react';
+import { Mail, Lock, ArrowRight, Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../components/ui/Toast';
 import { getErrorMsg } from '../../lib/utils';
+import { EMAIL_REGEX, USERNAME_REGEX } from '../../lib/validaciones';
 import { EXPIRED_REASON_KEY } from '../../lib/inactivity';
 import Input from '../../components/ui/Input';
 import { healthApi } from '../../lib/api';
 
-
-
-
 const schema = z.object({
-  correo:     z.string().trim().min(1, 'Ingresa tu correo o usuario'),
-  contrasena: z.string().min(1, 'Ingresa tu contraseña'),
+  correo: z
+    .string()
+    .trim()
+    .min(3, 'Ingresa tu correo o nombre de usuario (mínimo 3 caracteres)')
+    .refine(
+      (v) => (v.includes('@') ? EMAIL_REGEX.test(v.toLowerCase()) : USERNAME_REGEX.test(v)),
+      'Ingresa un correo válido o un nombre de usuario sin espacios',
+    ),
+  contrasena: z
+    .string()
+    .min(6, 'La contraseña debe tener al menos 6 caracteres'),
 });
 type Form = z.infer<typeof schema>;
 
@@ -52,7 +59,7 @@ export default function LoginPage() {
       sessionStorage.removeItem(EXPIRED_REASON_KEY);
       toast.warning('Tu sesión expiró por inactividad. Por seguridad, vuelve a iniciar sesión.', 'Sesión caducada');
     }
-  }, []);
+  }, [params, toast]);
 
   /* Wake-up ping — despierta el backend Render al cargar la página de login.
      El backend duerme tras 15 min de inactividad (plan gratuito).
@@ -66,10 +73,13 @@ export default function LoginPage() {
   });
 
   const [slowConn, setSlowConn] = useState(false);
+  const [showPwd, setShowPwd] = useState(false);
+  const [authError, setAuthError] = useState('');
 
   const onSubmit = useCallback(async ({ correo, contrasena }: Form) => {
     setLoginLoading(true);
     setSlowConn(false);
+    setAuthError('');
     const slowTimer = setTimeout(() => setSlowConn(true), 5_000);
 
     const tryLogin = async () => login(correo, contrasena);
@@ -86,10 +96,14 @@ export default function LoginPage() {
         try {
           await tryLogin(); // segundo intento automático
         } catch (retryErr) {
-          toast.error(getErrorMsg(retryErr), 'Error de acceso');
+          const msg = getErrorMsg(retryErr);
+          setAuthError(msg);
+          toast.error(msg, 'Error de acceso');
         }
       } else {
-        toast.error(isAxiosError(err) ? getErrorMsg(err) : (err as Error).message, 'Error de acceso');
+        const msg = isAxiosError(err) ? getErrorMsg(err) : (err as Error).message;
+        setAuthError(msg);
+        toast.error(msg, 'Error de acceso');
       }
     } finally {
       clearTimeout(slowTimer);
@@ -113,15 +127,31 @@ export default function LoginPage() {
         <div className="login-form">
           <h1 id="login-title">Iniciar<br /> sesión</h1>
           <p>Accede a tu cuenta de OpenMotors.</p>
+          {authError && (
+            <div role="alert" className="mb-4 flex items-start gap-2 rounded-xl border border-red-500/35 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-400">
+              <AlertCircle size={15} className="mt-0.5 shrink-0" />
+              <span>{authError}</span>
+            </div>
+          )}
           <form onSubmit={handleSubmit(onSubmit)} noValidate>
             <Input label="Correo o usuario" type="text" autoComplete="username" autoCapitalize="none"
-              placeholder="tu@correo.com" prefix={<Mail size={16} />}
+              placeholder="tu@correo.com o nombre.apellido" prefix={<Mail size={16} />}
               error={errors.correo?.message} {...register('correo')} />
-            <Input label="Contraseña" type="password" autoComplete="current-password"
+            <Input label="Contraseña" type={showPwd ? 'text' : 'password'} autoComplete="current-password"
               placeholder="Tu contraseña" prefix={<Lock size={16} />}
+              suffix={
+                <button
+                  type="button"
+                  onClick={() => setShowPwd((v) => !v)}
+                  className="opacity-60 hover:opacity-100"
+                  aria-label={showPwd ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                >
+                  {showPwd ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              }
               error={errors.contrasena?.message} {...register('contrasena')} />
             <Link className="login-recover" to="/recuperar">¿Olvidaste tu contraseña?</Link>
-            <button className="login-submit" disabled={isLoading}>
+            <button className="login-submit" type="submit" disabled={isLoading}>
               {isLoading ? (slowConn ? 'Conectando con el servidor…' : 'Ingresando…') : 'Ingresar'}
               {isLoading ? <Ring color="#fff" /> : <ArrowRight size={20} aria-hidden="true" />}
             </button>

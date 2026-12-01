@@ -7,20 +7,17 @@ import ErrorBoundary from './components/ui/ErrorBoundary';
 
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '';
 
-/* Solo activa Google OAuth si hay un Client ID válido configurado */
-const AppWrapper = GOOGLE_CLIENT_ID
-  ? () => (
-      <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
-        <App />
-      </GoogleOAuthProvider>
-    )
-  : () => <App />;
-
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     {/* Boundary global: si algo falla a nivel raíz, no deja pantalla blanca total */}
     <ErrorBoundary>
-      <AppWrapper />
+      {GOOGLE_CLIENT_ID ? (
+        <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
+          <App />
+        </GoogleOAuthProvider>
+      ) : (
+        <App />
+      )}
     </ErrorBoundary>
   </StrictMode>
 );

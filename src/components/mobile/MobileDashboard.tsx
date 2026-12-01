@@ -242,7 +242,7 @@ export default function MobileDashboard() {
         <Kpi icon={Wrench}  value={activas}        label="Órdenes activas" color="#E11428" to="/registros" />
         <Kpi icon={Package} value={stockCritico}  label="Stock crítico"  color="#F59E0B" to="/inventario" />
         {isAdmin
-          ? <Kpi icon={Users} value={usuarios.length} label="Usuarios" color="#8B5CF6" to="/perfiles" />
+          ? <Kpi icon={Users} value={usuarios.length} label="Usuarios" color="#8B5CF6" to="/usuarios" />
           : <Kpi icon={Activity} value={registros.length} label="Órdenes totales" color="#14B8A6" to="/registros" />}
       </div>
 

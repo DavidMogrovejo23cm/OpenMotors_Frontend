@@ -1,13 +1,10 @@
 /* ─────────────────────────────────────────────
-   OpenMotors — Auth Context
-   JWT + Firebase Auth (redirect, no popup)
+   OpenMotors — Auth Context y hook de estado de sesión
+   JWT + revocación servidor + expiración por inactividad
    ───────────────────────────────────────────── */
 
-import {
-  createContext, useContext, useState,
-  useEffect, useCallback, type ReactNode,
-} from 'react';
-import { authApi, tokenVencido } from '../lib/api';
+import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { authApi, BASE_URL, tokenVencido } from '../lib/api';
 import {
   ACTIVITY_KEY,
   EXPIRED_REASON_KEY,
@@ -17,13 +14,9 @@ import {
   recordActivity,
 } from '../lib/inactivity';
 import type { Usuario } from '../types';
-import {
-  firebaseEnabled,
-  firebaseSignOut,
-  type FirebaseUser,
-} from '../lib/firebase';
+import { firebaseEnabled, firebaseSignOut, type FirebaseUser } from '../lib/firebase';
 
-interface AuthState {
+export interface AuthState {
   user:    Usuario | null;
   token:   string  | null;
   loading: boolean;
@@ -31,24 +24,28 @@ interface AuthState {
 
 export type RoleName = 'ADMIN' | 'MECANICO' | 'CLIENTE';
 
-interface AuthCtx extends AuthState {
+export interface AuthCtx extends AuthState {
   login:              (correo: string, contrasena: string) => Promise<void>;
   /** Procesa un FirebaseUser de Google y crea/inicia sesión en el backend. */
   processGoogleUser?: (fbUser: FirebaseUser) => Promise<void>;
-  logout:             (reason?: 'manual' | 'inactivity') => void;
+  logout:             (reason?: 'manual' | 'inactivity') => Promise<void> | void;
+  updateUser:         (partial: Partial<Usuario>) => void;
   isAdmin:    boolean;
   isMecanico: boolean;
   isCliente:  boolean;
   hasRole: (...roles: RoleName[]) => boolean;
 }
 
-const AuthContext = createContext<AuthCtx | null>(null);
+export const AuthContext = createContext<AuthCtx | null>(null);
 
 const TOKEN_KEY = 'gm_token';
 const USER_KEY  = 'gm_user';
 const PERMISSION_REFRESH_MS = 60_000;
 
-/* Extrae token + usuario de cualquier estructura de respuesta del backend */
+function resolveAuthApiBase(): string {
+  return BASE_URL || (import.meta.env.DEV ? '/api' : 'https://backend-openmotors.onrender.com/api');
+}
+
 function extractAuth(data: Record<string, unknown>) {
   const { token: backendToken, jwt, accessToken, usuario, user: nestedUser, ...profile } = data;
   const token = (backendToken ?? jwt ?? accessToken) as string | undefined;
@@ -56,26 +53,40 @@ function extractAuth(data: Record<string, unknown>) {
   return { token, user };
 }
 
-export function AuthProvider({ children }: { children: ReactNode }) {
+export function useAuthProviderState(): AuthCtx {
   const [state, setState] = useState<AuthState>({
     user:    JSON.parse(localStorage.getItem(USER_KEY)  ?? 'null'),
     token:   localStorage.getItem(TOKEN_KEY),
     loading: false,
   });
 
-  useEffect(() => {
-    const handler = () => logout();
-    window.addEventListener('gm:unauthorized', handler);
-    return () => window.removeEventListener('gm:unauthorized', handler);
+  const logout = useCallback(async (reason: 'manual' | 'inactivity' = 'manual') => {
+    const tokenActual = localStorage.getItem(TOKEN_KEY);
+    // Esperar revocación JTI en servidor ANTES de limpiar localStorage y redirigir
+    if (tokenActual) {
+      try {
+        await authApi.logout();
+      } catch {
+        /* continuar cierre local aunque el backend no responda */
+      }
+    }
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    localStorage.removeItem(ACTIVITY_KEY);
+    if (reason === 'inactivity') {
+      sessionStorage.setItem(EXPIRED_REASON_KEY, 'inactivity');
+    }
+    setState({ user: null, token: null, loading: false });
+    if (firebaseEnabled) firebaseSignOut().catch(() => {});
+    window.location.replace(reason === 'inactivity' ? '/login?expired=1' : '/login');
   }, []);
 
-  /**
-   * Al montar, refrescar los roles del usuario desde el backend.
-   * IMPORTANTE: usa fetch nativo (NO axios) para evitar que el interceptor
-   * de axios dispare un logout si el token está expirado.
-   * Un 401/403/404 simplemente se ignora → el usuario sigue con roles guardados.
-   * El logout solo ocurre si el usuario hace una acción real (API call con axios).
-   */
+  useEffect(() => {
+    const handler = () => { void logout(); };
+    window.addEventListener('gm:unauthorized', handler);
+    return () => window.removeEventListener('gm:unauthorized', handler);
+  }, [logout]);
+
   useEffect(() => {
     const token   = localStorage.getItem(TOKEN_KEY);
     const userStr = localStorage.getItem(USER_KEY);
@@ -85,11 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try { stored = JSON.parse(userStr); } catch { return; }
     if (!stored?.id_usuario) return;
 
-    const API = (import.meta.env.VITE_API_URL as string | undefined)
-      ?? 'https://backend-openmotors.onrender.com/api';
-
-    // Guard de cancelación: si el usuario hace logout o inicia sesión con OTRA
-    // cuenta antes de que llegue esta respuesta, no pisar el estado con datos viejos.
+    const API = resolveAuthApiBase();
     let cancelled = false;
     const idEsperado = stored.id_usuario;
 
@@ -97,8 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then(async res => {
-        if (cancelled) return; // respuesta tardía: el contexto ya cambió
-        // Si el usuario ya no existe en BD (fue borrado) → cerrar sesión automáticamente
+        if (cancelled) return;
         if (res.status === 404 || res.status === 401) {
           if (res.status === 401 && !tokenVencido(token)) {
             const errBody = await res.clone().json().catch(() => null) as { detail?: string } | null;
@@ -113,21 +119,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           window.location.replace('/login');
           return;
         }
-        if (!res.ok) return; // servidor dormido / error temporal → mantener datos guardados
+        if (!res.ok) return;
         const data = await res.json() as Record<string, unknown>;
-        // Solo aplicar si la sesión vigente sigue siendo la misma cuenta
         const tokenVigente = localStorage.getItem(TOKEN_KEY);
         if (!tokenVigente || tokenVigente !== token) return;
         if (data?.id_usuario === idEsperado) {
-          delete data.contrasena; // nunca guardar hash en localStorage
+          delete data.contrasena;
           localStorage.setItem(USER_KEY, JSON.stringify(data));
           setState(s => ({ ...s, user: data as unknown as Usuario }));
         }
       })
-      .catch(() => {}); // red caída o backend dormido → mantener datos guardados
+      .catch(() => {});
 
     return () => { cancelled = true; };
-  }, []); // solo al montar
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -144,8 +149,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try { stored = JSON.parse(userStr) as { id_usuario?: number }; } catch { return; }
       if (!stored?.id_usuario) return;
 
-      const API = (import.meta.env.VITE_API_URL as string | undefined)
-        ?? 'https://backend-openmotors.onrender.com/api';
+      const API = resolveAuthApiBase();
       try {
         const res = await fetch(`${API}/usuarios/${stored.id_usuario}?_=${Date.now()}`, {
           headers: {
@@ -179,12 +183,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     };
 
-    const onFocus = () => refresh(true);
-    const onVisible = () => { if (document.visibilityState === 'visible') refresh(true); };
+    const onFocus = () => { void refresh(true); };
+    const onVisible = () => { if (document.visibilityState === 'visible') void refresh(true); };
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisible);
-    const interval = window.setInterval(() => refresh(false), PERMISSION_REFRESH_MS);
-    refresh(true);
+    const interval = window.setInterval(() => { void refresh(false); }, PERMISSION_REFRESH_MS);
+    void refresh(true);
 
     return () => {
       cancelled = true;
@@ -194,7 +198,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  /* ── Login con email + contraseña (backend directo, sin Firebase) ── */
   const login = useCallback(async (correo: string, contrasena: string) => {
     setState((s) => ({ ...s, loading: true }));
     try {
@@ -212,22 +215,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const processGoogleUser = undefined;
-
-  const logout = useCallback((reason: 'manual' | 'inactivity' = 'manual') => {
-    const tokenActual = localStorage.getItem(TOKEN_KEY);
-    if (tokenActual) {
-      authApi.logout().catch(() => {});
-    }
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
-    localStorage.removeItem(ACTIVITY_KEY);
-    if (reason === 'inactivity') {
-      sessionStorage.setItem(EXPIRED_REASON_KEY, 'inactivity');
-    }
-    setState({ user: null, token: null, loading: false });
-    window.location.replace(reason === 'inactivity' ? '/login?expired=1' : '/login');
-    if (firebaseEnabled) firebaseSignOut().catch(() => {});
-  }, []);
 
   /* ── Control de expiración por inactividad (30 minutos sin interacción) ── */
   useEffect(() => {
@@ -249,7 +236,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!localStorage.getItem(TOKEN_KEY)) return;
       const last = getLastActivity(localStorage);
       if (isInactiveExpired(last, Date.now(), INACTIVITY_TIMEOUT_MS)) {
-        logout('inactivity');
+        void logout('inactivity');
       }
     };
 
@@ -275,7 +262,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .filter(r => typeof r === 'string' || r.estado === 1 || r.estado === undefined)
       .map(r => typeof r === 'string' ? r : (r.rol?.nombre ?? r.nombre ?? ''))
       .filter((n) => typeof n === 'string' && n.trim().length > 0)
-      .map((n) => String(n).toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, ''))
+      .map((n) => String(n).toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''))
   );
 
   const hasRole    = (...roles: RoleName[]) => roles.some((r) => roleNames.has(r));
@@ -283,14 +270,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isMecanico = roleNames.has('MECANICO');
   const isCliente  = roleNames.has('CLIENTE');
 
-  return (
-    <AuthContext.Provider value={{
-      ...state, login, processGoogleUser, logout,
-      isAdmin, isMecanico, isCliente, hasRole,
-    }}>
-      {children}
-    </AuthContext.Provider>
-  );
+  const updateUser = useCallback((partial: Partial<Usuario>) => {
+    setState((prev) => {
+      if (!prev.user) return prev;
+      const merged = { ...prev.user, ...partial };
+      localStorage.setItem(USER_KEY, JSON.stringify(merged));
+      return { ...prev, user: merged };
+    });
+  }, []);
+
+  return {
+    ...state,
+    login,
+    processGoogleUser,
+    logout,
+    updateUser,
+    isAdmin,
+    isMecanico,
+    isCliente,
+    hasRole,
+  };
 }
 
 export function useAuth(): AuthCtx {

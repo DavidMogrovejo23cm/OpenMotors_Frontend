@@ -1,49 +1,60 @@
 /* ─────────────────────────────────────────────
    OPENMOTORS — Enrutador principal
-   React Router v7 + protección de rutas + guardas por rol
+   React Router v7 + protección de rutas + guardas por rol + carga diferida
    ───────────────────────────────────────────── */
 
+import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useOutletContext } from 'react-router-dom';
-import { AuthProvider, useAuth }  from './contexts/AuthContext';
-import { ToastProvider }          from './components/ui/Toast';
-import ProtectedRoute             from './components/layout/ProtectedRoute';
-import AppLayout                  from './components/layout/AppLayout';
-import { useEffect }              from 'react';
-import { useIntervalosStore }     from './lib/intervalosStore';
-import { canAccessModulo }        from './lib/utils';
+import { AuthProvider } from './contexts/AuthProvider';
+import { useAuth } from './contexts/AuthContext';
+import { ToastProvider } from './components/ui/ToastProvider';
+import ProtectedRoute from './components/layout/ProtectedRoute';
+import AppLayout from './components/layout/AppLayout';
+import ErrorBoundary from './components/ui/ErrorBoundary';
+import { useIntervalosStore } from './lib/intervalosStore';
+import { canAccessModulo } from './lib/utils';
 
-/* Auth pages */
-import LoginPage               from './pages/auth/LoginPage';
-import RegisterPage            from './pages/auth/RegisterPage';
-import RecuperarPage          from './pages/auth/RecuperarPage';
-import EmailVerificationPage  from './pages/auth/EmailVerificationPage';
-import PrivacidadPage from './pages/legal/PrivacidadPage';
-import TerminosPage   from './pages/legal/TerminosPage';
+/* Entrada inmediata */
+import LoginPage from './pages/auth/LoginPage';
 
-/* App pages */
-import OrdenPage from './pages/taller/OrdenPage';
-import HerramientasPage from './pages/herramientas/HerramientasPage';
-import EscaneoPage from './pages/inventory/EscaneoPage';
-import DashboardPage       from './pages/dashboard/DashboardPage';
-import InventoryPage       from './pages/inventory/InventoryPage';
-import ProfilesPage        from './pages/profiles/ProfilesPage';
-import EmpleadoDetailPage  from './pages/profiles/EmpleadoDetailPage';
-import CarrosPage           from './pages/carros/CarrosPage';
-import CarroPerfilPage     from './pages/carros/CarroPerfilPage';
-import RecordsPage         from './pages/records/RecordsPage';
-import ClientesPage        from './pages/clientes/ClientesPage';
+/* Carga diferida por ruta para reducir el bundle inicial */
+const RegisterPage          = lazy(() => import('./pages/auth/RegisterPage'));
+const RecuperarPage         = lazy(() => import('./pages/auth/RecuperarPage'));
+const EmailVerificationPage = lazy(() => import('./pages/auth/EmailVerificationPage'));
+const PrivacidadPage        = lazy(() => import('./pages/legal/PrivacidadPage'));
+const TerminosPage          = lazy(() => import('./pages/legal/TerminosPage'));
 
-/* Nuevos módulos */
-import AlertasPage       from './pages/alertas/AlertasPage';
-import InvoicePage       from './pages/invoice/InvoicePage';
-import PortalClientePage from './pages/portal/PortalClientePage';
-import MiCarroPage        from './pages/carro-cliente/MiCarroPage';
-import DiagnosticoPage   from './pages/diagnostico/DiagnosticoPage';
-import PagosPage         from './pages/pagos/PagosPage';
-import ContabilidadPage  from './pages/contabilidad/ContabilidadPage';
-import ProveedoresPage   from './pages/proveedores/ProveedoresPage';
-import PersonalPage      from './pages/personal/PersonalPage';
-import AjustesPage       from './pages/settings/AjustesPage';
+const OrdenPage             = lazy(() => import('./pages/taller/OrdenPage'));
+const HerramientasPage      = lazy(() => import('./pages/herramientas/HerramientasPage'));
+const EscaneoPage           = lazy(() => import('./pages/inventory/EscaneoPage'));
+const DashboardPage         = lazy(() => import('./pages/dashboard/DashboardPage'));
+const InventoryPage         = lazy(() => import('./pages/inventory/InventoryPage'));
+const ProfilesPage          = lazy(() => import('./pages/profiles/ProfilesPage'));
+const EmpleadoDetailPage    = lazy(() => import('./pages/profiles/EmpleadoDetailPage'));
+const CarrosPage            = lazy(() => import('./pages/carros/CarrosPage'));
+const CarroPerfilPage       = lazy(() => import('./pages/carros/CarroPerfilPage'));
+const RecordsPage           = lazy(() => import('./pages/records/RecordsPage'));
+const ClientesPage          = lazy(() => import('./pages/clientes/ClientesPage'));
+
+const AlertasPage           = lazy(() => import('./pages/alertas/AlertasPage'));
+const InvoicePage           = lazy(() => import('./pages/invoice/InvoicePage'));
+const PortalClientePage     = lazy(() => import('./pages/portal/PortalClientePage'));
+const SeguimientoPublicoPage = lazy(() => import('./pages/portal/SeguimientoPublicoPage'));
+const MiCarroPage           = lazy(() => import('./pages/carro-cliente/MiCarroPage'));
+const DiagnosticoPage       = lazy(() => import('./pages/diagnostico/DiagnosticoPage'));
+const PagosPage             = lazy(() => import('./pages/pagos/PagosPage'));
+const ContabilidadPage      = lazy(() => import('./pages/contabilidad/ContabilidadPage'));
+const ProveedoresPage       = lazy(() => import('./pages/proveedores/ProveedoresPage'));
+const PersonalPage          = lazy(() => import('./pages/personal/PersonalPage'));
+const AjustesPage           = lazy(() => import('./pages/settings/AjustesPage'));
+
+function PageLoader() {
+  return (
+    <div role="status" className="min-h-[40vh] flex items-center justify-center p-6 text-sm text-slate-500">
+      Cargando módulo…
+    </div>
+  );
+}
 
 /* ─── Guarda de roles ─────────────────────────────────────────────────────────
    Redirige a /dashboard si el usuario no tiene ninguno de los roles indicados.
@@ -53,9 +64,9 @@ function RequireRole({ roles }: { roles: Array<'admin' | 'mecanico' | 'cliente'>
   const outletContext = useOutletContext();
   const { isAdmin, isMecanico, isCliente } = useAuth();
   const allowed =
-    (roles.includes('admin')    && isAdmin)    ||
+    (roles.includes('admin') && isAdmin) ||
     (roles.includes('mecanico') && isMecanico) ||
-    (roles.includes('cliente')  && isCliente);
+    (roles.includes('cliente') && isCliente);
   return allowed ? <Outlet context={outletContext} /> : <Navigate to="/dashboard" replace />;
 }
 
@@ -79,79 +90,83 @@ export default function App() {
     <AuthProvider>
       <ToastProvider>
         <BrowserRouter>
-          <Routes>
-            {/* ── Rutas públicas ───────────────────────────────────────── */}
-            <Route path="/login"           element={<LoginPage />}              />
-            <Route path="/registro"        element={<RegisterPage />}           />
-            <Route path="/recuperar"       element={<div className="gallery-public"><RecuperarPage /></div>}          />
-            <Route path="/verificar-email" element={<div className="gallery-public"><EmailVerificationPage /></div>}  />
-            <Route path="/privacidad"      element={<div className="gallery-public"><PrivacidadPage /></div>}         />
-            <Route path="/terminos"        element={<div className="gallery-public"><TerminosPage /></div>}           />
+          <ErrorBoundary>
+            <Suspense fallback={<PageLoader />}>
+              <Routes>
+                {/* ── Rutas públicas ───────────────────────────────────────── */}
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/registro" element={<RegisterPage />} />
+                <Route path="/recuperar" element={<div className="gallery-public"><RecuperarPage /></div>} />
+                <Route path="/verificar-email" element={<div className="gallery-public"><EmailVerificationPage /></div>} />
+                <Route path="/privacidad" element={<div className="gallery-public"><PrivacidadPage /></div>} />
+                <Route path="/terminos" element={<div className="gallery-public"><TerminosPage /></div>} />
+                <Route path="/seguimiento/:token" element={<SeguimientoPublicoPage />} />
 
-            {/* ── Rutas protegidas (requieren JWT) ─────────────────────── */}
-            <Route element={<ProtectedRoute />}>
-              <Route element={<AppLayout />}>
+                {/* ── Rutas protegidas (requieren JWT) ─────────────────────── */}
+                <Route element={<ProtectedRoute />}>
+                  <Route element={<AppLayout />}>
 
-                {/* Accesibles para TODOS los roles autenticados */}
-                <Route path="/dashboard"   element={<DashboardPage />}    />
-                <Route path="/invoice/:id" element={<InvoicePage />}       />
-                <Route path="/ordenes/:id" element={<OrdenPage />} />
-                <Route path="/portal"      element={<PortalClientePage />} />
-                <Route path="/mi-carro"    element={<MiCarroPage />}        />
-                <Route path="/ajustes"     element={<AjustesPage />}       />
+                    {/* Accesibles para TODOS los roles autenticados */}
+                    <Route path="/dashboard" element={<DashboardPage />} />
+                    <Route path="/invoice/:id" element={<InvoicePage />} />
+                    <Route path="/ordenes/:id" element={<OrdenPage />} />
+                    <Route path="/portal" element={<PortalClientePage />} />
+                    <Route path="/mi-carro" element={<MiCarroPage />} />
+                    <Route path="/ajustes" element={<AjustesPage />} />
 
-                {/* Todos los autenticados: ver clientes */}
+                    {/* Solo ADMIN + MECÁNICO */}
+                    <Route element={<RequireRole roles={['admin', 'mecanico']} />}>
+                      <Route path="/herramientas" element={<HerramientasPage />} />
+                      <Route path="/personal" element={<PersonalPage />} />
+                      <Route element={<RequireModule modulo="carros" />}>
+                        <Route path="/carros" element={<CarrosPage />} />
+                        <Route path="/carros/:id" element={<CarroPerfilPage />} />
+                      </Route>
+                      <Route element={<RequireModule modulo="registros" />}>
+                        <Route path="/registros" element={<RecordsPage />} />
+                      </Route>
+                      <Route element={<RequireModule modulo="inventario" />}>
+                        <Route path="/inventario/escaneo" element={<EscaneoPage />} />
+                        <Route path="/inventario" element={<InventoryPage />} />
+                      </Route>
+                      <Route element={<RequireModule modulo="alertas" />}>
+                        <Route path="/alertas" element={<AlertasPage />} />
+                      </Route>
+                      <Route element={<RequireModule modulo="diagnostico" />}>
+                        <Route path="/diagnostico" element={<DiagnosticoPage />} />
+                      </Route>
+                      <Route element={<RequireModule modulo="proveedores" />}>
+                        <Route path="/proveedores" element={<ProveedoresPage />} />
+                      </Route>
+                      <Route element={<RequireModule modulo="clientes" />}>
+                        <Route path="/clientes" element={<ClientesPage />} />
+                      </Route>
+                    </Route>
 
-                {/* Solo ADMIN + MECÁNICO */}
-                <Route element={<RequireRole roles={['admin', 'mecanico']} />}>
-                  <Route path="/herramientas" element={<HerramientasPage />} />
-                  <Route path="/personal" element={<PersonalPage />} />
-                  <Route element={<RequireModule modulo="carros" />}>
-                    <Route path="/carros"       element={<CarrosPage />}         />
-                    <Route path="/carros/:id"   element={<CarroPerfilPage />}    />
-                  </Route>
-                  <Route element={<RequireModule modulo="registros" />}>
-                    <Route path="/registros"    element={<RecordsPage />}      />
-                  </Route>
-                  <Route element={<RequireModule modulo="inventario" />}>
-                    <Route path="/inventario/escaneo" element={<EscaneoPage />} />
-                    <Route path="/inventario"   element={<InventoryPage />}    />
-                  </Route>
-                  <Route element={<RequireModule modulo="alertas" />}>
-                    <Route path="/alertas"      element={<AlertasPage />}      />
-                  </Route>
-                  <Route element={<RequireModule modulo="diagnostico" />}>
-                    <Route path="/diagnostico"  element={<DiagnosticoPage />}  />
-                  </Route>
-                  <Route element={<RequireModule modulo="proveedores" />}>
-                    <Route path="/proveedores"  element={<ProveedoresPage />}  />
-                  </Route>
-                  <Route element={<RequireModule modulo="clientes" />}>
-                    <Route path="/clientes"     element={<ClientesPage />}     />
+                    {/* ADMIN + MECÁNICO: contabilidad (mecánico ve solo sus datos) */}
+                    <Route element={<RequireRole roles={['admin', 'mecanico']} />}>
+                      <Route element={<RequireModule modulo="contabilidad" />}>
+                        <Route path="/contabilidad" element={<ContabilidadPage />} />
+                      </Route>
+                    </Route>
+
+                    {/* Solo ADMIN */}
+                    <Route element={<RequireRole roles={['admin']} />}>
+                      <Route path="/usuarios" element={<ProfilesPage />} />
+                      <Route path="/perfiles" element={<Navigate to="/usuarios" replace />} />
+                      <Route path="/perfiles/:id" element={<EmpleadoDetailPage />} />
+                      <Route path="/pagos" element={<PagosPage />} />
+                    </Route>
+
                   </Route>
                 </Route>
 
-                {/* ADMIN + MECÁNICO: contabilidad (mecánico ve solo sus datos) */}
-                <Route element={<RequireRole roles={['admin', 'mecanico']} />}>
-                  <Route element={<RequireModule modulo="contabilidad" />}>
-                    <Route path="/contabilidad" element={<ContabilidadPage />}    />
-                  </Route>
-                </Route>
-
-                {/* Solo ADMIN */}
-                <Route element={<RequireRole roles={['admin']} />}>
-                  <Route path="/perfiles"     element={<ProfilesPage />}        />
-                  <Route path="/perfiles/:id" element={<EmpleadoDetailPage />}  />
-                  <Route path="/pagos"        element={<PagosPage />}           />
-                </Route>
-
-              </Route>
-            </Route>
-
-            {/* ── Redirecciones ────────────────────────────────────────── */}
-            <Route path="/"  element={<Navigate to="/dashboard" replace />} />
-            <Route path="*"  element={<Navigate to="/login"     replace />} />
-          </Routes>
+                {/* ── Redirecciones ────────────────────────────────────────── */}
+                <Route path="/" element={<Navigate to="/dashboard" replace />} />
+                <Route path="*" element={<Navigate to="/login" replace />} />
+              </Routes>
+            </Suspense>
+          </ErrorBoundary>
         </BrowserRouter>
       </ToastProvider>
     </AuthProvider>
