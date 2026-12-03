@@ -3,9 +3,10 @@
    Genera alertas basadas en datos reales del sistema
    ───────────────────────────────────────────── */
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { carrosApi, notificacionesApi, productosApi, registrosApi, type NotificacionClienteAPI } from '../lib/api';
 import { toIsoStr } from '../lib/utils';
+import { buildStockNotifications } from '../lib/stockNotifications';
 import { useAuth } from '../contexts/AuthContext';
 import { isNativeApp } from '../lib/platform';
 import { LocalNotifications } from '@capacitor/local-notifications';
@@ -35,7 +36,16 @@ export interface Notification {
   createdAt:string;
 }
 
-const CURRENT_VER = '3';  // bump para resetear caché al cambiar formato
+const CURRENT_VER = '4';  // bump para nuevo formato de alertas de stock bajo mínimo / sin stock
+const SYNC_EVENT = 'gm:notifications:sync';
+const REFRESH_EVENT = 'gm:notifications:refresh';
+const STOCK_TOAST_EVENT = 'gm:notifications:stock-alert';
+
+function emitSync() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(SYNC_EVENT));
+  }
+}
 
 /* Claves por usuario para que cada cuenta tenga sus propias notificaciones */
 function keys(uid: number) {
@@ -91,9 +101,11 @@ export function useNotifications() {
     uid > 0 ? loadStored(uid) : []
   );
   const [loading, setLoading] = useState(false);
+  const refreshingRef = useRef(false);
 
-  const refresh = useCallback(async () => {
-    if (!user || !localStorage.getItem('gm_token')) return;
+  const refresh = useCallback(async (opts?: { notifyNewStock?: boolean }) => {
+    if (!user || !localStorage.getItem('gm_token') || refreshingRef.current) return;
+    refreshingRef.current = true;
     setLoading(true);
     try {
       /* No-admin/no-mecánico (incluye usuarios sin rol) → solo SUS carros */
@@ -160,19 +172,21 @@ export function useNotifications() {
         }
       });
 
-      /* ── 2. Stock bajo (unificado con stock_minimo real del producto) ── */
+      /* ── 2. Stock bajo mínimo o sin stock (físico y disponible) ── */
       if (canManage) {
-        productos
-          .filter(p => p.activo !== false && (p.alerta_stock_minimo ?? (p.stock <= (p.stock_minimo ?? 2))) && p.stock >= 0)
-          .forEach(p => {
-            add({
-              id: genId('stock', p.id_producto), type: 'low_stock', priority: p.stock === 0 ? 'high' : 'medium',
-              read: false, createdAt: today,
-              title: p.stock === 0 ? `Sin stock: ${p.nombre}` : `Stock bajo mínimo: ${p.nombre}`,
-              message: `Quedan ${p.stock} u. (mínimo: ${p.stock_minimo ?? 2}). Código: ${p.codigo_personal}`,
-              link: '/inventario',
-            });
+        const stockAlerts = buildStockNotifications(productos, today);
+        stockAlerts.forEach(item => {
+          add({
+            id: item.id,
+            type: 'low_stock',
+            priority: 'high',
+            read: false,
+            createdAt: item.createdAt,
+            title: item.title,
+            message: item.message,
+            link: item.link,
           });
+        });
       }
 
       /* ── 3. Órdenes pendientes > 24h (admin/mecánico) ── */
@@ -273,10 +287,26 @@ export function useNotifications() {
         }
       }
 
+      if (opts?.notifyNewStock && typeof window !== 'undefined') {
+        const storedIds = new Set(stored.map(n => n.id));
+        const newStockAlerts = finalNotifs.filter(
+          n => n.type === 'low_stock' && !n.read && !storedIds.has(n.id),
+        );
+        if (newStockAlerts.length > 0) {
+          window.dispatchEvent(
+            new CustomEvent(STOCK_TOAST_EVENT, { detail: { alerts: newStockAlerts } }),
+          );
+        }
+      }
+
       saveNotifs(uid, finalNotifs);
       setNotifications(finalNotifs);
+      emitSync();
     } catch { /* silent */ }
-    finally { setLoading(false); }
+    finally {
+      refreshingRef.current = false;
+      setLoading(false);
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id_usuario, canManage, isAdmin, isMecanico]);
 
@@ -292,10 +322,25 @@ export function useNotifications() {
       lastRefresh = Date.now();
       refresh();
     };
-    const id = setInterval(tick, 300_000);
+    const onRefresh = (e: Event) => {
+      const detail = (e as CustomEvent<{ notifyNewStock?: boolean }>).detail;
+      lastRefresh = Date.now();
+      void refresh({ notifyNewStock: Boolean(detail?.notifyNewStock) });
+    };
+    const onSync = () => {
+      if (uid > 0) setNotifications(loadStored(uid));
+    };
+    const id = setInterval(tick, 120_000);
     document.addEventListener('visibilitychange', tick);
-    return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick); };
-  }, [refresh]);
+    window.addEventListener(REFRESH_EVENT, onRefresh);
+    window.addEventListener(SYNC_EVENT, onSync);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', tick);
+      window.removeEventListener(REFRESH_EVENT, onRefresh);
+      window.removeEventListener(SYNC_EVENT, onSync);
+    };
+  }, [refresh, uid]);
 
   const markRead = (id: string) => {
     if (id.startsWith('srv_')) {
@@ -304,13 +349,17 @@ export function useNotifications() {
     }
     setNotifications(prev => {
       const updated = prev.map(n => n.id === id ? { ...n, read: true } : n);
-      saveNotifs(uid, updated); return updated;
+      saveNotifs(uid, updated);
+      emitSync();
+      return updated;
     });
   };
 
   const markAllRead = () => setNotifications(prev => {
     const updated = prev.map(n => ({ ...n, read: true }));
-    saveNotifs(uid, updated); return updated;
+    saveNotifs(uid, updated);
+    emitSync();
+    return updated;
   });
 
   /* dismiss = acepta/descarta para siempre: nunca vuelve a aparecer */
@@ -320,6 +369,7 @@ export function useNotifications() {
     dis.add(id);
     saveDismissed(uid, dis);
     saveNotifs(uid, updated);
+    emitSync();
     return updated;
   });
 

@@ -19,6 +19,11 @@ import { useTheme } from '../../lib/theme';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../components/ui/Toast';
 import { extractCedula, extractPhone, fmtMoney, getErrorMsg, nextProductCode } from '../../lib/utils';
+import {
+  filtrarCelularEc,
+  filtrarSoloDigitos,
+  filtrarSoloLetras,
+} from '../../lib/validaciones';
 import { comprimirImagen } from '../../lib/fotos';
 import type { Producto, Categoria, Usuario, Carro } from '../../types';
 import Button from '../../components/ui/Button';
@@ -1296,10 +1301,10 @@ export default function InventoryPage() {
                 </select>
                 {sellCliente.tipo === 'puntual' && (
                   <>
-                    <input className="gm-input-d" placeholder="Nombre cliente" value={sellCliente.nombre} onChange={e => setSellCliente(v => ({ ...v, nombre: e.target.value }))} />
-                    <input className="gm-input-d" placeholder="Cedula / RUC" value={sellCliente.cedula} onChange={e => setSellCliente(v => ({ ...v, cedula: e.target.value }))} />
-                    <input className="gm-input-d" placeholder="Telefono" value={sellCliente.telefono} onChange={e => setSellCliente(v => ({ ...v, telefono: e.target.value }))} />
-                    <input className="gm-input-d" placeholder="Direccion" value={sellCliente.direccion} onChange={e => setSellCliente(v => ({ ...v, direccion: e.target.value }))} />
+                    <input className="gm-input-d" placeholder="Nombre cliente" value={sellCliente.nombre} onChange={e => setSellCliente(v => ({ ...v, nombre: filtrarSoloLetras(e.target.value) }))} />
+                    <input className="gm-input-d" inputMode="numeric" maxLength={13} placeholder="Cédula / RUC" value={sellCliente.cedula} onChange={e => setSellCliente(v => ({ ...v, cedula: filtrarSoloDigitos(e.target.value, 13) }))} />
+                    <input className="gm-input-d" type="tel" maxLength={13} placeholder="Celular (09...)" value={sellCliente.telefono} onChange={e => setSellCliente(v => ({ ...v, telefono: filtrarCelularEc(e.target.value) }))} />
+                    <input className="gm-input-d" placeholder="Dirección" value={sellCliente.direccion} onChange={e => setSellCliente(v => ({ ...v, direccion: e.target.value }))} />
                   </>
                 )}
               </div>

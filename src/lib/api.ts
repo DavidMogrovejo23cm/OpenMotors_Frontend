@@ -121,8 +121,42 @@ export function tokenVencido(token: string | null): boolean {
    Un 401 de un upload o endpoint protegido NO cierra sesión si el token
    aún es válido — podría ser un error de permisos, multipart mal formado, etc.
    ──────────────────────────────────────────────────────────────────────────── */
+const STOCK_MUTATION_PATHS = [
+  '/productos',
+  '/kardex',
+  '/facturas',
+  '/detalles',
+  '/reservas',
+  '/taller',
+  '/registros',
+];
+
+let _notifRefreshTimer: number | null = null;
+function scheduleNotificationsRefresh(notifyNewStock: boolean) {
+  if (typeof window === 'undefined') return;
+  if (_notifRefreshTimer !== null) window.clearTimeout(_notifRefreshTimer);
+  _notifRefreshTimer = window.setTimeout(() => {
+    _notifRefreshTimer = null;
+    window.dispatchEvent(
+      new CustomEvent('gm:notifications:refresh', { detail: { notifyNewStock } }),
+    );
+  }, 180);
+}
+
 api.interceptors.response.use(
-  (res) => res,
+  (res) => {
+    const method = (res.config?.method ?? 'get').toLowerCase();
+    const url = res.config?.url ?? '';
+    if (
+      method !== 'get' &&
+      method !== 'head' &&
+      method !== 'options' &&
+      STOCK_MUTATION_PATHS.some((prefix) => url.includes(prefix))
+    ) {
+      scheduleNotificationsRefresh(true);
+    }
+    return res;
+  },
   (err: AxiosError) => {
     const url = err.config?.url ?? '';
 
@@ -182,8 +216,9 @@ export const usuariosApi = {
   guardarPermisos: (id: number, permisos: string[]) => api.put(`/usuarios/${id}/permisos`, { permisos }),
   createClient: (data: {
     nombre_completo: string;
-    nombre_usuario: string;
+    nombre_usuario?: string;
     correo: string;
+    contrasena?: string;
     contrasena_temporal?: string;
     telefono?: string;
     cedula?: string;

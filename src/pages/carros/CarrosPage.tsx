@@ -5,7 +5,7 @@ import { VEHICLE_TYPES } from '../../lib/constants';
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Search, Pencil, Trash2, Car, Gauge, User, Calendar, Zap, Shield, SlidersHorizontal, ClipboardList, ImageIcon } from 'lucide-react';
+import { Plus, Search, Pencil, Trash2, Car, Gauge, User, Calendar, Zap, Shield, SlidersHorizontal, ClipboardList, ImageIcon, Camera } from 'lucide-react';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -15,7 +15,13 @@ import { comprimirImagen, imagenCarro } from '../../lib/fotos';
 import { useToast } from '../../components/ui/Toast';
 import { useAuth } from '../../contexts/AuthContext';
 import { getErrorMsg } from '../../lib/utils';
-import { validarPlacaVehiculo } from '../../lib/validaciones';
+import {
+  filtrarPlaca,
+  filtrarSoloLetras,
+  validarColorVehiculo,
+  validarPlacaVehiculo,
+  validarVinVehiculo,
+} from '../../lib/validaciones';
 import type { Carro, Usuario } from '../../types';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
@@ -61,8 +67,24 @@ const schema = z.object({
     .number({ error: 'Ingresa un kilometraje válido' })
     .int('El kilometraje debe ser entero')
     .nonnegative('El kilometraje no puede ser negativo'),
-  color: z.string().trim().max(60, 'Máximo 60 caracteres').optional(),
-  vin: z.string().trim().max(50, 'Máximo 50 caracteres').optional(),
+  color: z
+    .string()
+    .trim()
+    .max(60, 'Máximo 60 caracteres')
+    .optional()
+    .superRefine((val, ctx) => {
+      const err = validarColorVehiculo(val ?? '');
+      if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+    }),
+  vin: z
+    .string()
+    .trim()
+    .max(50, 'Máximo 50 caracteres')
+    .optional()
+    .superRefine((val, ctx) => {
+      const err = validarVinVehiculo(val ?? '');
+      if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+    }),
   id_usuario: z.coerce
     .number({ error: 'Selecciona un cliente propietario' })
     .int()
@@ -253,6 +275,7 @@ function CarroCard({
 export default function CarrosPage() {
   const pageRef = useRef<HTMLDivElement>(null);
   const imgInput = useRef<HTMLInputElement>(null);
+  const cameraInput = useRef<HTMLInputElement>(null);
   const toast = useToast();
   const { user: me, isAdmin, isMecanico, isCliente } = useAuth();
 
@@ -588,7 +611,15 @@ export default function CarrosPage() {
           )}
 
           <div className="grid grid-cols-2 gap-4">
-            <Input label="Placa" placeholder="ABC-1234" error={errors.placa?.message} {...register('placa')} />
+            <Input
+              label="Placa"
+              placeholder="ABC-1234"
+              maxLength={10}
+              error={errors.placa?.message}
+              {...register('placa', {
+                onChange: (e) => { e.target.value = filtrarPlaca(e.target.value); },
+              })}
+            />
             <Input label="Año" type="number" placeholder={String(new Date().getFullYear())} error={errors.anio?.message} {...register('anio')} />
           </div>
           <div className="grid grid-cols-2 gap-4">
@@ -636,6 +667,22 @@ export default function CarrosPage() {
                 </div>
               )}
               <input
+                ref={cameraInput}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={e => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  setImageFile(f);
+                  const reader = new FileReader();
+                  reader.onload = () => setImagePreview(reader.result as string);
+                  reader.readAsDataURL(f);
+                  e.target.value = '';
+                }}
+              />
+              <input
                 ref={imgInput}
                 type="file"
                 accept="image/*"
@@ -651,6 +698,22 @@ export default function CarrosPage() {
                 }}
               />
             </div>
+            <div className="grid grid-cols-2 gap-2 mt-2">
+              <button
+                type="button"
+                onClick={() => cameraInput.current?.click()}
+                className="flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold border border-gm-red/35 bg-gm-red/10 text-gm-red hover:bg-gm-red/20 transition-all"
+              >
+                <Camera size={14} /> Tomar foto
+              </button>
+              <button
+                type="button"
+                onClick={() => imgInput.current?.click()}
+                className="flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold border border-slate-300 dark:border-white/15 bg-white dark:bg-white/[0.04] text-slate-700 dark:text-white/80 hover:bg-slate-100 dark:hover:bg-white/10 transition-all"
+              >
+                <ImageIcon size={14} /> Galería
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -663,7 +726,14 @@ export default function CarrosPage() {
               {errors.tipo_vehiculo && <p className="text-xs text-gm-red mt-1">{errors.tipo_vehiculo.message}</p>}
             </div>
             <Input label="Kilometraje *" type="number" min={0} placeholder="0" error={errors.kilometraje?.message} {...register('kilometraje')} />
-            <Input label="Color (opcional)" placeholder="Blanco / Negro" error={errors.color?.message} {...register('color')} />
+            <Input
+              label="Color (opcional)"
+              placeholder="Blanco / Negro"
+              error={errors.color?.message}
+              {...register('color', {
+                onChange: (e) => { e.target.value = filtrarSoloLetras(e.target.value); },
+              })}
+            />
           </div>
           <Input label="VIN / Chasis (opcional)" placeholder="Número de chasis o VIN" error={errors.vin?.message} {...register('vin')} />
 

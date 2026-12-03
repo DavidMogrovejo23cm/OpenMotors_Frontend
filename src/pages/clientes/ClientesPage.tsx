@@ -7,7 +7,7 @@ import { VEHICLE_TYPES } from '../../lib/constants';
    ───────────────────────────────────────────── */
 
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { Search, Users, Phone, MapPin, Mail, Lock, Unlock, ChevronRight, Wrench, Shield, ArrowLeft, CreditCard, TrendingUp, Calendar, Car, Activity, CheckCircle, Clock, Package, ChevronDown, ChevronUp, Gauge, Send, CircleAlert, Edit3, UserPlus } from 'lucide-react';
+import { Search, Users, Phone, MapPin, Mail, Lock, Unlock, ChevronRight, Wrench, Shield, ArrowLeft, CreditCard, TrendingUp, Calendar, Car, Activity, CheckCircle, Clock, Package, ChevronDown, ChevronUp, Gauge, Send, CircleAlert, Edit3, UserPlus, Eye, EyeOff } from 'lucide-react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import { safeFromTo } from '../../hooks/useGsap';
 import {
@@ -18,13 +18,19 @@ import { useToast } from '../../components/ui/Toast';
 import { useAuth } from '../../contexts/AuthContext';
 import { fmtDate, fmtMoney, ESTADO_REGISTRO, extractPhone, extractCedula, initials, toIsoStr, getErrorMsg } from '../../lib/utils';
 import {
+  evaluarContrasenaFuerte,
+  filtrarCelularEc,
+  filtrarSoloDigitos,
+  filtrarSoloLetras,
   generarUsuarioDesdeNombre,
   validarCedulaRuc,
   validarCelular,
+  validarCiudad,
   validarCorreo,
   validarNombreYApellido,
   validarUsuario,
 } from '../../lib/validaciones';
+import PasswordStrengthMeter from '../../components/ui/PasswordStrengthMeter';
 import { imagenCarro } from '../../lib/fotos';
 import { cleanDescripcion, detalleKind } from '../../lib/detalles';
 import type { Usuario, Carro, Factura, DetalleFactura } from '../../types';
@@ -667,11 +673,19 @@ export default function ClientesPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [createSaving, setCreateSaving] = useState(false);
   const [createForm, setCreateForm] = useState({
-    nombre_completo: '', nombre_usuario: '', correo: '', cedula: '', telefono: '', ciudad: 'Cuenca', direccion: '',
+    nombre_completo: '',
+    nombre_usuario: '',
+    correo: '',
+    contrasena: '',
+    confirmar_contrasena: '',
+    cedula: '',
+    telefono: '',
+    ciudad: 'Cuenca',
+    direccion: '',
   });
   const [createErrors, setCreateErrors] = useState<Record<string, string>>({});
   const [createUserManual, setCreateUserManual] = useState(false);
-  const [createdCreds, setCreatedCreds] = useState<{ nombreUsuario: string; contrasena: string } | null>(null);
+  const [showCreatePwd, setShowCreatePwd] = useState(false);
 
   useEffect(() => {
     if (!createOpen || createUserManual) return;
@@ -906,6 +920,8 @@ export default function ClientesPage() {
     if (errTel) errs.telefono = errTel;
     const errCed = validarCedulaRuc(editForm.cedula, false);
     if (errCed) errs.cedula = errCed;
+    const errCiudad = validarCiudad(editForm.ciudad, false);
+    if (errCiudad) errs.ciudad = errCiudad;
     if (isAdmin) {
       const errMail = validarCorreo(editForm.correo);
       if (errMail) errs.correo = errMail;
@@ -966,6 +982,19 @@ export default function ClientesPage() {
     if (errTel) errs.telefono = errTel;
     const errCed = validarCedulaRuc(createForm.cedula, true);
     if (errCed) errs.cedula = errCed;
+    const errCiudad = validarCiudad(createForm.ciudad, false);
+    if (errCiudad) errs.ciudad = errCiudad;
+    const pwdEval = evaluarContrasenaFuerte(createForm.contrasena);
+    if (!createForm.contrasena) {
+      errs.contrasena = 'La contraseña es obligatoria';
+    } else if (!pwdEval.valida) {
+      errs.contrasena = pwdEval.mensajeError || 'La contraseña debe tener 8+ caracteres, mayúscula, minúscula y número';
+    }
+    if (!createForm.confirmar_contrasena) {
+      errs.confirmar_contrasena = 'Confirma la contraseña';
+    } else if (createForm.contrasena !== createForm.confirmar_contrasena) {
+      errs.confirmar_contrasena = 'Las contraseñas no coinciden';
+    }
 
     setCreateErrors(errs);
     if (Object.keys(errs).length > 0) {
@@ -979,20 +1008,22 @@ export default function ClientesPage() {
         nombre_completo: createForm.nombre_completo.trim(),
         nombre_usuario: createForm.nombre_usuario.trim() || generarUsuarioDesdeNombre(createForm.nombre_completo),
         correo: createForm.correo.trim().toLowerCase(),
+        contrasena: createForm.contrasena,
         cedula: createForm.cedula.trim() || undefined,
         telefono: createForm.telefono.trim() || undefined,
         ciudad: createForm.ciudad.trim() || undefined,
         direccion: createForm.direccion.trim() || undefined,
       });
       setClientes(prev => [data.usuario, ...prev]);
-      setCreatedCreds(data.credencialTemporal);
-      toast.success('Cliente registrado correctamente');
+      setCreateOpen(false);
+      toast.success(`Cliente ${data.usuario.nombre_completo} registrado (@${data.usuario.nombre_usuario})`);
     } catch (err) {
       const msg = getErrorMsg(err) || 'Error al registrar cliente';
       const low = msg.toLowerCase();
       const srv: Record<string, string> = {};
       if (low.includes('usuario')) srv.nombre_usuario = msg;
       if (low.includes('correo')) srv.correo = msg;
+      if (low.includes('contraseña') || low.includes('contrasena') || low.includes('clave')) srv.contrasena = msg;
       if (low.includes('cédula') || low.includes('cedula')) srv.cedula = msg;
       if (low.includes('celular') || low.includes('teléfono') || low.includes('telefono')) srv.telefono = msg;
       if (Object.keys(srv).length) setCreateErrors(srv);
@@ -1034,10 +1065,20 @@ export default function ClientesPage() {
             {canEditClients && (
               <Button
                 onClick={() => {
-                  setCreatedCreds(null);
                   setCreateErrors({});
                   setCreateUserManual(false);
-                  setCreateForm({ nombre_completo: '', nombre_usuario: '', correo: '', cedula: '', telefono: '', ciudad: 'Cuenca', direccion: '' });
+                  setShowCreatePwd(false);
+                  setCreateForm({
+                    nombre_completo: '',
+                    nombre_usuario: '',
+                    correo: '',
+                    contrasena: '',
+                    confirmar_contrasena: '',
+                    cedula: '',
+                    telefono: '',
+                    ciudad: 'Cuenca',
+                    direccion: '',
+                  });
                   setCreateOpen(true);
                 }}
                 icon={<UserPlus size={14} />}
@@ -1309,7 +1350,7 @@ export default function ClientesPage() {
             <Input
               label="Nombre y apellido *"
               value={editForm.nombre_completo}
-              onChange={e => { setEditForm(f => ({ ...f, nombre_completo: e.target.value })); setEditErrors(p => ({ ...p, nombre_completo: '' })); }}
+              onChange={e => { setEditForm(f => ({ ...f, nombre_completo: filtrarSoloLetras(e.target.value) })); setEditErrors(p => ({ ...p, nombre_completo: '' })); }}
               error={editErrors.nombre_completo}
               required
             />
@@ -1328,16 +1369,16 @@ export default function ClientesPage() {
               maxLength={13}
               placeholder="10 o 13 dígitos"
               value={editForm.cedula}
-              onChange={e => { setEditForm(f => ({ ...f, cedula: e.target.value })); setEditErrors(p => ({ ...p, cedula: '' })); }}
+              onChange={e => { setEditForm(f => ({ ...f, cedula: filtrarSoloDigitos(e.target.value, 13) })); setEditErrors(p => ({ ...p, cedula: '' })); }}
               error={editErrors.cedula}
             />
             <Input
               label="Celular / WhatsApp *"
               type="tel"
-              maxLength={15}
+              maxLength={13}
               placeholder="0991234567"
               value={editForm.telefono}
-              onChange={e => { setEditForm(f => ({ ...f, telefono: e.target.value })); setEditErrors(p => ({ ...p, telefono: '' })); }}
+              onChange={e => { setEditForm(f => ({ ...f, telefono: filtrarCelularEc(e.target.value) })); setEditErrors(p => ({ ...p, telefono: '' })); }}
               error={editErrors.telefono}
               required
             />
@@ -1354,7 +1395,8 @@ export default function ClientesPage() {
             <Input
               label="Ciudad"
               value={editForm.ciudad}
-              onChange={e => setEditForm(f => ({ ...f, ciudad: e.target.value }))}
+              onChange={e => { setEditForm(f => ({ ...f, ciudad: filtrarSoloLetras(e.target.value) })); setEditErrors(p => ({ ...p, ciudad: '' })); }}
+              error={editErrors.ciudad}
             />
           </div>
           <Input
@@ -1380,103 +1422,122 @@ export default function ClientesPage() {
         title="Registrar nuevo cliente"
         size="md"
       >
-        {createdCreds ? (
-          <div className="space-y-4">
-            <p className="text-sm dark:text-white/80 text-slate-800">
-              Cliente registrado exitosamente. Entrega estas credenciales de acceso al portal:
-            </p>
-            <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-1 font-mono text-sm">
-              <p><strong>Usuario:</strong> {createdCreds.nombreUsuario}</p>
-              <p><strong>Clave temporal:</strong> <span className="text-emerald-400 font-bold select-all">{createdCreds.contrasena}</span></p>
-            </div>
-            <div className="flex justify-end">
-              <Button onClick={() => setCreateOpen(false)}>Listo</Button>
+        <form onSubmit={handleCreateClient} noValidate className="space-y-4">
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Input
+              label="Nombre y apellido *"
+              placeholder="Ej. María López"
+              value={createForm.nombre_completo}
+              onChange={e => { setCreateForm(f => ({ ...f, nombre_completo: filtrarSoloLetras(e.target.value) })); setCreateErrors(p => ({ ...p, nombre_completo: '' })); }}
+              error={createErrors.nombre_completo}
+              required
+            />
+            <div>
+              <Input
+                label="Usuario único (automático) *"
+                placeholder="maria.lopez"
+                value={createForm.nombre_usuario}
+                onChange={e => { setCreateUserManual(true); setCreateForm(f => ({ ...f, nombre_usuario: e.target.value })); setCreateErrors(p => ({ ...p, nombre_usuario: '' })); }}
+                error={createErrors.nombre_usuario}
+                required
+              />
+              {createUserManual && createForm.nombre_completo.trim() && (
+                <button
+                  type="button"
+                  className="text-[11px] font-semibold text-gm-red hover:underline mt-1"
+                  onClick={() => setCreateUserManual(false)}
+                >
+                  Regenerar automático
+                </button>
+              )}
             </div>
           </div>
-        ) : (
-          <form onSubmit={handleCreateClient} noValidate className="space-y-4">
-            <div className="grid sm:grid-cols-2 gap-3">
-              <Input
-                label="Nombre y apellido *"
-                placeholder="Ej. María López"
-                value={createForm.nombre_completo}
-                onChange={e => { setCreateForm(f => ({ ...f, nombre_completo: e.target.value })); setCreateErrors(p => ({ ...p, nombre_completo: '' })); }}
-                error={createErrors.nombre_completo}
-                required
-              />
-              <div>
-                <Input
-                  label="Usuario único (automático) *"
-                  placeholder="maria.lopez"
-                  value={createForm.nombre_usuario}
-                  onChange={e => { setCreateUserManual(true); setCreateForm(f => ({ ...f, nombre_usuario: e.target.value })); setCreateErrors(p => ({ ...p, nombre_usuario: '' })); }}
-                  error={createErrors.nombre_usuario}
-                  required
-                />
-                {createUserManual && createForm.nombre_completo.trim() && (
-                  <button
-                    type="button"
-                    className="text-[11px] font-semibold text-gm-red hover:underline mt-1"
-                    onClick={() => setCreateUserManual(false)}
-                  >
-                    Regenerar automático
-                  </button>
-                )}
-              </div>
-            </div>
-            <div className="grid sm:grid-cols-2 gap-3">
-              <Input
-                label="Correo electrónico *"
-                type="email"
-                placeholder="maria@correo.com"
-                value={createForm.correo}
-                onChange={e => { setCreateForm(f => ({ ...f, correo: e.target.value })); setCreateErrors(p => ({ ...p, correo: '' })); }}
-                error={createErrors.correo}
-                required
-              />
-              <Input
-                label="Celular / WhatsApp *"
-                type="tel"
-                maxLength={15}
-                placeholder="0991234567"
-                value={createForm.telefono}
-                onChange={e => { setCreateForm(f => ({ ...f, telefono: e.target.value })); setCreateErrors(p => ({ ...p, telefono: '' })); }}
-                error={createErrors.telefono}
-                required
-              />
-            </div>
-            <div className="grid sm:grid-cols-2 gap-3">
-              <Input
-                label="Cédula / RUC *"
-                inputMode="numeric"
-                maxLength={13}
-                placeholder="10 o 13 dígitos"
-                value={createForm.cedula}
-                onChange={e => { setCreateForm(f => ({ ...f, cedula: e.target.value })); setCreateErrors(p => ({ ...p, cedula: '' })); }}
-                error={createErrors.cedula}
-                required
-              />
-              <Input
-                label="Ciudad"
-                value={createForm.ciudad}
-                onChange={e => setCreateForm(f => ({ ...f, ciudad: e.target.value }))}
-              />
-            </div>
+          <div className="grid sm:grid-cols-2 gap-3">
             <Input
-              label="Dirección"
-              value={createForm.direccion}
-              onChange={e => setCreateForm(f => ({ ...f, direccion: e.target.value }))}
+              label="Correo electrónico *"
+              type="email"
+              placeholder="maria@gmail.com"
+              value={createForm.correo}
+              onChange={e => { setCreateForm(f => ({ ...f, correo: e.target.value })); setCreateErrors(p => ({ ...p, correo: '' })); }}
+              error={createErrors.correo}
+              required
             />
-            <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)} disabled={createSaving}>
-                Cancelar
-              </Button>
-              <Button type="submit" loading={createSaving}>
-                <UserPlus size={14} /> Registrar cliente
-              </Button>
-            </div>
-          </form>
-        )}
+            <Input
+              label="Celular / WhatsApp *"
+              type="tel"
+              maxLength={13}
+              placeholder="0991234567"
+              value={createForm.telefono}
+              onChange={e => { setCreateForm(f => ({ ...f, telefono: filtrarCelularEc(e.target.value) })); setCreateErrors(p => ({ ...p, telefono: '' })); }}
+              error={createErrors.telefono}
+              required
+            />
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Input
+              label="Cédula / RUC *"
+              inputMode="numeric"
+              maxLength={13}
+              placeholder="10 o 13 dígitos"
+              value={createForm.cedula}
+              onChange={e => { setCreateForm(f => ({ ...f, cedula: filtrarSoloDigitos(e.target.value, 13) })); setCreateErrors(p => ({ ...p, cedula: '' })); }}
+              error={createErrors.cedula}
+              required
+            />
+            <Input
+              label="Ciudad"
+              value={createForm.ciudad}
+              onChange={e => { setCreateForm(f => ({ ...f, ciudad: filtrarSoloLetras(e.target.value) })); setCreateErrors(p => ({ ...p, ciudad: '' })); }}
+              error={createErrors.ciudad}
+            />
+          </div>
+          <Input
+            label="Dirección"
+            value={createForm.direccion}
+            onChange={e => setCreateForm(f => ({ ...f, direccion: e.target.value }))}
+          />
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Input
+              label="Contraseña *"
+              type={showCreatePwd ? 'text' : 'password'}
+              autoComplete="new-password"
+              placeholder="Mínimo 8 caracteres"
+              value={createForm.contrasena}
+              onChange={e => { setCreateForm(f => ({ ...f, contrasena: e.target.value })); setCreateErrors(p => ({ ...p, contrasena: '' })); }}
+              error={createErrors.contrasena}
+              suffix={
+                <button
+                  type="button"
+                  onClick={() => setShowCreatePwd(v => !v)}
+                  className="text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                  aria-label={showCreatePwd ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                >
+                  {showCreatePwd ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              }
+              required
+            />
+            <Input
+              label="Confirmar contraseña *"
+              type={showCreatePwd ? 'text' : 'password'}
+              autoComplete="new-password"
+              placeholder="Repite la contraseña"
+              value={createForm.confirmar_contrasena}
+              onChange={e => { setCreateForm(f => ({ ...f, confirmar_contrasena: e.target.value })); setCreateErrors(p => ({ ...p, confirmar_contrasena: '' })); }}
+              error={createErrors.confirmar_contrasena}
+              required
+            />
+          </div>
+          {createForm.contrasena && <PasswordStrengthMeter password={createForm.contrasena} />}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)} disabled={createSaving}>
+              Cancelar
+            </Button>
+            <Button type="submit" loading={createSaving}>
+              <UserPlus size={14} /> Registrar cliente
+            </Button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

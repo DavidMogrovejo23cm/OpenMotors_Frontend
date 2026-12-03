@@ -25,6 +25,11 @@ import type { Producto, RegistroDetalle, Usuario } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../components/ui/Toast';
 import { getErrorMsg, fmtDate, fmtMoney } from '../../lib/utils';
+import {
+  filtrarCelularEc,
+  filtrarSoloDigitos,
+  filtrarSoloLetras,
+} from '../../lib/validaciones';
 import Button from '../../components/ui/Button';
 import BarcodeCamera from '../../components/inventory/BarcodeCamera';
 import {
@@ -1482,9 +1487,9 @@ export default function EscaneoPage() {
 
               {clienteTipo === 'puntual' && (
                 <div className="grid sm:grid-cols-2 gap-3">
-                  <input className="gm-input-d" placeholder="Nombre del cliente *" value={clienteNombre} onChange={e => { setClienteNombre(e.target.value); opKey.current = crypto.randomUUID(); }} required />
-                  <input className="gm-input-d" placeholder="Cédula / RUC (opcional)" value={clienteCedula} onChange={e => { setClienteCedula(e.target.value); opKey.current = crypto.randomUUID(); }} />
-                  <input className="gm-input-d" placeholder="Teléfono (opcional)" value={clienteTelefono} onChange={e => { setClienteTelefono(e.target.value); opKey.current = crypto.randomUUID(); }} />
+                  <input className="gm-input-d" placeholder="Nombre del cliente *" value={clienteNombre} onChange={e => { setClienteNombre(filtrarSoloLetras(e.target.value)); opKey.current = crypto.randomUUID(); }} required />
+                  <input className="gm-input-d" inputMode="numeric" maxLength={13} placeholder="Cédula / RUC (opcional)" value={clienteCedula} onChange={e => { setClienteCedula(filtrarSoloDigitos(e.target.value, 13)); opKey.current = crypto.randomUUID(); }} />
+                  <input className="gm-input-d" type="tel" maxLength={13} placeholder="Celular (09...)" value={clienteTelefono} onChange={e => { setClienteTelefono(filtrarCelularEc(e.target.value)); opKey.current = crypto.randomUUID(); }} />
                 </div>
               )}
 

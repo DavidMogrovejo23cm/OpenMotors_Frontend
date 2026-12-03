@@ -18,9 +18,13 @@ import { useAuth } from "../../contexts/AuthContext";
 import { initials, extractCedula, extractPhone, getErrorMsg } from "../../lib/utils";
 import {
   evaluarContrasenaFuerte,
+  filtrarCelularEc,
+  filtrarSoloDigitos,
+  filtrarSoloLetras,
   generarUsuarioDesdeNombre,
   validarCedulaRuc,
   validarCelular,
+  validarCiudad,
   validarCorreo,
   validarNombreYApellido,
   validarUsuario,
@@ -551,6 +555,8 @@ export default function ProfilesPage() {
     if (errCed) errs.cedula = errCed;
     const errTel = validarCelular(editUserForm.telefono, false);
     if (errTel) errs.telefono = errTel;
+    const errCiudad = validarCiudad(editUserForm.ciudad, false);
+    if (errCiudad) errs.ciudad = errCiudad;
 
     setEditUserErrors(errs);
     if (Object.keys(errs).length > 0) {
@@ -618,7 +624,7 @@ export default function ProfilesPage() {
         nombre_completo: data.nombre_completo,
         nombre_usuario:  data.nombre_usuario,
         correo,
-        contrasena_temporal: data.contrasena,
+        contrasena: data.contrasena,
         cedula: data.cedula,
         telefono: data.telefono,
         direccion: data.direccion.trim(),
@@ -988,10 +994,24 @@ export default function ProfilesPage() {
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <Input label="Nombre y apellido *" placeholder="Juan Pérez"
-              error={errors.nombre_completo?.message} {...register("nombre_completo")} />
-            <Input label="Cédula o RUC *" inputMode="numeric" maxLength={13} placeholder="0912345678"
-              error={errors.cedula?.message} {...register("cedula")} />
+            <Input
+              label="Nombre y apellido *"
+              placeholder="Juan Pérez"
+              error={errors.nombre_completo?.message}
+              {...register("nombre_completo", {
+                onChange: (e) => { e.target.value = filtrarSoloLetras(e.target.value); },
+              })}
+            />
+            <Input
+              label="Cédula o RUC *"
+              inputMode="numeric"
+              maxLength={13}
+              placeholder="10 o 13 dígitos"
+              error={errors.cedula?.message}
+              {...register("cedula", {
+                onChange: (e) => { e.target.value = filtrarSoloDigitos(e.target.value, 13); },
+              })}
+            />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -1025,10 +1045,18 @@ export default function ProfilesPage() {
           </div>
           <PasswordStrengthMeter password={watchedAddPwd} />
           <div className="grid grid-cols-2 gap-3">
-            <Input label="Correo electrónico *" type="email" placeholder="juan@correo.com"
+            <Input label="Correo electrónico *" type="email" placeholder="juan@gmail.com"
               error={errors.correo?.message} {...register("correo")} />
-            <Input label="Celular *" type="tel" maxLength={15} placeholder="0987654321"
-              error={errors.telefono?.message} {...register("telefono")} />
+            <Input
+              label="Celular *"
+              type="tel"
+              maxLength={13}
+              placeholder="0987654321"
+              error={errors.telefono?.message}
+              {...register("telefono", {
+                onChange: (e) => { e.target.value = filtrarCelularEc(e.target.value); },
+              })}
+            />
           </div>
           <div>
             <Input label="Dirección de casa *" placeholder="Av. Principal y Secundaria"
@@ -1057,7 +1085,7 @@ export default function ProfilesPage() {
             <Input
               label="Nombre y apellido *"
               value={editUserForm.nombre_completo}
-              onChange={(e) => { setEditUserForm(f => ({ ...f, nombre_completo: e.target.value })); setEditUserErrors(p => ({ ...p, nombre_completo: "" })); }}
+              onChange={(e) => { setEditUserForm(f => ({ ...f, nombre_completo: filtrarSoloLetras(e.target.value) })); setEditUserErrors(p => ({ ...p, nombre_completo: "" })); }}
               error={editUserErrors.nombre_completo}
               required
             />
@@ -1081,10 +1109,10 @@ export default function ProfilesPage() {
             <Input
               label="Celular"
               type="tel"
-              maxLength={15}
+              maxLength={13}
               placeholder="0991234567"
               value={editUserForm.telefono}
-              onChange={(e) => { setEditUserForm(f => ({ ...f, telefono: e.target.value })); setEditUserErrors(p => ({ ...p, telefono: "" })); }}
+              onChange={(e) => { setEditUserForm(f => ({ ...f, telefono: filtrarCelularEc(e.target.value) })); setEditUserErrors(p => ({ ...p, telefono: "" })); }}
               error={editUserErrors.telefono}
             />
           </div>
@@ -1095,13 +1123,14 @@ export default function ProfilesPage() {
               maxLength={13}
               placeholder="10 o 13 dígitos"
               value={editUserForm.cedula}
-              onChange={(e) => { setEditUserForm(f => ({ ...f, cedula: e.target.value })); setEditUserErrors(p => ({ ...p, cedula: "" })); }}
+              onChange={(e) => { setEditUserForm(f => ({ ...f, cedula: filtrarSoloDigitos(e.target.value, 13) })); setEditUserErrors(p => ({ ...p, cedula: "" })); }}
               error={editUserErrors.cedula}
             />
             <Input
               label="Ciudad"
               value={editUserForm.ciudad}
-              onChange={(e) => setEditUserForm(f => ({ ...f, ciudad: e.target.value }))}
+              onChange={(e) => { setEditUserForm(f => ({ ...f, ciudad: filtrarSoloLetras(e.target.value) })); setEditUserErrors(p => ({ ...p, ciudad: "" })); }}
+              error={editUserErrors.ciudad}
             />
           </div>
           <Input

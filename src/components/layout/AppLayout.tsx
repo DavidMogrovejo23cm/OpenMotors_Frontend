@@ -45,7 +45,24 @@ export default function AppLayout() {
     }
   }, [location.pathname]);
   const toast      = useToast();
-  const { unread } = useNotifications();
+  const notifState = useNotifications();
+  const { unread } = notifState;
+
+  /* Mostrar alerta instantánea cuando un producto entra en bajo mínimo o sin stock */
+  useEffect(() => {
+    const onStockAlert = (e: Event) => {
+      const alerts = (e as CustomEvent<{ alerts?: Array<{ id: string; title: string; message: string }> }>).detail?.alerts ?? [];
+      alerts.slice(0, 3).forEach((alerta) => {
+        if (alerta.id.startsWith('stock_out_')) {
+          toast.error(`${alerta.title} · Revisa Notificaciones`);
+        } else {
+          toast.warning(`${alerta.title} · Revisa Notificaciones`);
+        }
+      });
+    };
+    window.addEventListener('gm:notifications:stock-alert', onStockAlert);
+    return () => window.removeEventListener('gm:notifications:stock-alert', onStockAlert);
+  }, [toast]);
   const [theme] = useTheme();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
@@ -416,7 +433,17 @@ export default function AppLayout() {
             {/* Bell de notificaciones */}
             <div className="relative" ref={notifRef}>
               <NotificationBell onClick={() => setNotifOpen(v => !v)} unread={unread} />
-              <NotificationPanel open={notifOpen} onClose={() => setNotifOpen(false)} />
+              <NotificationPanel
+                open={notifOpen}
+                onClose={() => setNotifOpen(false)}
+                notifications={notifState.notifications}
+                unread={notifState.unread}
+                loading={notifState.loading}
+                markRead={notifState.markRead}
+                markAllRead={notifState.markAllRead}
+                dismiss={notifState.dismiss}
+                refresh={notifState.refresh}
+              />
             </div>
 
             {/* Divisor vertical sutil */}

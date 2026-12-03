@@ -74,6 +74,7 @@ export default function MiCarroPage() {
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
   const [savingPhotoId, setSavingPhotoId] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
 
   const [editingPerfil, setEditingPerfil] = useState(false);
   const [savingPerfil,  setSavingPerfil]  = useState(false);
@@ -591,15 +592,44 @@ export default function MiCarroPage() {
                   <label htmlFor="carro-photo-input" style={boxStyle}>{inner}</label>
                 );
               })()}
+              {!esNativo() && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 8 }}>
+                  <button
+                    type="button"
+                    onClick={() => cameraInputRef.current?.click()}
+                    style={{
+                      display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+                      minHeight: 40, borderRadius: 10, fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                      background: 'rgba(225,20,40,0.12)', border: '1px solid rgba(225,20,40,0.35)', color: '#E11428',
+                    }}
+                  >
+                    <Camera size={14} /> Tomar foto
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    style={{
+                      display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+                      minHeight: 40, borderRadius: 10, fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                      background: isDark ? 'rgba(255,255,255,0.05)' : '#FFFFFF',
+                      border: isDark ? '1px solid rgba(255,255,255,0.14)' : '1px solid #D0D5DD',
+                      color: isDark ? 'rgba(255,255,255,0.85)' : '#344054',
+                    }}
+                  >
+                    Galería
+                  </button>
+                </div>
+              )}
               {photoPreview && (
                 <button
                   type="button"
-                  onClick={() => { setPhotoFile(null); setPhotoDataUrl(null); setPhotoPreview(null); if (fileInputRef.current) fileInputRef.current.value = ''; }}
+                  onClick={() => { setPhotoFile(null); setPhotoDataUrl(null); setPhotoPreview(null); if (fileInputRef.current) fileInputRef.current.value = ''; if (cameraInputRef.current) cameraInputRef.current.value = ''; }}
                   style={{ fontSize: 11, color: 'rgba(255,255,255,0.35)', background: 'none', border: 'none', cursor: 'pointer', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}
                 >
                   <X size={10} /> Quitar foto
                 </button>
               )}
+              <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={onSelectPhoto} />
               <input ref={fileInputRef} id="carro-photo-input" type="file" accept="image/*" style={{ display: 'none' }} onChange={onSelectPhoto} />
             </div>
 

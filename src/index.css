@@ -2580,13 +2580,24 @@ html[data-theme="light"] .login-form .gm-input-d[aria-invalid="true"] { border-c
   border: 0;
 }
 @keyframes gm-spin { to { transform: rotate(360deg); } }
-@media (max-width: 740px) {
-  .login-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) clamp(105px, 26dvh, 300px); }
-  .login-content { background: var(--om-white); }
-  .login-gallery { grid-area: 3 / 1; }
-  .login-viewport { width: 100%; height: 100%; }
-  .login-gallery::before { display: none; }
-  .login-form h1 { font-size: clamp(46px, 10vw, 66px); }
+@media (max-width: 768px) {
+  .login-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 100dvh;
+    height: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
+    background: var(--om-white);
+  }
+  .login-content {
+    background: var(--om-white);
+    align-content: start;
+    padding: 28px 20px 40px;
+    overflow-y: visible;
+  }
+  .login-gallery { display: none; }
+  .login-form h1 { font-size: clamp(46px, 11vw, 64px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .login-submit svg { animation: none !important; }

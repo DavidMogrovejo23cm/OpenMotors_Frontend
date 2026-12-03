@@ -16,7 +16,12 @@ import { useAuth } from '../../contexts/AuthContext';
 import { usePolling } from '../../hooks/usePolling';
 import { useToast } from '../../components/ui/Toast';
 import { nivelDiagnostico, fmtMoney, fmtDate, toIsoStr, ESTADO_REGISTRO, getErrorMsg } from '../../lib/utils';
-import { validarPlacaVehiculo } from '../../lib/validaciones';
+import {
+  filtrarSoloLetras,
+  validarColorVehiculo,
+  validarPlacaVehiculo,
+  validarVinVehiculo,
+} from '../../lib/validaciones';
 import { VEHICLE_TYPES } from '../../lib/constants';
 import type { Carro, Usuario, DiagnosticoCarro, RegistroDetalle } from '../../types';
 import { EstadoCarroLive } from '../../components/mantenimiento/EstadoMantenimiento';
@@ -208,6 +213,10 @@ export default function CarroPerfilPage() {
     if (!editForm.id_usuario || editForm.id_usuario <= 0) {
       errs.id_usuario = 'Debes seleccionar un cliente propietario';
     }
+    const errColor = validarColorVehiculo(editForm.color);
+    if (errColor) errs.color = errColor;
+    const errVin = validarVinVehiculo(editForm.vin);
+    if (errVin) errs.vin = errVin;
 
     setEditErrors(errs);
     if (Object.keys(errs).length > 0) {
@@ -665,7 +674,8 @@ export default function CarroPerfilPage() {
             <Input
               label="Color"
               value={editForm.color}
-              onChange={(e) => setEditForm(f => ({ ...f, color: e.target.value }))}
+              onChange={(e) => { setEditForm(f => ({ ...f, color: filtrarSoloLetras(e.target.value) })); setEditErrors(p => ({ ...p, color: '' })); }}
+              error={editErrors.color}
             />
           </div>
           <div className="grid sm:grid-cols-2 gap-3">
@@ -677,7 +687,8 @@ export default function CarroPerfilPage() {
             <Input
               label="VIN / Chasis (opcional)"
               value={editForm.vin}
-              onChange={(e) => setEditForm(f => ({ ...f, vin: e.target.value }))}
+              onChange={(e) => { setEditForm(f => ({ ...f, vin: e.target.value.toUpperCase() })); setEditErrors(p => ({ ...p, vin: '' })); }}
+              error={editErrors.vin}
             />
           </div>
 

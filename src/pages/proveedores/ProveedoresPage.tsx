@@ -9,6 +9,7 @@ import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import { productosApi, proveedorContactosApi } from '../../lib/api';
 import { fmtMoney, getErrorMsg } from '../../lib/utils';
+import { filtrarCelularEc, validarCelular, validarCorreo } from '../../lib/validaciones';
 import { useToast } from '../../components/ui/Toast';
 import { useTheme } from '../../lib/theme';
 import type { Producto } from '../../types';
@@ -216,14 +217,20 @@ function ContactoModal({ codigo, contacto, isNew = false, onSave, onClose, onDel
   const [telefono, setTelefono] = useState(contacto?.telefono ?? '');
   const [email,    setEmail]    = useState(contacto?.email    ?? '');
   const [producto, setProducto] = useState(contacto?.producto ?? '');
+  const [formErr,  setFormErr]  = useState('');
 
   const save = () => {
+    setFormErr('');
     // Al EDITAR se conserva la clave existente tal cual (puede venir en minúsculas
     // desde Inventario); solo al CREAR se normaliza a mayúsculas. Evita claves huérfanas.
     const cod = isNew ? codigoState.trim().toUpperCase() : codigo;
-    if (!cod)    { return; }
-    if (!nombre.trim()) { return; }
-    onSave(cod, { nombre, telefono, email, producto });
+    if (!cod)    { setFormErr('El RUC o código del proveedor es obligatorio'); return; }
+    if (!nombre.trim()) { setFormErr('El nombre o empresa es obligatorio'); return; }
+    const errTel = validarCelular(telefono, false, true);
+    if (errTel) { setFormErr(errTel); return; }
+    const errEmail = validarCorreo(email, false);
+    if (errEmail) { setFormErr(errEmail); return; }
+    onSave(cod, { nombre: nombre.trim(), telefono: telefono.trim(), email: email.trim().toLowerCase(), producto: producto.trim() });
   };
 
   return (
@@ -264,6 +271,11 @@ function ContactoModal({ codigo, contacto, isNew = false, onSave, onClose, onDel
       }
     >
       <div className="space-y-3.5">
+        {formErr && (
+          <p role="alert" className="text-xs font-semibold text-red-500 bg-red-500/10 border border-red-500/25 rounded-lg px-3 py-2">
+            {formErr}
+          </p>
+        )}
         {isNew && (
           <div>
             <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
@@ -283,20 +295,21 @@ function ContactoModal({ codigo, contacto, isNew = false, onSave, onClose, onDel
         )}
 
         {[
-          { label: 'Nombre / Empresa *',  value: nombre,   set: setNombre,   ph: 'Distribuidora XYZ' },
-          { label: 'Teléfono',          value: telefono, set: setTelefono, ph: '+593 99 123 4567' },
-          { label: 'Email',             value: email,    set: setEmail,    ph: 'ventas@proveedor.com' },
-          { label: 'Producto principal', value: producto, set: setProducto, ph: 'Aceite 20W-50, filtros...' },
-        ].map(({ label, value, set, ph }) => (
+          { label: 'Nombre / Empresa *',  value: nombre,   set: setNombre,   ph: 'Distribuidora XYZ', type: 'text' },
+          { label: 'Teléfono / Celular',  value: telefono, set: (v: string) => setTelefono(filtrarCelularEc(v)), ph: '0991234567 o +593991234567', type: 'tel' },
+          { label: 'Correo electrónico',  value: email,    set: setEmail,    ph: 'ventas@gmail.com', type: 'email' },
+          { label: 'Producto principal',  value: producto, set: setProducto, ph: 'Aceite 20W-50, filtros...', type: 'text' },
+        ].map(({ label, value, set, ph, type }) => (
           <div key={label}>
             <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
               {label}
             </label>
             <input
+              type={type}
               className="gm-input-d w-full"
               placeholder={ph}
               value={value}
-              onChange={e => set(e.target.value)}
+              onChange={e => { set(e.target.value); setFormErr(''); }}
             />
           </div>
         ))}

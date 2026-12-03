@@ -10,7 +10,7 @@ import {
   Bell, X, CheckCheck, ChevronRight,
   AlertTriangle, Package, Wrench, Info, CheckCircle,
 } from 'lucide-react';
-import { useNotifications, type Notification, type NotifType } from '../../hooks/useNotifications';
+import type { Notification, NotifType } from '../../hooks/useNotifications';
 import { useTheme } from '../../lib/theme';
 
 /* ── Config visual por tipo ── */
@@ -33,11 +33,12 @@ function timeAgo(iso: string): string {
   return 'ahora';
 }
 
-function NotifRow({ n, onRead, onDismiss, isDark }: {
-  n:         Notification;
-  onRead:    (id: string) => void;
-  onDismiss: (id: string) => void;
-  isDark:    boolean;
+function NotifRow({ n, onRead, onDismiss, onNavigate, isDark }: {
+  n:          Notification;
+  onRead:     (id: string) => void;
+  onDismiss:  (id: string) => void;
+  onNavigate: () => void;
+  isDark:     boolean;
 }) {
   const cfg = TYPE_CONFIG[n.type];
   const Icon = cfg.icon;
@@ -80,7 +81,7 @@ function NotifRow({ n, onRead, onDismiss, isDark }: {
             <Link
               to={n.link}
               className="text-[10px] font-bold text-gm-red hover:text-gm-red-lt flex items-center gap-0.5"
-              onClick={e => e.stopPropagation()}
+              onClick={e => { e.stopPropagation(); onRead(n.id); onNavigate(); }}
             >
               Ver <ChevronRight size={9} />
             </Link>
@@ -110,12 +111,33 @@ function NotifRow({ n, onRead, onDismiss, isDark }: {
 
 /* ── Panel principal ── */
 export function NotificationPanel({
-  open, onClose,
-}: { open: boolean; onClose: () => void }) {
-  const { notifications, unread, loading, markRead, markAllRead, dismiss } = useNotifications();
+  open,
+  onClose,
+  notifications,
+  unread,
+  loading,
+  markRead,
+  markAllRead,
+  dismiss,
+  refresh,
+}: {
+  open: boolean;
+  onClose: () => void;
+  notifications: Notification[];
+  unread: number;
+  loading: boolean;
+  markRead: (id: string) => void;
+  markAllRead: () => void;
+  dismiss: (id: string) => void;
+  refresh: () => void;
+}) {
   const [theme] = useTheme();
   const isDark = theme === 'dark';
   const panelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (open) refresh();
+  }, [open, refresh]);
 
   useEffect(() => {
     if (!open) return;
@@ -144,7 +166,7 @@ export function NotificationPanel({
   return (
     <div
       ref={panelRef}
-      className="notif-panel absolute right-0 top-full mt-2 w-[340px] sm:w-[380px] rounded-2xl overflow-hidden z-50 dark-scroll"
+      className="notif-panel absolute right-0 top-full mt-2 w-[min(92vw,380px)] rounded-2xl overflow-hidden z-50 dark-scroll"
       style={{
         background: panelBg,
         border: panelBorder,
@@ -202,7 +224,7 @@ export function NotificationPanel({
             </p>
           </div>
           {highPriority.map(n => (
-            <NotifRow key={n.id} n={n} onRead={markRead} onDismiss={dismiss} isDark={isDark} />
+            <NotifRow key={n.id} n={n} onRead={markRead} onDismiss={dismiss} onNavigate={onClose} isDark={isDark} />
           ))}
         </>
       )}
@@ -215,7 +237,7 @@ export function NotificationPanel({
             </div>
           )}
           {rest.map(n => (
-            <NotifRow key={n.id} n={n} onRead={markRead} onDismiss={dismiss} isDark={isDark} />
+            <NotifRow key={n.id} n={n} onRead={markRead} onDismiss={dismiss} onNavigate={onClose} isDark={isDark} />
           ))}
         </>
       )}

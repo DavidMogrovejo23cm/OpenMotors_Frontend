@@ -23,6 +23,20 @@ import { useTheme } from '../../lib/theme';
 import {
   fmtDate, fmtMoney, getErrorMsg, ESTADO_REGISTRO, extractPhone, extractCedula, toIsoStr, escapeHtml,
 } from '../../lib/utils';
+import {
+  evaluarContrasenaFuerte,
+  filtrarCelularEc,
+  filtrarPlaca,
+  filtrarSoloDigitos,
+  filtrarSoloLetras,
+  generarUsuarioDesdeNombre,
+  validarCedulaRuc,
+  validarCelular,
+  validarCorreo,
+  validarNombreYApellido,
+  validarPlacaVehiculo,
+} from '../../lib/validaciones';
+import PasswordStrengthMeter from '../../components/ui/PasswordStrengthMeter';
 import { calcularEstadoLocal } from '../../lib/mantenimiento';
 import { WORKSHOP_CONTACT } from '../../lib/constants';
 import { usePolling } from '../../hooks/usePolling';
@@ -168,11 +182,6 @@ export default function RecordsPage() {
   const [productos,  setProductos]  = useState<Producto[]>([]);
 
   /* ─── Nueva Orden ─── */
-  const [quickClient, setQuickClient] = useState<{
-    usuario: Usuario;
-    credencialTemporal: { nombreUsuario: string; contrasena: string };
-  } | null>(null);
-
   const [newOrderOpen,   setNewOrderOpen]   = useState(false);
   const [nCliente,       setNCliente]       = useState<Usuario | null>(null);
   const [nCarro,          setNCarro]          = useState<Carro | null>(null);
@@ -206,6 +215,7 @@ export default function RecordsPage() {
   const [creatingQuick, setCreatingQuick] = useState(false);
   const [qNombre,       setQNombre]       = useState('');
   const [qCorreo,       setQCorreo]       = useState('');
+  const [qContrasena,   setQContrasena]   = useState('');
   const [qTelefono,     setQTelefono]     = useState('');
   const [qCedula,       setQCedula]       = useState('');
   const [qDireccion,    setQDireccion]    = useState('');
@@ -333,13 +343,12 @@ export default function RecordsPage() {
 
   /* ─── Crear nueva orden ─── */
   const resetNewOrder = () => {
-    setQuickClient(null);
     setNCliente(null); setNCarro(null); setNTipo(null);
     setNKm(''); setNObs(''); setNManCustom(''); setNPartes([]);
     setNFecha(isoDateOffset()); setNFechaEntrega(isoDateOffset(1));
     setNHorasEst('');
     setPlateQuery(''); setShowQuick(false);
-    setQNombre(''); setQCorreo(''); setQTelefono(''); setQCedula(''); setQDireccion('');
+    setQNombre(''); setQCorreo(''); setQContrasena(''); setQTelefono(''); setQCedula(''); setQDireccion('');
     setQMarca(''); setQModelo(''); setQTipoCarro('Otro');
   };
 
@@ -366,32 +375,49 @@ export default function RecordsPage() {
     return tipos[0];
   };
 
-  /* Crear cliente + carro al instante (cliente sin tiempo) */
+  /* Crear cliente + vehículo */
   const crearRapido = async () => {
-    if (!plateQuery.trim() || !qNombre.trim() || !qMarca.trim() || !qModelo.trim() || !qTelefono.trim() || !qCedula.trim() || !qDireccion.trim()) {
-      toast.error('Nombre, Cédula, Teléfono, Dirección, Placa, Marca y Modelo son obligatorios');
+    const errPlaca = validarPlacaVehiculo(plateQuery);
+    if (errPlaca) { toast.error(errPlaca); return; }
+    const errNom = validarNombreYApellido(qNombre);
+    if (errNom) { toast.error(errNom); return; }
+    const errTel = validarCelular(qTelefono, true);
+    if (errTel) { toast.error(errTel); return; }
+    const errCed = validarCedulaRuc(qCedula, true);
+    if (errCed) { toast.error(errCed); return; }
+    if (!qDireccion.trim() || qDireccion.trim().length < 4) {
+      toast.error('Ingresa una dirección válida (mínimo 4 caracteres)');
+      return;
+    }
+    if (qCorreo.trim()) {
+      const errCorreo = validarCorreo(qCorreo, true);
+      if (errCorreo) { toast.error(errCorreo); return; }
+    }
+    if (!qMarca.trim() || qMarca.trim().length < 2 || !qModelo.trim()) {
+      toast.error('Marca y modelo del vehículo son obligatorios');
+      return;
+    }
+    const pwdEval = evaluarContrasenaFuerte(qContrasena);
+    if (!qContrasena || !pwdEval.valida) {
+      toast.error(pwdEval.mensajeError || 'Ingresa una contraseña segura (8+ caracteres, mayúscula, minúscula y número)');
       return;
     }
     setCreatingQuick(true);
     try {
-      const base = (qNombre.trim().split(' ')[0] || 'cliente').toLowerCase().replace(/[^a-z0-9]/gi, '').slice(0, 12);
-      /* Si el admin tiene el correo REAL del cliente, se usa ese → el cliente
-         podrá iniciar sesión y recuperar su cuenta. Si no, correo interno. */
+      const base = generarUsuarioDesdeNombre(qNombre) || 'cliente';
       const correoReal = qCorreo.trim().toLowerCase();
-      const esCorreoValido = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correoReal);
-      const correo = esCorreoValido
+      const correo = correoReal
         ? correoReal
-        : `${base}.${plateQuery.trim().toLowerCase().replace(/[^a-z0-9]/gi, '')}@openmotors.local`;
-      const clienteRegistrado = quickClient ?? (await usuariosApi.createClient({
+        : `${base}.${plateQuery.trim().toLowerCase().replace(/[^a-z0-9]/gi, '')}@openmotors.ec`;
+      const clienteRegistrado = (await usuariosApi.createClient({
         nombre_completo: qNombre.trim(),
-        nombre_usuario: `${base}_${Math.floor(Math.random() * 9000 + 1000)}`,
         correo,
+        contrasena: qContrasena,
         cedula: qCedula.trim(),
         telefono: qTelefono.trim(),
         direccion: qDireccion.trim(),
         ciudad: 'Ecuador',
       })).data;
-      setQuickClient(clienteRegistrado);
       const nuevo = clienteRegistrado.usuario;
       // 3. Crear el carro a su nombre
       const { data: nuevoCarro } = await carrosApi.create({
@@ -404,7 +430,7 @@ export default function RecordsPage() {
         id_usuario:  nuevo.id_usuario,
       });
 
-      toast.success('Cliente y vehículo creados');
+      toast.success(`Cliente @${nuevo.nombre_usuario} y vehículo creados`);
       // Refrescar listas y seleccionar
       const [uRes, mRes] = await Promise.allSettled([usuariosApi.list(), carrosApi.list()]);
       if (uRes.status === 'fulfilled') setUsuarios(uRes.value.data as Usuario[]);
@@ -909,10 +935,10 @@ export default function RecordsPage() {
             <Wrench size={10} className="text-gm-red" />
             Taller · Servicios
           </p>
-          <h1 className="text-[1.9rem] font-black dark:text-white text-slate-900 leading-tight tracking-tight">
+          <h1 className="text-[1.75rem] sm:text-[1.9rem] font-black dark:text-white text-slate-900 leading-tight tracking-tight">
             Órdenes de trabajo
           </h1>
-          <p className="dark:text-white/40 text-slate-600 text-sm mt-1">{registros.length} órdenes en total · Abre una orden para recepción, diagnóstico, repuestos y cobro</p>
+          <p className="dark:text-white/40 text-slate-600 text-sm mt-0.5">{registros.length} órdenes</p>
         </div>
         {isAdmin && (
           <div className="flex flex-wrap items-center gap-2">
@@ -1058,12 +1084,12 @@ export default function RecordsPage() {
       </div>
 
       {/* ─── Búsqueda + filtros ─── */}
-      <div className="section-enter flex flex-wrap gap-3 items-center">
-        <div className="search-d">
+      <div className="section-enter flex flex-wrap gap-2.5 items-center">
+        <div className="search-d w-full sm:w-auto">
           <Search size={14} />
           <input
-            className="gm-input-d w-64"
-            placeholder="Cliente, placa, tipo de servicio..."
+            className="gm-input-d w-full sm:w-64"
+            placeholder="Buscar cliente, placa o servicio..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -1107,8 +1133,81 @@ export default function RecordsPage() {
         <span className="text-[11px] dark:text-white/25 text-slate-900/25">{filtered.length} resultado(s)</span>
       </div>
 
-      {/* ─── Tabla ─── */}
-      <div className="section-enter gm-card-d rounded-2xl overflow-hidden">
+      {/* ─── Vista móvil en tarjetas ─── */}
+      <div className="section-enter space-y-3 md:hidden">
+        {loading ? (
+          <div className="gm-card-d rounded-2xl p-6 text-center text-sm opacity-60">Cargando órdenes…</div>
+        ) : filtered.length === 0 ? (
+          <div className="gm-card-d rounded-2xl py-12 text-center flex flex-col items-center gap-2">
+            <Wrench size={28} className="dark:text-white/15 text-slate-900/15" />
+            <p className="text-sm dark:text-white/35 text-slate-500">Sin órdenes</p>
+          </div>
+        ) : (
+          filtered.map((r) => {
+            const est = ESTADO_REGISTRO[r.estado] ?? ESTADO_REGISTRO[0];
+            const variant = VARIANT_MAP[r.estado] ?? 'default';
+            const canPrint = r.estado >= 2;
+            const cli = usuarios.find(u => u.nombre_completo === r.nombre_cliente);
+            const tel = cli?.telefono || (cli ? extractPhone(cli.descripcion) : null);
+            const wa = buildOrderWhatsappUrl(r, tel);
+
+            return (
+              <article key={r.id_registro} className="gm-card-d rounded-2xl p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="plate-tag text-xs">{r.placa}</span>
+                      <span className="text-xs opacity-60">#{r.id_registro}</span>
+                    </div>
+                    <p className="font-bold text-sm mt-1 truncate">{r.nombre_cliente}</p>
+                    <p className="text-xs opacity-65 truncate">{r.tipo_servicio}</p>
+                  </div>
+                  <Badge variant={variant} dot>{est.label}</Badge>
+                </div>
+
+                <div className="flex items-center justify-between text-xs opacity-75 pt-2 border-t border-slate-200/70 dark:border-white/10">
+                  <span>{fmtDate(r.fecha)}</span>
+                  <strong className="text-sm opacity-100 tabular-nums">{fmtMoney(r.costo_total ?? 0)}</strong>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Link
+                    to={`/ordenes/${r.id_registro}`}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3 py-2 rounded-xl bg-gm-red text-white text-xs font-bold hover:bg-gm-red-lt"
+                  >
+                    Abrir orden <ChevronRight size={14} />
+                  </Link>
+                  {wa && (
+                    <a
+                      href={wa}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center justify-center min-h-[42px] min-w-[42px] rounded-xl bg-emerald-600/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
+                      aria-label="Avisar por WhatsApp"
+                    >
+                      <MessageCircle size={16} />
+                    </a>
+                  )}
+                  {canPrint && (
+                    <button
+                      type="button"
+                      onClick={() => printOrder(r)}
+                      disabled={printingId !== null}
+                      className="inline-flex items-center justify-center min-h-[42px] min-w-[42px] rounded-xl border border-slate-300 dark:border-white/15"
+                      aria-label="Imprimir orden"
+                    >
+                      <Printer size={16} />
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })
+        )}
+      </div>
+
+      {/* ─── Tabla (escritorio) ─── */}
+      <div className="section-enter hidden md:block gm-card-d rounded-2xl overflow-hidden">
         <div className="overflow-x-auto dark-scroll">
           <table className="gm-table-d">
             <thead>
@@ -1279,29 +1378,20 @@ export default function RecordsPage() {
         }
       >
         <div className="space-y-5">
-
-          {quickClient && (
-            <div className="rounded-xl border border-gm-border bg-gm-bg p-4 text-sm text-gm-text">
-              <p className="font-semibold">Acceso temporal del cliente</p>
-              <p>Usuario {quickClient.credencialTemporal.nombreUsuario}</p>
-              <p>Contraseña <code className="break-all">{quickClient.credencialTemporal.contrasena}</code></p>
-              <p className="mt-1 text-gm-muted">Entrega estos datos al cliente antes de cerrar la orden.</p>
-            </div>
-          )}
           {/* 1 · Buscar vehículo por placa */}
           {!nCarro ? (
             <div>
               <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">
-                1 · Placa del vehículo <span className="text-gm-red">*</span>
-                <span className="dark:text-white/25 text-slate-900/25 normal-case font-normal ml-2">lo principal — busca o registra al instante</span>
+                Placa del vehículo <span className="text-gm-red">*</span>
               </label>
               <div className="relative">
                 <Gauge size={13} className="absolute left-3 top-1/2 -translate-y-1/2 dark:text-white/25 text-slate-900/25 pointer-events-none" />
                 <input
                   className="gm-input-d w-full has-prefix !pl-9 uppercase"
                   placeholder="Ej. ABC-1234"
+                  maxLength={10}
                   value={plateQuery}
-                  onChange={(e) => { setPlateQuery(e.target.value); setShowQuick(false); }}
+                  onChange={(e) => { setPlateQuery(filtrarPlaca(e.target.value)); setShowQuick(false); }}
                   autoFocus
                 />
               </div>
@@ -1336,45 +1426,42 @@ export default function RecordsPage() {
                       </p>
                       <button
                         type="button"
-                        onClick={() => { setQuickClient(null); setShowQuick(true); setQNombre(''); }}
+                        onClick={() => { setShowQuick(true); setQNombre(''); setQContrasena(''); }}
                         className="flex items-center gap-2 text-[12px] font-bold px-3 py-2 rounded-lg"
                         style={{ background: 'rgba(225,20,40,0.12)', border: '1px solid rgba(225,20,40,0.35)', color: '#FF6470' }}
                       >
-                        <UserPlus size={13} /> Registrar vehículo y cliente al instante
+                        <UserPlus size={13} /> Registrar vehículo y cliente
                       </button>
                     </div>
                   )}
                 </div>
               )}
 
-              {/* Creación rápida (cliente sin tiempo) */}
+              {/* Registro rápido */}
               {showQuick && (
                 <div className="mt-3 p-4 rounded-xl space-y-3" style={{ background: 'rgba(59,130,246,0.05)', border: '1px solid rgba(59,130,246,0.2)' }}>
-                  <p className="flex items-center gap-2 text-[12px] font-bold text-blue-300">
-                    <Zap size={13} /> Registro rápido — placa {plateQuery.toUpperCase()}
+                  <p className="flex items-center gap-2 text-[12px] font-bold text-blue-500 dark:text-blue-300">
+                    <Zap size={13} /> Nuevo cliente y vehículo · {plateQuery.toUpperCase()}
                   </p>
-                  <p className="text-[11px] dark:text-white/40 text-slate-900/40 -mt-1">
-                    Crea el vehículo y un cliente básico ahora. El cliente podrá completar sus datos después con calma.
-                  </p>
-                  <div className="grid grid-cols-2 gap-3">
-                    <input className="gm-input-d" placeholder="Nombre completo *" value={qNombre} onChange={e => setQNombre(e.target.value)} />
-                    <input className="gm-input-d" placeholder="Teléfono / WhatsApp *" value={qTelefono} onChange={e => setQTelefono(e.target.value)} />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input className="gm-input-d min-h-[42px]" placeholder="Nombre y apellido *" value={qNombre} onChange={e => setQNombre(filtrarSoloLetras(e.target.value))} />
+                    <input className="gm-input-d min-h-[42px]" type="tel" maxLength={13} placeholder="Celular Ecuador (09...) *" value={qTelefono} onChange={e => setQTelefono(filtrarCelularEc(e.target.value))} />
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <input className="gm-input-d" placeholder="Cédula *" value={qCedula} onChange={e => setQCedula(e.target.value)} />
-                    <input className="gm-input-d" placeholder="Dirección de casa *" value={qDireccion} onChange={e => setQDireccion(e.target.value)} />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input className="gm-input-d min-h-[42px]" inputMode="numeric" maxLength={13} placeholder="Cédula o RUC *" value={qCedula} onChange={e => setQCedula(filtrarSoloDigitos(e.target.value, 13))} />
+                    <input className="gm-input-d min-h-[42px]" placeholder="Dirección *" value={qDireccion} onChange={e => setQDireccion(e.target.value)} />
                   </div>
-                  <div>
-                    <input className="gm-input-d w-full" type="email" placeholder="Correo (si lo tiene, para que inicie sesión)" value={qCorreo} onChange={e => setQCorreo(e.target.value)} />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input className="gm-input-d min-h-[42px]" type="email" placeholder="Correo (ej. nombre@gmail.com)" value={qCorreo} onChange={e => setQCorreo(e.target.value)} />
+                    <input className="gm-input-d min-h-[42px]" type="password" autoComplete="new-password" placeholder="Contraseña del cliente *" value={qContrasena} onChange={e => setQContrasena(e.target.value)} />
                   </div>
-                  <div className="grid grid-cols-1 gap-3">
-                    <select className="gm-select-d" value={qTipoCarro} onChange={e => setQTipoCarro(e.target.value)}>
+                  {qContrasena && <PasswordStrengthMeter password={qContrasena} />}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <select className="gm-select-d min-h-[42px]" value={qTipoCarro} onChange={e => setQTipoCarro(e.target.value)}>
                       {VEHICLE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
                     </select>
-                  </div>
-                  <div className="grid grid-cols-3 gap-3">
-                    <input className="gm-input-d" placeholder="Marca *" value={qMarca} onChange={e => setQMarca(e.target.value)} />
-                    <input className="gm-input-d" placeholder="Modelo *" value={qModelo} onChange={e => setQModelo(e.target.value)} />
+                    <input className="gm-input-d min-h-[42px]" placeholder="Marca *" value={qMarca} onChange={e => setQMarca(e.target.value)} />
+                    <input className="gm-input-d min-h-[42px]" placeholder="Modelo *" value={qModelo} onChange={e => setQModelo(e.target.value)} />
                   </div>
                   <div className="flex justify-end gap-2">
                     <button type="button" onClick={() => setShowQuick(false)}

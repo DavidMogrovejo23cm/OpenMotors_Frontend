@@ -12,8 +12,12 @@ import { useToast } from '../../components/ui/Toast';
 import { extractPhone, extractCedula, getErrorMsg } from '../../lib/utils';
 import {
   evaluarContrasenaFuerte,
+  filtrarCelularEc,
+  filtrarSoloDigitos,
+  filtrarSoloLetras,
   validarCedulaRuc,
   validarCelular,
+  validarCiudad,
   validarCorreo,
   validarNombreYApellido,
   validarUsuario,
@@ -185,6 +189,8 @@ export default function AjustesPage() {
     if (errCed) errs.cedula = errCed;
     const errTel = validarCelular(editTel, false);
     if (errTel) errs.telefono = errTel;
+    const errCiudad = validarCiudad(editCiudad, false);
+    if (errCiudad) errs.ciudad = errCiudad;
 
     setEditErrors(errs);
     if (Object.keys(errs).length > 0) {
@@ -420,7 +426,7 @@ export default function AjustesPage() {
             <Input
               label="Nombre y apellido *"
               value={editNombre}
-              onChange={e => { setEditNombre(e.target.value); setEditErrors(p => ({ ...p, nombre: '' })); }}
+              onChange={e => { setEditNombre(filtrarSoloLetras(e.target.value)); setEditErrors(p => ({ ...p, nombre: '' })); }}
               disabled={editSaving}
               placeholder="Ej. Juan Pérez"
               error={editErrors.nombre}
@@ -441,15 +447,15 @@ export default function AjustesPage() {
               value={editCorreo}
               onChange={e => { setEditCorreo(e.target.value); setEditErrors(p => ({ ...p, correo: '' })); }}
               disabled={editSaving}
-              placeholder="nombre@correo.com"
+              placeholder="nombre@gmail.com"
               error={editErrors.correo}
             />
             <Input
               label="Celular"
               type="tel"
-              maxLength={15}
+              maxLength={13}
               value={editTel}
-              onChange={e => { setEditTel(e.target.value); setEditErrors(p => ({ ...p, telefono: '' })); }}
+              onChange={e => { setEditTel(filtrarCelularEc(e.target.value)); setEditErrors(p => ({ ...p, telefono: '' })); }}
               disabled={editSaving}
               placeholder="0991234567"
               error={editErrors.telefono}
@@ -461,7 +467,7 @@ export default function AjustesPage() {
               inputMode="numeric"
               maxLength={13}
               value={editCedula}
-              onChange={e => { setEditCedula(e.target.value); setEditErrors(p => ({ ...p, cedula: '' })); }}
+              onChange={e => { setEditCedula(filtrarSoloDigitos(e.target.value, 13)); setEditErrors(p => ({ ...p, cedula: '' })); }}
               disabled={editSaving}
               placeholder="10 o 13 dígitos"
               error={editErrors.cedula}
@@ -469,9 +475,10 @@ export default function AjustesPage() {
             <Input
               label="Ciudad"
               value={editCiudad}
-              onChange={e => setEditCiudad(e.target.value)}
+              onChange={e => { setEditCiudad(filtrarSoloLetras(e.target.value)); setEditErrors(p => ({ ...p, ciudad: '' })); }}
               disabled={editSaving}
               placeholder="Quito / Cuenca"
+              error={editErrors.ciudad}
             />
           </div>
           <Input

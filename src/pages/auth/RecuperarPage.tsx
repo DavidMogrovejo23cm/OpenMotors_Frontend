@@ -5,9 +5,16 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Mail, ArrowLeft, Wrench, CheckCircle2, Shield } from 'lucide-react';
 import Input from '../../components/ui/Input';
+import { validarCorreo } from '../../lib/validaciones';
 
 const schema = z.object({
-  correo: z.string().email('Ingresa un correo válido'),
+  correo: z
+    .string()
+    .trim()
+    .superRefine((val, ctx) => {
+      const err = validarCorreo(val);
+      if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+    }),
 });
 type Form = z.infer<typeof schema>;
 
