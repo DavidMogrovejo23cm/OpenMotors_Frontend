@@ -1,4 +1,3 @@
-import { isAxiosError } from 'axios';
 import type { LucideIcon } from 'lucide-react';
 import { VEHICLE_TYPES } from '../../lib/constants';
 /* ─────────────────────────────────────────────
@@ -6,9 +5,8 @@ import { VEHICLE_TYPES } from '../../lib/constants';
    Historial de servicios, vehículos y compras
    ───────────────────────────────────────────── */
 
-import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { Search, Users, Phone, MapPin, Mail, Lock, Unlock, ChevronRight, Wrench, Shield, ArrowLeft, CreditCard, TrendingUp, Calendar, Car, Activity, CheckCircle, Clock, Package, ChevronDown, ChevronUp, Gauge, Send, CircleAlert, Edit3, UserPlus, Eye, EyeOff } from 'lucide-react';
-import { useNavigate, useOutletContext } from 'react-router-dom';
+import { useEffect, useState, useCallback, useMemo } from 'react';
+import { Search, Users, Phone, MapPin, Mail, ChevronRight, Wrench, ArrowLeft, CreditCard, TrendingUp, Calendar, Car, Activity, CheckCircle, Clock, Package, ChevronDown, ChevronUp, Gauge, Send, Edit3, UserPlus, Eye, EyeOff } from 'lucide-react';
 import { safeFromTo } from '../../hooks/useGsap';
 import {
   usuariosApi, registrosApi, carrosApi,
@@ -20,8 +18,9 @@ import { fmtDate, fmtMoney, ESTADO_REGISTRO, extractPhone, extractCedula, initia
 import {
   evaluarContrasenaFuerte,
   filtrarCelularEc,
-  filtrarSoloDigitos,
+  prepararDocumentoIdentidad,
   filtrarSoloLetras,
+  prepararNombrePersona,
   generarUsuarioDesdeNombre,
   validarCedulaRuc,
   validarCelular,
@@ -118,15 +117,13 @@ function StatChip({ icon: Icon, label, value, color = '#3B82F6' }: {
 }
 
 /* ═══ HISTORIAL PANEL — 360° ══════════════════ */
-function HistoryPanel({ client, regs, carros, facturas, unlocked, canEdit, onBack, onUnlock, onEdit }: {
+function HistoryPanel({ client, regs, carros, facturas, canEdit, onBack, onEdit }: {
   client: Usuario;
   regs: Reg[];
   carros: Carro[];
   facturas: Factura[];
-  unlocked: boolean;
   canEdit: boolean;
   onBack: () => void;
-  onUnlock: (e: React.MouseEvent) => void;
   onEdit: () => void;
 }) {
   const [tab, setTab] = useState<DetailTab>('servicios');
@@ -134,8 +131,8 @@ function HistoryPanel({ client, regs, carros, facturas, unlocked, canEdit, onBac
   const [facDetalles, setFacDetalles] = useState<Record<number, DetalleFactura[]>>({});
   const [loadingFac, setLoadingFac] = useState<number | null>(null);
 
-  const phone = unlocked ? (client.telefono ?? extractPhone(client.descripcion)) : null;
-  const cedula = unlocked ? (client.cedula ?? extractCedula(client.descripcion)) : null;
+  const phone = client.telefono ?? extractPhone(client.descripcion);
+  const cedula = client.cedula ?? extractCedula(client.descripcion);
   const total = regs.reduce((s, r) => s + r.costo_total, 0);
   const done = regs.filter(r => r.estado >= 2).length;
   const pending = regs.filter(r => r.estado < 2).length;
@@ -204,47 +201,33 @@ function HistoryPanel({ client, regs, carros, facturas, unlocked, canEdit, onBac
                 )}
               </div>
 
-              {/* Datos privados con fondo */}
+              {/* Datos de contacto */}
               <div className="mt-3">
-                {unlocked ? (
-                  <div className="flex flex-wrap gap-x-5 gap-y-1.5 px-3 py-2.5 rounded-xl"
-                    style={{ background: 'rgba(16,185,129,0.06)', border: '1px solid rgba(16,185,129,0.18)' }}>
-                    {cedula && (
-                      <span className="flex items-center gap-1.5 text-[12px]">
-                        <CreditCard size={11} className="text-gm-red" />
-                        <span className="dark:text-white/40 text-slate-900/40">C.I.</span>
-                        <span className="font-mono font-black dark:text-white/85 text-slate-900/85 tracking-widest">{cedula}</span>
-                      </span>
-                    )}
-                    {(phone || client.telefono) && (
-                      <span className="flex items-center gap-1.5 text-[12px]">
-                        <Phone size={11} className="text-gm-red" />
-                        <span className="font-mono font-black dark:text-white/85 text-slate-900/85 tracking-widest">{client.telefono || phone}</span>
-                      </span>
-                    )}
-                    {client.direccion && (
-                      <span className="flex items-center gap-1.5 text-[12px]">
-                        <MapPin size={11} className="text-gm-red" />
-                        <span className="dark:text-white/85 text-slate-900/85">{client.direccion}</span>
-                      </span>
-                    )}
-                    {!cedula && !phone && !client.telefono && !client.direccion && (
-                      <span className="text-[11px] dark:text-white/25 text-slate-900/25 italic">Sin datos de contacto registrados</span>
-                    )}
-                    <span className="flex items-center gap-1 text-[11px] text-emerald-400/70">
-                      <Unlock size={10} /> Datos verificados
+                <div className="flex flex-wrap gap-x-5 gap-y-1.5 px-3 py-2.5 rounded-xl"
+                  style={{ background: 'rgba(16,185,129,0.06)', border: '1px solid rgba(16,185,129,0.18)' }}>
+                  {cedula && (
+                    <span className="flex items-center gap-1.5 text-[12px]">
+                      <CreditCard size={11} className="text-gm-red" />
+                      <span className="dark:text-white/40 text-slate-900/40">C.I.</span>
+                      <span className="font-mono font-black dark:text-white/85 text-slate-900/85 tracking-widest">{cedula}</span>
                     </span>
-                  </div>
-                ) : (
-                  <button onClick={onUnlock}
-                    className="flex items-center gap-2 px-3 py-2 rounded-xl text-[12px] font-semibold transition-all"
-                    style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.10)', color: 'rgba(255,255,255,0.45)' }}
-                    onMouseOver={e => { (e.currentTarget as HTMLButtonElement).style.background = 'rgba(225,20,40,0.08)'; (e.currentTarget as HTMLButtonElement).style.borderColor = 'rgba(225,20,40,0.25)'; (e.currentTarget as HTMLButtonElement).style.color = '#E11428'; }}
-                    onMouseOut={e => { (e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.05)'; (e.currentTarget as HTMLButtonElement).style.borderColor = 'rgba(255,255,255,0.10)'; (e.currentTarget as HTMLButtonElement).style.color = 'rgba(255,255,255,0.45)'; }}>
-                    <Shield size={12} />
-                    Ver cédula, teléfono y dirección — requiere verificación
-                  </button>
-                )}
+                  )}
+                  {(phone || client.telefono) && (
+                    <span className="flex items-center gap-1.5 text-[12px]">
+                      <Phone size={11} className="text-gm-red" />
+                      <span className="font-mono font-black dark:text-white/85 text-slate-900/85 tracking-widest">{client.telefono || phone}</span>
+                    </span>
+                  )}
+                  {client.direccion && (
+                    <span className="flex items-center gap-1.5 text-[12px]">
+                      <MapPin size={11} className="text-gm-red" />
+                      <span className="dark:text-white/85 text-slate-900/85">{client.direccion}</span>
+                    </span>
+                  )}
+                  {!cedula && !phone && !client.telefono && !client.direccion && (
+                    <span className="text-[11px] dark:text-white/25 text-slate-900/25 italic">Sin datos de contacto registrados</span>
+                  )}
+                </div>
               </div>
             </div>
           </div>
@@ -498,12 +481,12 @@ function HistoryPanel({ client, regs, carros, facturas, unlocked, canEdit, onBac
 }
 
 /* ═══ TARJETA CLIENTE ═════════════════════════ */
-function ClienteCard({ client, regs, unlocked, onSelect, onUnlock }: {
-  client: Usuario; regs: Reg[]; unlocked: boolean;
-  onSelect: () => void; onUnlock: (e: React.MouseEvent) => void;
+function ClienteCard({ client, regs, onSelect }: {
+  client: Usuario; regs: Reg[];
+  onSelect: () => void;
 }) {
-  const phone = unlocked ? (client.telefono ?? extractPhone(client.descripcion)) : null;
-  const cedula = unlocked ? (client.cedula ?? extractCedula(client.descripcion)) : null;
+  const phone = client.telefono ?? extractPhone(client.descripcion);
+  const cedula = client.cedula ?? extractCedula(client.descripcion);
   const total = regs.reduce((s, r) => s + r.costo_total, 0);
   const last = regs[0] ?? null;
 
@@ -547,38 +530,26 @@ function ClienteCard({ client, regs, unlocked, onSelect, onUnlock }: {
           )}
         </div>
 
-        {/* Datos privados */}
+        {/* Datos de contacto */}
         <div className="border-t border-white/[0.04] pt-3">
-          {unlocked ? (
-            <div className="space-y-1">
-              {cedula && (
-                <div className="flex items-center gap-2 text-[12px]">
-                  <CreditCard size={11} className="text-gm-red shrink-0" />
-                  <span className="dark:text-white/35 text-slate-900/35">C.I.</span>
-                  <span className="font-mono font-black dark:text-white/85 text-slate-900/85 tracking-widest">{cedula}</span>
-                </div>
-              )}
-              {phone && (
-                <div className="flex items-center gap-2 text-[12px]">
-                  <Phone size={11} className="text-gm-red shrink-0" />
-                  <span className="font-mono font-black dark:text-white/85 text-slate-900/85 tracking-widest">{phone}</span>
-                </div>
-              )}
-              {!cedula && !phone && (
-                <p className="text-[11px] dark:text-white/20 text-slate-900/20 italic">Sin datos privados registrados</p>
-              )}
-            </div>
-          ) : (
-            <button
-              onClick={onUnlock}
-              className="flex items-center gap-1.5 text-[11px] font-semibold py-0.5 transition-colors"
-              style={{ color: 'rgba(255,255,255,0.30)' }}
-              onMouseOver={e => (e.currentTarget as HTMLButtonElement).style.color = '#E11428'}
-              onMouseOut={e => (e.currentTarget as HTMLButtonElement).style.color = 'rgba(255,255,255,0.30)'}>
-              <Lock size={10} />
-              Ver cédula y teléfono
-            </button>
-          )}
+          <div className="space-y-1">
+            {cedula && (
+              <div className="flex items-center gap-2 text-[12px]">
+                <CreditCard size={11} className="text-gm-red shrink-0" />
+                <span className="dark:text-white/35 text-slate-900/35">C.I.</span>
+                <span className="font-mono font-black dark:text-white/85 text-slate-900/85 tracking-widest">{cedula}</span>
+              </div>
+            )}
+            {phone && (
+              <div className="flex items-center gap-2 text-[12px]">
+                <Phone size={11} className="text-gm-red shrink-0" />
+                <span className="font-mono font-black dark:text-white/85 text-slate-900/85 tracking-widest">{phone}</span>
+              </div>
+            )}
+            {!cedula && !phone && (
+              <p className="text-[11px] dark:text-white/20 text-slate-900/20 italic">Sin datos de contacto registrados</p>
+            )}
+          </div>
         </div>
 
         {/* Stats */}
@@ -649,19 +620,6 @@ export default function ClientesPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Usuario | null>(null);
-  const [pendingSelect, setPendingSelect] = useState<Usuario | null>(null);
-
-  // Re-auth modal state for the entire page
-  const navigate = useNavigate();
-  const previousRoute = useOutletContext<string | undefined>();
-  const verificationAttempt = useRef(0);
-  useEffect(() => () => { verificationAttempt.current += 1; }, []);
-
-  const [pageUnlocked, setPageUnlocked] = useState(false);
-  const [reAuthOpen, setReAuthOpen] = useState(false);
-  const [reAuthPwd, setReAuthPwd] = useState('');
-  const [reAuthLoading, setReAuthLoading] = useState(false);
-  const [verificationError, setVerificationError] = useState('');
 
   /* Edición y alta de cliente (RF-05 / RF-06) */
   const [editOpen, setEditOpen] = useState(false);
@@ -731,7 +689,7 @@ export default function ClientesPage() {
     if (!ofertaAsunto.trim() || !ofertaMensaje.trim()) { toast.error('Completa asunto y mensaje'); return; }
     setOfertaLoading(true);
     try {
-      let d: { enviados: number; total: number };
+      let d: { enviados: number; programados: number; total: number };
       if (correosFiltrados) {
         if (!correosFiltrados.length) { toast.error('No hay clientes con ese tipo de vehículo'); setOfertaLoading(false); return; }
         const r = await ofertaApi.enviarAEmails(ofertaAsunto.trim(), ofertaMensaje.trim(), correosFiltrados);
@@ -740,7 +698,7 @@ export default function ClientesPage() {
         const r = await ofertaApi.enviar(ofertaAsunto.trim(), ofertaMensaje.trim(), ofertaRoles);
         d = r.data as typeof d;
       }
-      toast.success(`${d.enviados} de ${d.total} correos enviados correctamente`);
+      toast.success(`Campaña programada para ${d.programados} destinatarios. El envío se procesará en segundo plano.`);
       setOfertaOpen(false);
       setOfertaAsunto('');
       setOfertaMensaje('');
@@ -752,8 +710,6 @@ export default function ClientesPage() {
   };
 
   const fetchData = useCallback(async () => {
-    // Solo carga datos si la página está desbloqueada
-    if (!pageUnlocked) return;
     setLoading(true);
     try {
       const [uRes, rRes, mRes, fRes] = await Promise.allSettled([
@@ -778,20 +734,11 @@ export default function ClientesPage() {
       if (fRes.status === 'fulfilled') setFacturas(fRes.value.data as Factura[]);
     } catch { toast.error('Error cargando datos'); }
     finally { setLoading(false); }
-  }, [pageUnlocked, toast]);
+  }, [toast]);
 
   useEffect(() => {
-    if (pageUnlocked) {
-      fetchData();
-    }
-  }, [fetchData, pageUnlocked]);
-
-  // Al montar, pedimos la contraseña si no está desbloqueado
-  useEffect(() => {
-    if (!pageUnlocked) {
-      setReAuthOpen(true);
-    }
-  }, [pageUnlocked]);
+    fetchData();
+  }, [fetchData]);
 
   /* GSAP entrada */
   useEffect(() => {
@@ -845,53 +792,6 @@ export default function ClientesPage() {
   /* Seleccionar cliente */
   const handleSelectClient = (client: Usuario) => {
     setSelected(client);
-  };
-
-  const openReAuth = (_client: Usuario | null, e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
-    setReAuthPwd('');
-    setVerificationError('');
-    setReAuthOpen(true);
-  };
-
-  const verifyPassword = async () => {
-    if (!me || reAuthLoading || !reAuthPwd.trim()) return;
-    const attempt = ++verificationAttempt.current;
-    setVerificationError('');
-    setReAuthLoading(true);
-    try {
-      await authApi.login(me.correo, reAuthPwd);
-      if (verificationAttempt.current !== attempt) return;
-      toast.success('Identidad verificada');
-      setReAuthOpen(false);
-      setReAuthPwd('');
-
-      if (!pageUnlocked) {
-        setPageUnlocked(true);
-      } else if (pendingSelect) {
-        setSelected(pendingSelect);
-        setPendingSelect(null);
-      }
-    } catch (error) {
-      if (verificationAttempt.current === attempt) {
-        const status = isAxiosError(error) ? error.response?.status : undefined;
-        setVerificationError(status === 401 || status === 403
-          ? 'Contraseña incorrecta. Inténtalo de nuevo.'
-          : 'No pudimos verificar tu contraseña. Inténtalo de nuevo.');
-      }
-    } finally {
-      if (verificationAttempt.current === attempt) setReAuthLoading(false);
-    }
-  };
-
-  const cancelVerification = () => {
-    verificationAttempt.current += 1;
-    setReAuthOpen(false);
-    setReAuthPwd('');
-    setReAuthLoading(false);
-    setVerificationError('');
-    setPendingSelect(null);
-    if (!pageUnlocked) navigate(previousRoute ?? '/dashboard', { replace: true });
   };
 
   const openEditModal = (c: Usuario) => {
@@ -1043,10 +943,8 @@ export default function ClientesPage() {
           regs={regsOf(selected.nombre_completo)}
           carros={carrosOf(selected.id_usuario)}
           facturas={facturasOf(selected.id_usuario)}
-          unlocked={true}
           canEdit={canEditClients}
           onBack={() => setSelected(null)}
-          onUnlock={(e) => openReAuth(selected, e)}
           onEdit={() => openEditModal(selected)}
         />
       ) : (
@@ -1154,9 +1052,7 @@ export default function ClientesPage() {
                   <ClienteCard
                     client={client}
                     regs={regsOf(client.nombre_completo)}
-                    unlocked={true}
                     onSelect={() => handleSelectClient(client)}
-                    onUnlock={(e) => openReAuth(client, e)}
                   />
                 </div>
               ))}
@@ -1164,47 +1060,6 @@ export default function ClientesPage() {
           )}
         </>
       )}
-
-      <Modal
-        open={reAuthOpen}
-        onClose={cancelVerification}
-        title="Confirma tu identidad"
-        size="sm"
-        portal
-      >
-        <form className="space-y-4" onSubmit={e => { e.preventDefault(); void verifyPassword(); }}>
-          <div className="flex items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[var(--om-alert)] text-[var(--om-hover)]">
-              <Shield size={19} aria-hidden="true" />
-            </span>
-            <p className="text-sm leading-relaxed text-[var(--om-muted)]">
-              Ingresa tu contraseña para ver los datos de clientes.
-            </p>
-          </div>
-          <Input
-            label="Contraseña"
-            type="password"
-            autoComplete="current-password"
-            value={reAuthPwd}
-            aria-invalid={Boolean(verificationError)}
-            aria-describedby={verificationError ? 'client-verification-error' : undefined}
-            onChange={e => { setReAuthPwd(e.target.value); setVerificationError(''); }}
-            autoFocus
-          />
-          {verificationError && (
-            <p id="client-verification-error" role="alert" className="verification-feedback flex items-start gap-2 rounded-lg px-3 py-2 text-sm">
-              <CircleAlert size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
-              {verificationError}
-            </p>
-          )}
-          <div className="flex flex-wrap justify-end gap-2 pt-1">
-            <Button type="button" variant="secondary" onClick={cancelVerification}>Cancelar</Button>
-            <Button type="submit" loading={reAuthLoading} disabled={!reAuthPwd.trim()}>
-              Verificar
-            </Button>
-          </div>
-        </form>
-      </Modal>
 
       {/* ── Modal: Enviar oferta por email ── */}
       <Modal
@@ -1350,7 +1205,7 @@ export default function ClientesPage() {
             <Input
               label="Nombre y apellido *"
               value={editForm.nombre_completo}
-              onChange={e => { setEditForm(f => ({ ...f, nombre_completo: filtrarSoloLetras(e.target.value) })); setEditErrors(p => ({ ...p, nombre_completo: '' })); }}
+              onChange={e => { setEditForm(f => ({ ...f, nombre_completo: prepararNombrePersona(e.target.value) })); setEditErrors(p => ({ ...p, nombre_completo: '' })); }}
               error={editErrors.nombre_completo}
               required
             />
@@ -1364,12 +1219,12 @@ export default function ClientesPage() {
           </div>
           <div className="grid sm:grid-cols-2 gap-3">
             <Input
-              label="Cédula / RUC"
-              inputMode="numeric"
-              maxLength={13}
-              placeholder="10 o 13 dígitos"
+              label="Cédula / RUC / pasaporte"
+              inputMode="text"
+              maxLength={20}
+              placeholder="Cédula, RUC o pasaporte"
               value={editForm.cedula}
-              onChange={e => { setEditForm(f => ({ ...f, cedula: filtrarSoloDigitos(e.target.value, 13) })); setEditErrors(p => ({ ...p, cedula: '' })); }}
+              onChange={e => { setEditForm(f => ({ ...f, cedula: prepararDocumentoIdentidad(e.target.value) })); setEditErrors(p => ({ ...p, cedula: '' })); }}
               error={editErrors.cedula}
             />
             <Input
@@ -1428,7 +1283,7 @@ export default function ClientesPage() {
               label="Nombre y apellido *"
               placeholder="Ej. María López"
               value={createForm.nombre_completo}
-              onChange={e => { setCreateForm(f => ({ ...f, nombre_completo: filtrarSoloLetras(e.target.value) })); setCreateErrors(p => ({ ...p, nombre_completo: '' })); }}
+              onChange={e => { setCreateForm(f => ({ ...f, nombre_completo: prepararNombrePersona(e.target.value) })); setCreateErrors(p => ({ ...p, nombre_completo: '' })); }}
               error={createErrors.nombre_completo}
               required
             />
@@ -1475,12 +1330,12 @@ export default function ClientesPage() {
           </div>
           <div className="grid sm:grid-cols-2 gap-3">
             <Input
-              label="Cédula / RUC *"
-              inputMode="numeric"
-              maxLength={13}
-              placeholder="10 o 13 dígitos"
+              label="Cédula / RUC / pasaporte *"
+              inputMode="text"
+              maxLength={20}
+              placeholder="Cédula, RUC o pasaporte"
               value={createForm.cedula}
-              onChange={e => { setCreateForm(f => ({ ...f, cedula: filtrarSoloDigitos(e.target.value, 13) })); setCreateErrors(p => ({ ...p, cedula: '' })); }}
+              onChange={e => { setCreateForm(f => ({ ...f, cedula: prepararDocumentoIdentidad(e.target.value) })); setCreateErrors(p => ({ ...p, cedula: '' })); }}
               error={createErrors.cedula}
               required
             />

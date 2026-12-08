@@ -27,11 +27,12 @@ import { useToast } from '../../components/ui/Toast';
 import { getErrorMsg, fmtDate, fmtMoney } from '../../lib/utils';
 import {
   filtrarCelularEc,
-  filtrarSoloDigitos,
-  filtrarSoloLetras,
+  prepararDocumentoIdentidad,
+  prepararNombrePersona,
 } from '../../lib/validaciones';
 import Button from '../../components/ui/Button';
 import BarcodeCamera from '../../components/inventory/BarcodeCamera';
+import { limpiarCodigoEscaneado, validarFormatoCodigoBarras } from '../../lib/barcodeScanner';
 import {
   getStockDisponible,
   itemsVentaParaApi,
@@ -164,6 +165,8 @@ export default function EscaneoPage() {
   const [ordenes, setOrdenes] = useState<RegistroDetalle[]>([]);
 
   const requestLock = useRef(false);
+  const searchSeqRef = useRef(0);
+  const lastReadRef = useRef<{ code: string; ts: number }>({ code: '', ts: 0 });
   const opKey = useRef(crypto.randomUUID());
   const codeInput = useRef<HTMLInputElement>(null);
 
@@ -280,11 +283,14 @@ export default function EscaneoPage() {
 
   const buscar = async (scannedCode = codigo) => {
     if (requestLock.current) return;
-    const code = scannedCode.trim();
-    if (!code) {
-      setError('Escribe o escanea un código de barras antes de buscar.');
+    const validacion = validarFormatoCodigoBarras(scannedCode);
+    if (!validacion.valido) {
+      setError(validacion.error || 'Escribe o escanea un código de barras válido antes de buscar.');
       return;
     }
+    const code = validacion.normalizado;
+    if (validacion.advertencia) toast.warning(validacion.advertencia);
+    const seq = ++searchSeqRef.current;
     requestLock.current = true;
     setBusy(true);
     setError('');
@@ -294,6 +300,7 @@ export default function EscaneoPage() {
     setProductoDesactivado(false);
     try {
       const result = (await kardexApi.buscar(code)).data;
+      if (seq !== searchSeqRef.current) return;
       if (!result.encontrado || !result.producto) {
         if (result.codigo_generico_bloqueado) {
           setError(result.mensaje || 'Ese código es genérico de proveedor y no identifica un producto único.');
@@ -319,10 +326,13 @@ export default function EscaneoPage() {
         agregarAlCarrito(prod);
       }
     } catch (e) {
+      if (seq !== searchSeqRef.current) return;
       setError(getErrorMsg(e));
     } finally {
-      requestLock.current = false;
-      setBusy(false);
+      if (seq === searchSeqRef.current) {
+        requestLock.current = false;
+        setBusy(false);
+      }
     }
   };
 
@@ -333,6 +343,7 @@ export default function EscaneoPage() {
       return;
     }
     setCameraOpen(false);
+    searchSeqRef.current += 1;
     setTipo(next);
     setCodigo('');
     setProducto(null);
@@ -944,6 +955,26 @@ export default function EscaneoPage() {
               placeholder="Escanea con lector USB o escribe el código y presiona Enter"
               className="gm-input-d block w-full min-h-[44px]"
               value={codigo}
+              onKeyDown={e => {
+                // Algunos lectores USB terminan con Tab en lugar de Enter: solo identifica el producto, nunca confirma movimiento.
+                if (e.key === 'Tab' && !e.shiftKey && limpiarCodigoEscaneado(codigo)) {
+                  e.preventDefault();
+                  void buscar(codigo);
+                }
+              }}
+              onPaste={e => {
+                const pegado = limpiarCodigoEscaneado(e.clipboardData.getData('text'));
+                if (pegado) {
+                  e.preventDefault();
+                  setCodigo(pegado);
+                  setUnknownCode('');
+                  setError('');
+                  if (tipo !== 'venta') {
+                    setProducto(null);
+                    setProductoDesactivado(false);
+                  }
+                }
+              }}
               onChange={e => {
                 setCodigo(e.target.value);
                 setUnknownCode('');
@@ -972,7 +1003,18 @@ export default function EscaneoPage() {
         {cameraOpen && (
           <BarcodeCamera
             onClose={() => setCameraOpen(false)}
-            onRead={code => { setCameraOpen(false); setCodigo(code); void buscar(code); }}
+            onRead={code => {
+              const limpio = limpiarCodigoEscaneado(code);
+              const ahora = Date.now();
+              if (limpio && lastReadRef.current.code === limpio && ahora - lastReadRef.current.ts < 1200) {
+                setCameraOpen(false);
+                return;
+              }
+              lastReadRef.current = { code: limpio, ts: ahora };
+              setCameraOpen(false);
+              setCodigo(limpio);
+              void buscar(limpio);
+            }}
           />
         )}
 
@@ -1487,8 +1529,8 @@ export default function EscaneoPage() {
 
               {clienteTipo === 'puntual' && (
                 <div className="grid sm:grid-cols-2 gap-3">
-                  <input className="gm-input-d" placeholder="Nombre del cliente *" value={clienteNombre} onChange={e => { setClienteNombre(filtrarSoloLetras(e.target.value)); opKey.current = crypto.randomUUID(); }} required />
-                  <input className="gm-input-d" inputMode="numeric" maxLength={13} placeholder="Cédula / RUC (opcional)" value={clienteCedula} onChange={e => { setClienteCedula(filtrarSoloDigitos(e.target.value, 13)); opKey.current = crypto.randomUUID(); }} />
+                  <input className="gm-input-d" placeholder="Nombre del cliente *" value={clienteNombre} onChange={e => { setClienteNombre(prepararNombrePersona(e.target.value)); opKey.current = crypto.randomUUID(); }} required />
+                  <input className="gm-input-d" inputMode="text" maxLength={20} placeholder="Cédula / RUC / pasaporte (opcional)" value={clienteCedula} onChange={e => { setClienteCedula(prepararDocumentoIdentidad(e.target.value)); opKey.current = crypto.randomUUID(); }} />
                   <input className="gm-input-d" type="tel" maxLength={13} placeholder="Celular (09...)" value={clienteTelefono} onChange={e => { setClienteTelefono(filtrarCelularEc(e.target.value)); opKey.current = crypto.randomUUID(); }} />
                 </div>
               )}

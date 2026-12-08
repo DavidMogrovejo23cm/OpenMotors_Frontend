@@ -5,7 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { isAxiosError } from 'axios';
 import {
-  User, Mail, Lock, Phone, MapPin, Shield, ArrowRight,
+  User, Mail, Lock, Phone, MapPin, Shield, ArrowRight, ArrowLeft,
   Eye, EyeOff, Sparkles, CheckCircle2, AlertCircle,
 } from 'lucide-react';
 import { useToast } from '../../components/ui/Toast';
@@ -14,8 +14,8 @@ import { getErrorMsg } from '../../lib/utils';
 import {
   evaluarContrasenaFuerte,
   filtrarCelularEc,
-  filtrarSoloDigitos,
-  filtrarSoloLetras,
+  prepararDocumentoIdentidad,
+  prepararNombrePersona,
   generarUsuarioDesdeNombre,
   validarCedulaRuc,
   validarCelular,
@@ -264,8 +264,8 @@ export default function RegisterPage() {
           <img src="/brand/open-motor-logo.png" width="32" height="32" alt="" />
           OpenMotors
         </Link>
-        <Link to="/login" className="login-outline">
-          Iniciar sesión
+        <Link to="/login" className="login-outline inline-flex items-center gap-1.5">
+          <ArrowLeft size={14} aria-hidden="true" /> Volver a iniciar sesión
         </Link>
       </header>
 
@@ -296,22 +296,22 @@ export default function RegisterPage() {
                 error={errors.nombre_completo?.message}
                 {...register('nombre_completo', {
                   onChange: (e) => {
-                    e.target.value = filtrarSoloLetras(e.target.value);
+                    e.target.value = prepararNombrePersona(e.target.value);
                   },
                 })}
               />
               <Input
-                label="Cédula o RUC *"
+                label="Cédula, RUC o pasaporte *"
                 type="text"
-                inputMode="numeric"
-                maxLength={13}
+                inputMode="text"
+                maxLength={20}
                 autoComplete="off"
                 placeholder="10 dígitos (o 13 RUC)"
                 prefix={<Shield size={16} />}
                 error={errors.cedula?.message}
                 {...register('cedula', {
                   onChange: (e) => {
-                    e.target.value = filtrarSoloDigitos(e.target.value, 13);
+                    e.target.value = prepararDocumentoIdentidad(e.target.value);
                   },
                 })}
               />

@@ -19,8 +19,9 @@ import { initials, extractCedula, extractPhone, getErrorMsg } from "../../lib/ut
 import {
   evaluarContrasenaFuerte,
   filtrarCelularEc,
-  filtrarSoloDigitos,
+  prepararDocumentoIdentidad,
   filtrarSoloLetras,
+  prepararNombrePersona,
   generarUsuarioDesdeNombre,
   validarCedulaRuc,
   validarCelular,
@@ -999,17 +1000,17 @@ export default function ProfilesPage() {
               placeholder="Juan Pérez"
               error={errors.nombre_completo?.message}
               {...register("nombre_completo", {
-                onChange: (e) => { e.target.value = filtrarSoloLetras(e.target.value); },
+                onChange: (e) => { e.target.value = prepararNombrePersona(e.target.value); },
               })}
             />
             <Input
-              label="Cédula o RUC *"
-              inputMode="numeric"
-              maxLength={13}
-              placeholder="10 o 13 dígitos"
+              label="Cédula, RUC o pasaporte *"
+              inputMode="text"
+              maxLength={20}
+              placeholder="Cédula, RUC o pasaporte"
               error={errors.cedula?.message}
               {...register("cedula", {
-                onChange: (e) => { e.target.value = filtrarSoloDigitos(e.target.value, 13); },
+                onChange: (e) => { e.target.value = prepararDocumentoIdentidad(e.target.value); },
               })}
             />
           </div>
@@ -1085,7 +1086,7 @@ export default function ProfilesPage() {
             <Input
               label="Nombre y apellido *"
               value={editUserForm.nombre_completo}
-              onChange={(e) => { setEditUserForm(f => ({ ...f, nombre_completo: filtrarSoloLetras(e.target.value) })); setEditUserErrors(p => ({ ...p, nombre_completo: "" })); }}
+              onChange={(e) => { setEditUserForm(f => ({ ...f, nombre_completo: prepararNombrePersona(e.target.value) })); setEditUserErrors(p => ({ ...p, nombre_completo: "" })); }}
               error={editUserErrors.nombre_completo}
               required
             />
@@ -1118,12 +1119,12 @@ export default function ProfilesPage() {
           </div>
           <div className="grid sm:grid-cols-2 gap-3">
             <Input
-              label="Cédula o RUC"
-              inputMode="numeric"
-              maxLength={13}
-              placeholder="10 o 13 dígitos"
+              label="Cédula, RUC o pasaporte"
+              inputMode="text"
+              maxLength={20}
+              placeholder="Cédula, RUC o pasaporte"
               value={editUserForm.cedula}
-              onChange={(e) => { setEditUserForm(f => ({ ...f, cedula: filtrarSoloDigitos(e.target.value, 13) })); setEditUserErrors(p => ({ ...p, cedula: "" })); }}
+              onChange={(e) => { setEditUserForm(f => ({ ...f, cedula: prepararDocumentoIdentidad(e.target.value) })); setEditUserErrors(p => ({ ...p, cedula: "" })); }}
               error={editUserErrors.cedula}
             />
             <Input

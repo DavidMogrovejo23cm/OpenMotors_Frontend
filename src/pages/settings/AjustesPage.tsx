@@ -13,8 +13,9 @@ import { extractPhone, extractCedula, getErrorMsg } from '../../lib/utils';
 import {
   evaluarContrasenaFuerte,
   filtrarCelularEc,
-  filtrarSoloDigitos,
+  prepararDocumentoIdentidad,
   filtrarSoloLetras,
+  prepararNombrePersona,
   validarCedulaRuc,
   validarCelular,
   validarCiudad,
@@ -426,7 +427,7 @@ export default function AjustesPage() {
             <Input
               label="Nombre y apellido *"
               value={editNombre}
-              onChange={e => { setEditNombre(filtrarSoloLetras(e.target.value)); setEditErrors(p => ({ ...p, nombre: '' })); }}
+              onChange={e => { setEditNombre(prepararNombrePersona(e.target.value)); setEditErrors(p => ({ ...p, nombre: '' })); }}
               disabled={editSaving}
               placeholder="Ej. Juan Pérez"
               error={editErrors.nombre}
@@ -463,13 +464,13 @@ export default function AjustesPage() {
           </div>
           <div className="grid sm:grid-cols-2 gap-3">
             <Input
-              label="Cédula o RUC"
-              inputMode="numeric"
-              maxLength={13}
+              label="Cédula, RUC o pasaporte"
+              inputMode="text"
+              maxLength={20}
               value={editCedula}
-              onChange={e => { setEditCedula(filtrarSoloDigitos(e.target.value, 13)); setEditErrors(p => ({ ...p, cedula: '' })); }}
+              onChange={e => { setEditCedula(prepararDocumentoIdentidad(e.target.value)); setEditErrors(p => ({ ...p, cedula: '' })); }}
               disabled={editSaving}
-              placeholder="10 o 13 dígitos"
+              placeholder="Cédula, RUC o pasaporte"
               error={editErrors.cedula}
             />
             <Input

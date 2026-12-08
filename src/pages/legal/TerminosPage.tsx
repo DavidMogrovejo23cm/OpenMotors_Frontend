@@ -1,6 +1,7 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { FileText, ArrowLeft, Wrench } from 'lucide-react';
 import { WORKSHOP_CONTACT } from '../../lib/constants';
+import { hasRouterHistory } from '../../lib/navigation';
 
 const SECTIONS = [
   {
@@ -93,6 +94,11 @@ Puedes cancelar tu cuenta en cualquier momento. Tras la cancelación, tus datos 
 ];
 
 export default function TerminosPage() {
+  const navigate = useNavigate();
+  const handleBack = () => {
+    if (hasRouterHistory()) navigate(-1);
+    else navigate('/login');
+  };
   return (
     <div style={{ minHeight: '100vh', background: '#0B0B0D', color: '#fff' }}>
 
@@ -119,15 +125,17 @@ export default function TerminosPage() {
               <p style={{ color: 'rgba(255,255,255,0.3)', fontSize: 10, margin: 0 }}>Sistema de gestión</p>
             </div>
           </div>
-          <Link
-            to="/login"
+          <button
+            type="button"
+            onClick={handleBack}
             style={{
               display: 'flex', alignItems: 'center', gap: 6,
-              color: 'rgba(255,255,255,0.45)', textDecoration: 'none', fontSize: 13, fontWeight: 500,
+              color: 'rgba(255,255,255,0.75)', background: 'transparent', border: 'none',
+              cursor: 'pointer', fontSize: 13, fontWeight: 600,
             }}
           >
-            <ArrowLeft size={14} /> Volver al inicio
-          </Link>
+            <ArrowLeft size={14} /> Volver
+          </button>
         </div>
       </div>
 

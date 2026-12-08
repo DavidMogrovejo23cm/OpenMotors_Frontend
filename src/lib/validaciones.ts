@@ -8,7 +8,8 @@ export const USERNAME_REGEX = /^[a-zA-Z0-9._-]{3,30}$/;
 export const EMAIL_REGEX = /^[a-z0-9](?:[a-z0-9._%+-]{0,62}[a-z0-9])?@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,12}$/i;
 export const PLACA_REGEX = /^[A-Z0-9-]{5,10}$/;
 
-const NOMBRE_PERSONA_REGEX = /^[A-Za-zÁÉÍÓÚáéíóúÑñÜü]+(?:\s+[A-Za-zÁÉÍÓÚáéíóúÑñÜü]+)*$/;
+const NOMBRE_PERSONA_REGEX = /^[A-Za-zÁÉÍÓÚáéíóúÑñÜü]+(?:(?:['-][A-Za-zÁÉÍÓÚáéíóúÑñÜü]+)|\s+[A-Za-zÁÉÍÓÚáéíóúÑñÜü]+(?:['-][A-Za-zÁÉÍÓÚáéíóúÑñÜü]+)*)*$/;
+const PASAPORTE_REGEX = /^[A-Z]{1,4}-?\d{4,12}[A-Z0-9-]{0,6}$/;
 const CIUDAD_REGEX = /^[A-Za-zÁÉÍÓÚáéíóúÑñÜü]+(?:[\s.-]+[A-Za-zÁÉÍÓÚáéíóúÑñÜü]+)*\.?$/;
 const COLOR_REGEX = /^[A-Za-zÁÉÍÓÚáéíóúÑñÜü]+(?:[\s/-]+[A-Za-zÁÉÍÓÚáéíóúÑñÜü]+)*$/;
 const VIN_REGEX = /^[A-HJ-NPR-Z0-9]{8,17}$/;
@@ -44,6 +45,16 @@ const TYPO_DOMINIOS: Record<string, string> = {
 /** Conserva únicamente letras (incluye tildes y ñ) y espacios simples. */
 export function filtrarSoloLetras(valor: string): string {
   return (valor ?? '').replace(/[^A-Za-zÁÉÍÓÚáéíóúÑñÜü\s]/g, '').replace(/\s{2,}/g, ' ');
+}
+
+/** Conserva el nombre escrito para que los errores se validen sin borrar caracteres. */
+export function prepararNombrePersona(valor: string): string {
+  return (valor ?? '').normalize('NFC');
+}
+
+/** Conserva letras y guiones del pasaporte; el validador comprueba el documento completo. */
+export function prepararDocumentoIdentidad(valor: string): string {
+  return (valor ?? '').toUpperCase();
 }
 
 /** Conserva únicamente dígitos numéricos hasta maxLen. */
@@ -210,7 +221,13 @@ export function validarCedulaRuc(
   if (permitirConsumidorFinal && (limpio === '9999999999' || limpio === '9999999999999')) {
     return null;
   }
-  if (!/^\d+$/.test(limpio)) return 'La cédula/RUC debe contener únicamente dígitos numéricos';
+  if (!/^\d+$/.test(limpio)) {
+    const pas = limpio.toUpperCase();
+    if (PASAPORTE_REGEX.test(pas) && pas.length >= 6 && pas.length <= 20) {
+      return null;
+    }
+    return 'Ingresa una cédula ecuatoriana (10 dígitos), RUC (13 dígitos) o pasaporte válido (ej. PA123456)';
+  }
   if (limpio.length !== 10 && limpio.length !== 13) {
     return 'La cédula ecuatoriana debe tener 10 dígitos (o 13 si es RUC)';
   }
@@ -295,6 +312,7 @@ export function evaluarContrasenaFuerte(pwd: string): FortalezaContrasena {
 
   let mensajeError: string | null = null;
   if (!v) mensajeError = 'Ingresa una contraseña';
+  else if (new TextEncoder().encode(v).length > 72) mensajeError = 'La contraseña no puede superar 72 bytes UTF-8';
   else if (!requisitos.sinEspacios) mensajeError = 'La contraseña no debe contener espacios';
   else if (!requisitos.longitud) mensajeError = 'Mínimo 8 caracteres';
   else if (!requisitos.mayuscula) mensajeError = 'Incluye al menos una letra mayúscula';

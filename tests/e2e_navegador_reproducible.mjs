@@ -449,26 +449,28 @@ async function main() {
       method: 'POST',
       token,
       body: {
-        nombre_completo: 'Cliente E2E',
+        nombre_completo: 'Cliente Prueba',
         nombre_usuario: 'cli_e2e',
         correo: 'cli_e2e@test.local',
         contrasena: 'Password123!',
         telefono: '0991112233',
-        cedula: '1722334455',
+        cedula: '1710034065',
       },
     });
+    assert.equal(cli.status, 201, `Fallo creando cliente E2E: ${JSON.stringify(cli.data)}`);
     const mec = await apiJson(beBase, '/api/usuarios', {
       method: 'POST',
       token,
       body: {
-        nombre_completo: 'Mecánico E2E',
+        nombre_completo: 'Mecánico Prueba',
         nombre_usuario: 'mec_e2e',
         correo: 'mec_e2e@test.local',
         contrasena: 'Password123!',
         telefono: '0991112244',
-        cedula: '1722334466',
+        cedula: '1712345675',
       },
     });
+    assert.equal(mec.status, 201, `Fallo creando mecánico E2E: ${JSON.stringify(mec.data)}`);
     const roles = (await apiJson(beBase, '/api/rol', { token })).data;
     const rolMec = roles.find((r) => r.nombre === 'MECANICO');
     await apiJson(beBase, '/api/usuario_rol/asignar', {

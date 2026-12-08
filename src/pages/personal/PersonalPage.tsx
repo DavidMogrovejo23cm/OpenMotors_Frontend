@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import XLSX from 'xlsx-js-style';
+import { sanitizarFilaObjeto } from '../../lib/excelSafe';
 import { BarChart2, Calendar, Clock, Download, Edit3, Plus, Users } from 'lucide-react';
 import {
   personalApi,
@@ -218,7 +219,7 @@ export default function PersonalPage() {
       toast.error('No hay datos de desempeño para exportar');
       return;
     }
-    const filas = desempeno.mecanicos.map(m => ({
+    const filas = desempeno.mecanicos.map(m => sanitizarFilaObjeto({
       Mecánico: m.nombre_mecanico,
       'Órdenes asignadas': m.ordenes_asignadas,
       'Órdenes completadas': m.ordenes_completadas,

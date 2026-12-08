@@ -14,6 +14,76 @@ interface ScannerEnvironment {
   getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
   schedule: (callback: () => void, delay: number) => ReturnType<typeof setTimeout>;
   cancel: (id: ReturnType<typeof setTimeout>) => void;
+  onMultipleDetected?: (codes: string[]) => void;
+}
+
+export interface ResultadoValidacionCodigo {
+  valido: boolean;
+  normalizado: string;
+  formato: 'EAN_13' | 'EAN_8' | 'UPC_A' | 'ALFANUMERICO' | 'INVALIDO';
+  advertencia?: string;
+  error?: string;
+}
+
+/** Limpia espacios de borde y saltos de línea del pegado o lector USB sin alterar ceros a la izquierda ni Code 128. */
+export function limpiarCodigoEscaneado(raw: string): string {
+  return (raw ?? '').trim();
+}
+
+/** Verifica dígito de control GS1 (Módulo 10) para EAN-8, UPC-A (12) y EAN-13. */
+export function verificarDigitoControlGS1(codigo: string): boolean | null {
+  const limpio = limpiarCodigoEscaneado(codigo);
+  if (!/^\d+$/.test(limpio) || ![8, 12, 13].includes(limpio.length)) return null;
+  const digitos = limpio.split('').map(Number);
+  const verificador = digitos[digitos.length - 1];
+  let suma = 0;
+  for (let idx = 0; idx < digitos.length - 1; idx += 1) {
+    const posDesdeDerecha = digitos.length - 2 - idx;
+    suma += digitos[idx] * (posDesdeDerecha % 2 === 0 ? 3 : 1);
+  }
+  const esperado = (10 - (suma % 10)) % 10;
+  return esperado === verificador;
+}
+
+function tieneCaracterControl(texto: string): boolean {
+  for (let i = 0; i < texto.length; i += 1) {
+    const code = texto.charCodeAt(i);
+    if (code <= 31 || code === 127) return true;
+  }
+  return false;
+}
+
+/** Valida formato del código de barras conservando ceros a la izquierda y códigos alfanuméricos Code 128/39. */
+export function validarFormatoCodigoBarras(raw: string): ResultadoValidacionCodigo {
+  const normalizado = limpiarCodigoEscaneado(raw);
+  if (!normalizado) {
+    return { valido: false, normalizado: '', formato: 'INVALIDO', error: 'Ingresa o escanea un código de barras.' };
+  }
+  if (tieneCaracterControl(normalizado) || /\s/.test(normalizado)) {
+    return { valido: false, normalizado, formato: 'INVALIDO', error: 'El código de barras no debe contener espacios ni caracteres de control.' };
+  }
+  if (normalizado.length < 3 || normalizado.length > 100) {
+    return { valido: false, normalizado, formato: 'INVALIDO', error: 'El código de barras debe tener entre 3 y 100 caracteres.' };
+  }
+  if (/^\d+$/.test(normalizado)) {
+    const check = verificarDigitoControlGS1(normalizado);
+    if (normalizado.length === 13) {
+      return check
+        ? { valido: true, normalizado, formato: 'EAN_13' }
+        : { valido: true, normalizado, formato: 'EAN_13', advertencia: 'El dígito de control EAN-13 no coincide; verifica la etiqueta.' };
+    }
+    if (normalizado.length === 12) {
+      return check
+        ? { valido: true, normalizado, formato: 'UPC_A' }
+        : { valido: true, normalizado, formato: 'UPC_A', advertencia: 'El dígito de control UPC-A no coincide; verifica la etiqueta.' };
+    }
+    if (normalizado.length === 8) {
+      return check
+        ? { valido: true, normalizado, formato: 'EAN_8' }
+        : { valido: true, normalizado, formato: 'EAN_8', advertencia: 'El dígito de control EAN-8 no coincide; verifica la etiqueta.' };
+    }
+  }
+  return { valido: true, normalizado, formato: 'ALFANUMERICO' };
 }
 
 export function barcodeCameraError(error: unknown): string {
@@ -67,7 +137,15 @@ export function startBarcodeScanner(
           if (video.readyState >= 2) {
             const results = await detector.detect(video);
             if (stopped) return;
-            const code = results.map(result => result.rawValue?.trim()).find(Boolean);
+            const unicos = Array.from(
+              new Set(results.map(result => limpiarCodigoEscaneado(result.rawValue ?? '')).filter(Boolean)),
+            );
+            if (unicos.length > 1) {
+              env.onMultipleDetected?.(unicos);
+              timer = env.schedule(() => { void scan(); }, 250);
+              return;
+            }
+            const code = unicos[0];
             if (code) { stop(); onRead(code); return; }
           }
           timer = env.schedule(() => { void scan(); }, 180);

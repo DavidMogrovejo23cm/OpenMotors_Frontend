@@ -3,9 +3,10 @@
    Accesible solo con token vigente no revocado, en modo solo lectura.
    ───────────────────────────────────────────── */
 import { useEffect, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
-import { Car, CheckCircle, Clock, FileText, Image as ImageIcon, Package, ShieldAlert, Wrench } from 'lucide-react';
+import { useParams, Link, useNavigate } from 'react-router-dom';
+import { ArrowLeft, Car, CheckCircle, Clock, FileText, Image as ImageIcon, Package, ShieldAlert, Wrench } from 'lucide-react';
 import { seguimientoApi, resolverUrlArchivoPrivado } from '../../lib/api';
+import { hasRouterHistory } from '../../lib/navigation';
 import { fmtMoney, getErrorMsg } from '../../lib/utils';
 
 interface SeguimientoData {
@@ -41,9 +42,15 @@ interface SeguimientoData {
 
 export default function SeguimientoPublicoPage() {
   const { token } = useParams();
+  const navigate = useNavigate();
   const [data, setData] = useState<SeguimientoData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+
+  const handleBack = () => {
+    if (hasRouterHistory()) navigate(-1);
+    else navigate('/login');
+  };
 
   useEffect(() => {
     if (!token) {
@@ -72,9 +79,18 @@ export default function SeguimientoPublicoPage() {
           <ShieldAlert size={32} className="mx-auto text-red-500" />
           <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">Enlace no disponible</h1>
           <p className="text-sm text-slate-500">{error ?? 'El enlace expiró o fue revocado.'}</p>
-          <Link to="/login" className="inline-block text-sm font-semibold text-[#D62828] hover:underline">
-            Ir al portal de clientes
-          </Link>
+          <div className="flex items-center justify-center gap-3 pt-1">
+            <button
+              type="button"
+              onClick={handleBack}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <ArrowLeft size={13} /> Volver
+            </button>
+            <Link to="/login" className="inline-block text-sm font-semibold text-[#D62828] hover:underline">
+              Ir al portal de clientes
+            </Link>
+          </div>
         </div>
       </div>
     );
@@ -85,6 +101,15 @@ export default function SeguimientoPublicoPage() {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-[#0c0f17] py-8 px-4">
       <div className="max-w-3xl mx-auto space-y-5">
+        <div>
+          <button
+            type="button"
+            onClick={handleBack}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          >
+            <ArrowLeft size={14} /> Volver
+          </button>
+        </div>
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-[#D62828]">Open Motors · Seguimiento de Orden</p>

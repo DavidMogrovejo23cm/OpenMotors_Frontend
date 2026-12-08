@@ -8,6 +8,7 @@ import { VEHICLE_TYPES } from '../../lib/constants';
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import XLSX from 'xlsx-js-style';
+import { sanitizarFilaObjeto } from '../../lib/excelSafe';
 import {
   Search, Wrench, CheckCircle, Clock, Loader, ChevronRight,
   Plus, Printer, Phone, Package, History, X, Gauge,
@@ -27,8 +28,8 @@ import {
   evaluarContrasenaFuerte,
   filtrarCelularEc,
   filtrarPlaca,
-  filtrarSoloDigitos,
-  filtrarSoloLetras,
+  prepararDocumentoIdentidad,
+  prepararNombrePersona,
   generarUsuarioDesdeNombre,
   validarCedulaRuc,
   validarCelular,
@@ -60,13 +61,6 @@ type BadgeVar = 'warning' | 'info' | 'success' | 'purple' | 'teal' | 'default';
 const VARIANT_MAP: Record<number, BadgeVar> = {
   0: 'warning', 1: 'info', 2: 'success', 3: 'purple', 4: 'teal',
 };
-
-/* Partes que el cliente puede reportar con falla al ingresar el carro */
-const PARTES_FALLA = [
-  'Motor', 'Frenos', 'Llantas', 'Transmisión / Cadena', 'Suspensión',
-  'Sistema eléctrico', 'Carrocería', 'Refrigeración', 'Embrague',
-  'Luces', 'Batería', 'Escape',
-];
 
 const isoDateOffset = (days = 0) => {
   const date = new Date();
@@ -188,11 +182,9 @@ export default function RecordsPage() {
   const [nTipo,          setNTipo]          = useState<Tipo | null>(null);
   const [nKm,            setNKm]            = useState('');
   const [nObs,           setNObs]           = useState('');
-  const [nManCustom,     setNManCustom]     = useState('');
   const [nPartes,        setNPartes]        = useState<string[]>([]);
   const [nFecha,         setNFecha]         = useState(isoDateOffset());
   const [nFechaEntrega,  setNFechaEntrega]  = useState(isoDateOffset(1));
-  const [nHorasEst,      setNHorasEst]      = useState('');
   const [creatingOrder,  setCreatingOrder]  = useState(false);
 
   /* ─── Vista Reporte de Trabajos por Período (RF-54 / HU-65) ─── */
@@ -344,9 +336,8 @@ export default function RecordsPage() {
   /* ─── Crear nueva orden ─── */
   const resetNewOrder = () => {
     setNCliente(null); setNCarro(null); setNTipo(null);
-    setNKm(''); setNObs(''); setNManCustom(''); setNPartes([]);
+    setNKm(''); setNObs(''); setNPartes([]);
     setNFecha(isoDateOffset()); setNFechaEntrega(isoDateOffset(1));
-    setNHorasEst('');
     setPlateQuery(''); setShowQuick(false);
     setQNombre(''); setQCorreo(''); setQContrasena(''); setQTelefono(''); setQCedula(''); setQDireccion('');
     setQMarca(''); setQModelo(''); setQTipoCarro('Otro');
@@ -461,11 +452,9 @@ export default function RecordsPage() {
     }
     setCreatingOrder(true);
     try {
-      const fallaTxt = nPartes.length ? `Fallas reportadas: ${nPartes.join(', ')}.` : '';
-      const descripcionDetalle = nManCustom
-        ? `${tipo.nombre} — ${nManCustom}`
-        : (nTipo ? tipo.nombre : 'Ingreso / diagnóstico');
-      const obsFinal = [fallaTxt, (nObs || nManCustom)].filter(Boolean).join(' ')
+      const recomendadosTxt = nPartes.length ? `Servicios sugeridos: ${nPartes.join(', ')}.` : '';
+      const descripcionDetalle = nTipo ? tipo.nombre : 'Ingreso / diagnóstico';
+      const obsFinal = [recomendadosTxt, nObs.trim()].filter(Boolean).join(' ')
         || 'Sin observaciones adicionales';
 
       const created = await registrosApi.create({
@@ -477,13 +466,12 @@ export default function RecordsPage() {
         estado:      0, // pendiente hasta comenzar el trabajo
         fecha:        nFecha,
         fechaEntregaEstimada: nFechaEntrega || null,
-        horas_estimadas: nHorasEst !== '' ? Number(nHorasEst) : null,
         observaciones: obsFinal,
         kilometraje: parseInt(nKm, 10),
         detalles: [{
           cantidad:        1,
           idProducto:      null,
-          descripcion:     fallaTxt ? `${descripcionDetalle} (${nPartes.join(', ')})` : descripcionDetalle,
+          descripcion:     recomendadosTxt ? `${descripcionDetalle} (${nPartes.join(', ')})` : descripcionDetalle,
           precioUnitario:  0,
         }],
       });
@@ -845,7 +833,7 @@ export default function RecordsPage() {
       toast.error('No hay registros en el reporte para exportar');
       return;
     }
-    const filas = repData.items.map(it => ({
+    const filas = repData.items.map(it => sanitizarFilaObjeto({
       'N° Orden': `ORD-${String(it.id_registro).padStart(6, '0')}`,
       'Fecha Ingreso': it.fecha,
       'Placa': it.placa,
@@ -1444,11 +1432,11 @@ export default function RecordsPage() {
                     <Zap size={13} /> Nuevo cliente y vehículo · {plateQuery.toUpperCase()}
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <input className="gm-input-d min-h-[42px]" placeholder="Nombre y apellido *" value={qNombre} onChange={e => setQNombre(filtrarSoloLetras(e.target.value))} />
+                    <input className="gm-input-d min-h-[42px]" placeholder="Nombre y apellido *" value={qNombre} onChange={e => setQNombre(prepararNombrePersona(e.target.value))} />
                     <input className="gm-input-d min-h-[42px]" type="tel" maxLength={13} placeholder="Celular Ecuador (09...) *" value={qTelefono} onChange={e => setQTelefono(filtrarCelularEc(e.target.value))} />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <input className="gm-input-d min-h-[42px]" inputMode="numeric" maxLength={13} placeholder="Cédula o RUC *" value={qCedula} onChange={e => setQCedula(filtrarSoloDigitos(e.target.value, 13))} />
+                    <input className="gm-input-d min-h-[42px]" inputMode="text" maxLength={20} placeholder="Cédula, RUC o pasaporte *" value={qCedula} onChange={e => setQCedula(prepararDocumentoIdentidad(e.target.value))} />
                     <input className="gm-input-d min-h-[42px]" placeholder="Dirección *" value={qDireccion} onChange={e => setQDireccion(e.target.value)} />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1522,7 +1510,7 @@ export default function RecordsPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">
                 Fecha de ingreso <span className="text-gm-red">*</span>
@@ -1537,48 +1525,11 @@ export default function RecordsPage() {
               <input type="date" className="gm-input-d w-full" value={nFechaEntrega}
                 min={nFecha} onChange={e => setNFechaEntrega(e.target.value)} />
             </div>
-            <div>
-              <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">
-                Horas estimadas
-              </label>
-              <input type="number" min={0} step={0.5} placeholder="Ej. 3.5" className="gm-input-d w-full"
-                value={nHorasEst} onChange={e => setNHorasEst(e.target.value)} />
-            </div>
-          </div>
-
-          {/* Partes con falla reportada */}
-          <div>
-            <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">
-              3 · ¿Qué presenta falla? <span className="dark:text-white/25 text-slate-900/25 normal-case font-normal">(toca las partes reportadas por el cliente)</span>
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {PARTES_FALLA.map((parte) => {
-                const active = nPartes.includes(parte);
-                return (
-                  <button
-                    key={parte}
-                    type="button"
-                    onClick={() => togglePartes(parte)}
-                    className="text-[12px] font-bold px-3 py-1.5 rounded-lg border transition-all"
-                    style={active
-                      ? { background: 'rgba(225,20,40,0.14)', borderColor: 'rgba(225,20,40,0.45)', color: '#FF6470' }
-                      : { background: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.04)', borderColor: isDark ? 'rgba(255,255,255,0.08)' : '#D1D5DB', color: isDark ? 'rgba(255,255,255,0.45)' : 'rgba(21,21,27,0.50)' }}
-                  >
-                    {parte}
-                  </button>
-                );
-              })}
-            </div>
-            {nPartes.length > 0 && (
-              <p className="text-[11px] dark:text-white/35 text-slate-900/35 mt-2">
-                {nPartes.length} parte{nPartes.length !== 1 ? 's' : ''} con falla: <span className="dark:text-white/55 text-slate-900/55 font-semibold">{nPartes.join(', ')}</span>
-              </p>
-            )}
           </div>
 
           {/* Tipo de mantenimiento — OPCIONAL (se puede definir después) */}
           <SearchDropdown
-            label="4 · Tipo de servicio (opcional — se define después)"
+            label="Tipo de servicio (opcional — se define después)"
             placeholder="Buscar servicio..."
             items={tipos}
             selected={nTipo}
@@ -1587,23 +1538,10 @@ export default function RecordsPage() {
             getSubLabel={(t) => t.descripcion}
           />
 
-          {/* Mantenimiento personalizado */}
-          <div>
-            <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">
-              5 · Descripción específica <span className="dark:text-white/25 text-slate-900/25 normal-case font-normal">(opcional)</span>
-            </label>
-            <input
-              className="gm-input-d w-full"
-              placeholder="Ej: cambio aceite + revisión frenos traseros..."
-              value={nManCustom}
-              onChange={(e) => setNManCustom(e.target.value)}
-            />
-          </div>
-
           {/* Kilometraje — obligatorio */}
           <div>
             <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">
-              6 · Kilometraje actual <span className="text-gm-red">*</span>
+              Kilometraje actual <span className="text-gm-red">*</span>
               {nCarro && <span className="dark:text-white/25 text-slate-900/25 normal-case font-normal ml-2">(vehículo registrado: {nCarro.kilometraje.toLocaleString('es-EC')} km)</span>}
             </label>
             <div className="relative">
@@ -1623,7 +1561,7 @@ export default function RecordsPage() {
           {/* Observaciones generales */}
           <div>
             <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">
-              7 · Observaciones generales <span className="dark:text-white/25 text-slate-900/25 normal-case font-normal">(opcional)</span>
+              Observaciones generales <span className="dark:text-white/25 text-slate-900/25 normal-case font-normal">(opcional)</span>
             </label>
             <textarea
               className="gm-input-d w-full resize-none"

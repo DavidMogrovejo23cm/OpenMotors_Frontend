@@ -8,9 +8,10 @@ import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 // AnimatePresence kept for mobile drawer only — main content uses plain motion.div to avoid scroll freeze
 import { useAuth } from '../../contexts/AuthContext';
-import { LogOut, ChevronDown, Menu, X, KeyRound, Download } from 'lucide-react';
+import { LogOut, ChevronDown, Menu, X, KeyRound, Download, ArrowLeft } from 'lucide-react';
 import { useState, useRef, useEffect } from 'react';
 import { initials, getErrorMsg, cn } from '../../lib/utils';
+import { getFallbackBackPath, hasRouterHistory, shouldShowGlobalBack } from '../../lib/navigation';
 import { NotificationBell, NotificationPanel } from '../ui/NotificationCenter';
 import { useNotifications } from '../../hooks/useNotifications';
 import { healthApi, usuariosApi, authApi } from '../../lib/api';
@@ -37,6 +38,15 @@ export default function AppLayout() {
       lastNonClientRoute.current = location.pathname + location.search + location.hash;
     }
   }, [location.pathname, location.search, location.hash]);
+
+  const showBack = shouldShowGlobalBack(location.pathname, isCliente);
+  const handleGoBack = () => {
+    if (hasRouterHistory()) {
+      navigate(-1);
+    } else {
+      navigate(getFallbackBackPath(location.pathname, isCliente));
+    }
+  };
 
   /* Resetear scroll del contenido al cambiar de módulo/ruta */
   useEffect(() => {
@@ -349,8 +359,8 @@ export default function AppLayout() {
       >
         <div className="flex items-center justify-between gap-4 px-4 lg:px-6 h-[52px]">
 
-          {/* Left: Mobile Toggle & Brand */}
-          <div className="flex items-center gap-3 min-w-0">
+          {/* Left: Mobile Toggle, Back & Brand */}
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             {/* Hamburger — solo mobile */}
             <button
               className="md:hidden flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
@@ -361,14 +371,28 @@ export default function AppLayout() {
             </button>
 
             {/* Brand Logo & Name */}
-            <Link to="/dashboard" className="flex items-center gap-2.5 min-w-0 group">
+            <Link to={isCliente ? '/portal' : '/dashboard'} className="flex items-center gap-2.5 min-w-0 group">
               <div className="w-7 h-7 rounded-lg overflow-hidden bg-white shrink-0 border border-slate-200/90 dark:border-slate-700/80 p-0.5 shadow-xs">
                 <img src="/brand/open-motor-logo.png" alt="OpenMotors" className="w-full h-full object-contain" />
               </div>
-              <span className="font-bold text-[15px] tracking-tight text-slate-900 dark:text-white leading-none">
+              <span className="font-bold text-[15px] tracking-tight text-slate-900 dark:text-white leading-none truncate">
                 Open<span className="text-[#D62828]">Motors</span>
               </span>
             </Link>
+
+            {/* Botón global Volver a anterior (visible en todas las secciones salvo inicio) */}
+            {showBack && (
+              <button
+                type="button"
+                onClick={handleGoBack}
+                aria-label="Volver a la sección anterior"
+                title="Volver a la sección anterior"
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700/80 bg-slate-50/90 dark:bg-slate-800/70 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:border-slate-300 transition-colors shrink-0"
+              >
+                <ArrowLeft size={14} aria-hidden="true" />
+                <span>Volver</span>
+              </button>
+            )}
           </div>
 
           {/* Right: Actions & User */}

@@ -6,6 +6,7 @@ import { cobrosDeOrdenes } from '../../lib/utils';
 
 import { useEffect, useState, useMemo, useCallback, useRef, useLayoutEffect } from 'react';
 import XLSX from 'xlsx-js-style';
+import { sanitizarMatrizAoa } from '../../lib/excelSafe';
 import {
   TrendingUp, DollarSign, Wallet, Plus, Trash2,
   ArrowUpRight, ArrowDownRight, BarChart2, Receipt, Calendar,
@@ -461,7 +462,7 @@ function buildReportSheet(
     R.push({ cells: ['GANANCIA NETA (bruta − gastos)', +gananciaNeta.toFixed(2)], kind: 'total', totStyle: gananciaNeta >= 0 ? XS.totRowGreen : XS.totRowRed, numCols: [1] });
   }
 
-  const aoa = R.map(m => { const p = [...m.cells]; while (p.length < COLS) p.push(''); return p; });
+  const aoa = sanitizarMatrizAoa(R.map(m => { const p = [...m.cells]; while (p.length < COLS) p.push(''); return p; }));
   const ws = XLSX.utils.aoa_to_sheet(aoa) as unknown as Record<string, { v: unknown; t: string; s?: CellStyle }>;
   const merges: { s: { r: number; c: number }; e: { r: number; c: number } }[] = [];
   R.forEach((m, r) => {
