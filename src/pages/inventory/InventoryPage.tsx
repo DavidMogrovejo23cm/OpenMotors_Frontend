@@ -5,7 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom';
    ───────────────────────────────────────────── */
 
 import { useEffect, useState, useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
-import { Plus, Search, Pencil, Trash2, Package, AlertTriangle, ShoppingCart, Tags, FolderPlus, Minus, UserCheck, Mail, Camera, ImagePlus, Power } from 'lucide-react';
+import { Plus, Search, Pencil, Trash2, Package, AlertTriangle, ShoppingCart, Tags, FolderPlus, Minus, UserCheck, Mail, Camera, ImagePlus, Power, PackagePlus, ScanBarcode, CheckCircle2, XCircle, X, ChevronDown, MoreVertical } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -19,10 +19,15 @@ import { useTheme } from '../../lib/theme';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../components/ui/Toast';
 import { extractCedula, extractPhone, fmtMoney, getErrorMsg, nextProductCode } from '../../lib/utils';
+import { matchesSearch } from '../../lib/search';
+import { paginateItems } from '../../lib/pagination';
+import Pagination from '../../components/ui/Pagination';
 import {
   filtrarCelularEc,
   prepararDocumentoIdentidad,
   prepararNombrePersona,
+  validarCedulaRuc,
+  validarCelular,
 } from '../../lib/validaciones';
 import { comprimirImagen } from '../../lib/fotos';
 import type { Producto, Categoria, Usuario, Carro } from '../../types';
@@ -31,6 +36,7 @@ import Input from '../../components/ui/Input';
 import Badge from '../../components/ui/Badge';
 import Modal from '../../components/ui/Modal';
 import BarcodeCamera from '../../components/inventory/BarcodeCamera';
+import { PageHeader, StateBlock } from '../../components/ui/WorkshopUI';
 import {
   esStockBajoMinimo,
   getStockDisponible,
@@ -131,13 +137,23 @@ export default function InventoryPage() {
   const [saving,       setSaving]       = useState(false);
   const [search,       setSearch]       = useState('');
   const [catFilter,    setCatFilter]    = useState(0);
+  const [page,         setPage]         = useState(1);
+  const [pageSize,     setPageSize]     = useState(10);
   const [barcodeCameraOpen, setBarcodeCameraOpen] = useState(false);
   const [modalOpen,      setModalOpen]      = useState(false);
   const [editTarget,     setEditTarget]     = useState<Producto | null>(null);
   const [deleteTarget,   setDeleteTarget]   = useState<Producto | null>(null);
-  const [stockView,      setStockView]      = useState<'all' | 'ok' | 'low' | 'out'>('all');
+  const [stockView,      setStockView]      = useState<'all' | 'ok' | 'low' | 'out'>(() => {
+    const s = searchParams.get('stock');
+    if (s === 'low' || s === 'out' || s === 'ok') return s;
+    return 'all';
+  });
 
   const [catModalOpen,  setCatModalOpen]  = useState(false);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const headerMenuRef = useRef<HTMLDivElement>(null);
+  const [rowMenu, setRowMenu] = useState<{ producto: Producto; top: number; right: number; openUp: boolean } | null>(null);
+  const rowMenuRef = useRef<HTMLDivElement>(null);
   const [newCatName,    setNewCatName]    = useState('');
   const [newCatDesc,    setNewCatDesc]    = useState('');
   const [editingCat,    setEditingCat]    = useState<Categoria | null>(null);
@@ -177,7 +193,8 @@ export default function InventoryPage() {
   const [vnMode]                          = useState<'email' | 'placa'>('email');
   const [vnQuery,       setVnQuery]       = useState('');
   const [, setVnSearching]                = useState(false);
-  const [vnCliente,     setVnCliente]     = useState<{ nombre: string; correo: string; id_usuario: number; cedula?: string | null; telefono?: string | null; direccion?: string | null } | null>(null);
+  const [vnCliente,     setVnCliente]     = useState<{ nombre: string; correo: string; id_usuario: number; cedula?: string | null; telefono?: string | null; direccion?: string | null; cedulaOriginal?: string | null } | null>(null);
+  const [vnErrors,      setVnErrors]      = useState<{ cedula?: string; telefono?: string }>({});
   const [, setVnNotFound]                 = useState(false);
   const [vnQty,         setVnQty]         = useState('1');
   const [vnSending,     setVnSending]     = useState(false);
@@ -211,7 +228,7 @@ export default function InventoryPage() {
     const [p, c, pr] = await Promise.allSettled([
       productosApi.list(), 
       categoriasApi.list(),
-      proveedorContactosApi.list()
+      canEdit ? proveedorContactosApi.list() : Promise.resolve({ data: [] })
     ]);
     
     const fetchedProds = p.status === 'fulfilled' ? (p.value.data as Producto[]) : [];
@@ -232,9 +249,53 @@ export default function InventoryPage() {
     setProveedores(Array.from(provMap.values()));
     
     setLoading(false);
-  }, []);
+  }, [canEdit]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  useEffect(() => {
+    if (!headerMenuOpen && !rowMenu) return;
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (headerMenuOpen && headerMenuRef.current && !headerMenuRef.current.contains(target)) {
+        setHeaderMenuOpen(false);
+      }
+      if (rowMenu && rowMenuRef.current && !rowMenuRef.current.contains(target)) {
+        setRowMenu(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setHeaderMenuOpen(false);
+        setRowMenu(null);
+      }
+    };
+    const onScroll = () => setRowMenu(null);
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('scroll', onScroll, true);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+  }, [headerMenuOpen, rowMenu]);
+
+  const openRowMenu = (producto: Producto, btn: HTMLButtonElement) => {
+    if (rowMenu?.producto.id_producto === producto.id_producto) {
+      setRowMenu(null);
+      return;
+    }
+    const rect = btn.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < 250;
+    setRowMenu({
+      producto,
+      top: openUp ? rect.top - 6 : rect.bottom + 6,
+      right: Math.max(12, window.innerWidth - rect.right),
+      openUp,
+    });
+  };
 
   useEffect(() => {
     if (vnTarget) {
@@ -545,13 +606,23 @@ export default function InventoryPage() {
   };
 
   const seleccionarCliente = (usuario: Usuario) => {
+    const cedulaRec = (usuario.cedula ?? extractCedula(usuario.descripcion) ?? '').trim();
+    const telRec = (usuario.telefono ?? extractPhone(usuario.descripcion) ?? '').trim();
+    const dirRec = (usuario.direccion ?? usuario.ciudad ?? '').trim();
+    const errTel = telRec ? (validarCelular(telRec, false, true) ?? undefined) : undefined;
+    const errCed = cedulaRec ? (validarCedulaRuc(cedulaRec, false, true) ?? undefined) : undefined;
     setVnCliente({
       nombre: usuario.nombre_completo,
       correo: usuario.correo,
       id_usuario: usuario.id_usuario,
-      cedula: usuario.cedula ?? extractCedula(usuario.descripcion),
-      telefono: usuario.telefono ?? extractPhone(usuario.descripcion),
-      direccion: usuario.direccion ?? usuario.ciudad ?? '',
+      cedula: cedulaRec,
+      telefono: telRec,
+      direccion: dirRec,
+      cedulaOriginal: cedulaRec || null,
+    });
+    setVnErrors({
+      ...(errCed ? { cedula: errCed } : {}),
+      ...(errTel ? { telefono: errTel } : {}),
     });
     setVnStep('confirm');
     setVnQuery('');
@@ -564,13 +635,30 @@ export default function InventoryPage() {
     const items = mergeVentaItems(vnTarget, qty, vnExtras);
     const itemError = validarItemsVenta(items);
     if (itemError) { toast.error(itemError); return; }
+
+    const cedulaLimpia = (vnCliente.cedula ?? '').trim();
+    const telLimpio = (vnCliente.telefono ?? '').trim();
+    const dirLimpia = (vnCliente.direccion ?? '').trim();
+
+    const errCed = validarCedulaRuc(cedulaLimpia, true, true);
+    const errTel = telLimpio ? validarCelular(telLimpio, false, true) : null;
+    if (errCed || errTel) {
+      setVnErrors({
+        ...(errCed ? { cedula: errCed } : {}),
+        ...(errTel ? { telefono: errTel } : {}),
+      });
+      toast.error(errCed || errTel || 'Revisa los datos del cliente');
+      return;
+    }
+    setVnErrors({});
+
     const cliente = {
       tipo: 'registrado',
       nombre: vnCliente.nombre,
-      cedula: vnCliente.cedula ?? '',
-      telefono: vnCliente.telefono ?? '',
+      cedula: cedulaLimpia,
+      telefono: telLimpio,
       correo: vnCliente.correo,
-      direccion: vnCliente.direccion ?? '',
+      direccion: dirLimpia,
     };
     setVnSending(true);
     try {
@@ -583,6 +671,14 @@ export default function InventoryPage() {
         id_operacion: vnOpKey.current,
       });
       vnOpKey.current = crypto.randomUUID();
+      // Si el cliente no tenía cédula en su ficha y se completó aquí, guardarla en su perfil
+      if (!vnCliente.cedulaOriginal && cedulaLimpia && isAdmin) {
+        usuariosApi.update(vnCliente.id_usuario, {
+          cedula: cedulaLimpia,
+          ...(telLimpio ? { telefono: telLimpio } : {}),
+          ...(dirLimpia ? { direccion: dirLimpia } : {}),
+        }).catch(() => {});
+      }
       const venta = ventaRes.data as { idFactura?: number; id_factura?: number };
       const facturaId = venta.idFactura ?? venta.id_factura ?? null;
       let emailOk: boolean | null = null;
@@ -685,14 +781,17 @@ export default function InventoryPage() {
     categorias.find((c) => c.id_categoria === id)?.nombre ?? '—';
 
   const filtered = productos.filter((p) => {
-    const q        = search.trim().toLowerCase();
     const provName = proveedores.find(pr => pr.codigo === p.codigo_proveedor)?.nombre || '';
-    const matchQ   = p.nombre.toLowerCase().includes(q) ||
-                     (p.codigo_barras || '').toLowerCase().includes(q) ||
-                     p.codigo_personal.toLowerCase().includes(q) || 
-                     (p.codigo_distribuidor || '').toLowerCase().includes(q) ||
-                     (p.codigo_proveedor || '').toLowerCase().includes(q) || 
-                     provName.toLowerCase().includes(q);
+    const matchQ = matchesSearch(search, [
+      p.nombre,
+      p.descripcion,
+      p.codigo_barras,
+      p.codigo_personal,
+      p.codigo_distribuidor,
+      p.codigo_proveedor,
+      provName,
+      catName(p.id_categoria),
+    ]);
     const matchCat = catFilter === 0 || p.id_categoria === catFilter;
     const matchStock =
       stockView === 'all' ? true :
@@ -701,6 +800,7 @@ export default function InventoryPage() {
       /* ok */              p.stock > (p.stock_minimo ?? 2);
     return matchQ && matchCat && matchStock;
   });
+  const paginated = paginateItems(filtered, page, pageSize);
 
   /* KPI cards (unificados con stock_minimo real del producto) */
   const lowStock  = productos.filter((p) => p.activo !== false && isBajoMinimo(p)).length;
@@ -713,37 +813,101 @@ export default function InventoryPage() {
   };
 
   return (
-    <div ref={pageRef} className="space-y-7 pb-8">
+    <div ref={pageRef} className="space-y-6 pb-8">
 
-      {/* ─── Header ─── */}
-      <div className="header-enter flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-2">
-        <div>
-          <p className="text-[10px] tracking-[0.35em] uppercase dark:text-white/25 text-slate-900/25 font-semibold mb-2 flex items-center gap-2">
-            <Package size={10} className="text-gm-red" /> Stock · Productos
-          </p>
-          <h1 className="text-[1.9rem] font-black dark:text-white text-slate-900 leading-tight tracking-tight">Inventario</h1>
-          <p className="dark:text-white/35 text-slate-900/35 text-sm mt-1">{productos.length} productos registrados</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          {canEdit && (
-            <Link to="/inventario/escaneo?tipo=entrada" className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-sm font-bold hover:bg-emerald-500/20">
-              Recibir productos
-            </Link>
-          )}
-          {isAdmin && (
-            <Link to="/inventario/escaneo?tipo=venta" className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-gm-red/40 bg-red-500/10 text-gm-red text-sm font-bold hover:bg-red-500/20">
-              Vender productos
-            </Link>
-          )}
-          {(isAdmin || user?.permisos?.includes('inventario_consumos')) && (
-            <Link to="/inventario/escaneo?tipo=salida" className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-orange-500/40 bg-orange-500/10 text-orange-600 dark:text-orange-400 text-sm font-bold hover:bg-orange-500/20">
-              Usar en una orden
-            </Link>
-          )}
-          {canEdit && (<Button variant="secondary" icon={<Tags size={15} />} onClick={() => setCatModalOpen(true)}>Categorías</Button>)}
-          {canEdit && (<Button icon={<Plus size={15} />} onClick={openCreate}>Nuevo producto</Button>)}
-        </div>
-      </div>
+      {/* ─── Cabecera ─── */}
+      <PageHeader
+        section="Bodega · Inventario"
+        title="Inventario de repuestos"
+        description="Consulta existencias disponibles, detecta stock bajo y registra entradas, ventas o salidas a orden."
+        meta={<Badge variant="default">{productos.length} registrados</Badge>}
+        actions={
+          <>
+            {(isAdmin || canEdit) && (
+              <div className="relative" ref={headerMenuRef}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  aria-haspopup="menu"
+                  aria-expanded={headerMenuOpen}
+                  onClick={() => setHeaderMenuOpen((v) => !v)}
+                >
+                  <span>Acciones</span>
+                  <ChevronDown
+                    size={15}
+                    className={`transition-transform duration-150 ${headerMenuOpen ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
+                </Button>
+
+                {headerMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full mt-2 w-56 rounded-xl bg-white dark:bg-[#161B24] border border-slate-200 dark:border-white/10 shadow-modal py-1.5 z-40"
+                  >
+                    {isAdmin && (
+                      <>
+                        <p className="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                          Movimientos por código
+                        </p>
+                        <Link
+                          role="menuitem"
+                          to="/inventario/escaneo?tipo=entrada"
+                          onClick={() => setHeaderMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                        >
+                          <PackagePlus size={15} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <span>Recibir en bodega</span>
+                        </Link>
+                        <Link
+                          role="menuitem"
+                          to="/inventario/escaneo?tipo=venta"
+                          onClick={() => setHeaderMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                        >
+                          <ShoppingCart size={15} className="text-[#C81E2B] shrink-0" />
+                          <span>Vender por código</span>
+                        </Link>
+                        <Link
+                          role="menuitem"
+                          to="/inventario/escaneo?tipo=salida"
+                          onClick={() => setHeaderMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                        >
+                          <ScanBarcode size={15} className="text-amber-600 dark:text-amber-400 shrink-0" />
+                          <span>Usar en orden</span>
+                        </Link>
+                      </>
+                    )}
+                    {isAdmin && canEdit && (
+                      <div className="my-1.5 border-t border-slate-100 dark:border-white/10" />
+                    )}
+                    {canEdit && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setHeaderMenuOpen(false);
+                          setCatModalOpen(true);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors text-left"
+                      >
+                        <Tags size={15} className="text-slate-500 dark:text-slate-400 shrink-0" />
+                        <span>Gestionar categorías</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+            {canEdit && (
+              <Button icon={<Plus size={16} />} onClick={openCreate}>
+                Agregar repuesto
+              </Button>
+            )}
+          </>
+        }
+      />
 
       {/* Banner de reenvío seguro de comprobante si falló el correo tras guardar la venta */}
       {reenvioPendiente && (
@@ -790,70 +954,187 @@ export default function InventoryPage() {
         </div>
       )}
 
-      {/* ─── KPI mini cards (clic = filtrar la tabla) ─── */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      {/* ─── Resumen interactivo de existencias ─── */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3" role="group" aria-label="Filtrar por estado de existencias">
         {([
-          { view: 'all', label: 'Todos',        value: productos.length, color: 'text-blue-400',    borderActive: 'rgba(59,130,246,0.5)',  warn: false },
-          { view: 'ok',  label: 'Stock OK',     value: productos.filter(p => p.activo !== false && p.stock > (p.stock_minimo ?? 2)).length, color: 'text-emerald-400', borderActive: 'rgba(16,185,129,0.5)', warn: false },
-          { view: 'low', label: 'Bajo mínimo',  value: lowStock,      color: 'text-amber-400',   borderActive: 'rgba(245,158,11,0.5)',  warn: lowStock > 0 },
-          { view: 'out', label: 'Sin stock',    value: outStock,        color: 'text-gm-red',      borderActive: 'rgba(225,20,40,0.5)',   warn: outStock > 0 },
-        ] as const).map(({ view, label, value, color, borderActive, warn }) => {
+          { view: 'all', label: 'Todos los repuestos', value: productos.length, icon: Package, tone: 'text-slate-600 dark:text-slate-300', hint: 'Catálogo completo' },
+          { view: 'ok',  label: 'Disponibles', value: productos.filter(p => p.activo !== false && p.stock > (p.stock_minimo ?? 2)).length, icon: CheckCircle2, tone: 'text-emerald-700 dark:text-emerald-400', hint: 'Sobre el mínimo' },
+          { view: 'low', label: 'Stock bajo', value: lowStock, icon: AlertTriangle, tone: 'text-amber-700 dark:text-amber-400', hint: 'Requiere reposición' },
+          { view: 'out', label: 'Agotados', value: outStock, icon: XCircle, tone: 'text-[#C81E2B] dark:text-red-400', hint: 'Sin unidades en bodega' },
+        ] as const).map(({ view, label, value, icon: Icon, tone, hint }) => {
           const isActive = stockView === view;
           return (
-            <div
+            <button
               key={view}
+              type="button"
               onClick={() => setStockView(isActive ? 'all' : view)}
-              title={`Filtrar: ${label}`}
-              className="card-enter gm-card-d rounded-2xl p-5 transition-all duration-300 hover:-translate-y-1 cursor-pointer"
-              style={{
-                borderColor: isActive ? borderActive : (warn ? borderActive : (isDark ? 'rgba(255,255,255,0.05)' : '#E4E7EC')),
-                boxShadow: isActive ? `0 0 0 2px ${borderActive}, 0 0 30px ${borderActive}40` : 'none',
-              }}
+              aria-pressed={isActive}
+              className={`om-surface p-4 text-left transition-colors ${
+                isActive
+                  ? '!border-[#C81E2B] bg-[#FDF2F2]/60 dark:bg-[#C81E2B]/15'
+                  : 'hover:border-slate-300 dark:hover:border-white/20'
+              }`}
             >
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  {warn ? <AlertTriangle size={15} className="text-gm-red animate-pulse" /> : <Package size={15} className="dark:text-white/30 text-slate-900/30" />}
-                  <span className="text-[10px] tracking-[0.2em] uppercase dark:text-white/40 text-slate-900/40 font-bold">{label}</span>
-                </div>
-                {isActive && <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded" style={{ background: borderActive, color: '#fff' }}>Activo</span>}
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  <Icon size={15} className={tone} aria-hidden="true" />
+                  {label}
+                </span>
+                {isActive && <span className="text-[11px] font-bold text-[#C81E2B] dark:text-red-400">Activo</span>}
               </div>
-              <p className={`text-4xl font-black ${color}`}>{value}</p>
-            </div>
+              <p className="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums mt-2">{value}</p>
+              <p className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5">{hint}</p>
+            </button>
           );
         })}
       </div>
 
-      {/* ─── Filtros ─── */}
-      <div className="section-enter flex flex-wrap gap-3 items-center">
-        <div className="search-d">
-          <Search size={14} />
-          <input
-            className="gm-input-d w-64"
-            placeholder="Nombre o código..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+      {/* ─── Filtros y búsqueda ─── */}
+      <div className="om-surface p-3.5 flex flex-wrap gap-3 items-center justify-between">
+        <div className="flex flex-wrap gap-2.5 items-center flex-1 min-w-0">
+          <div className="search-d w-full sm:flex-1 sm:max-w-md">
+            <Search size={15} />
+            <input
+              className="gm-input-d w-full"
+              placeholder="Buscar por nombre, código o proveedor..."
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            />
+            {search && (
+              <button type="button" onClick={() => { setSearch(''); setPage(1); }} aria-label="Limpiar búsqueda">
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          <select
+            value={catFilter}
+            onChange={(e) => { setCatFilter(Number(e.target.value)); setPage(1); }}
+            className="gm-select-d w-full sm:w-52"
+            aria-label="Filtrar por categoría"
+          >
+            <option value={0}>Todas las categorías</option>
+            {categorias.map((c) => (
+              <option key={c.id_categoria} value={c.id_categoria}>{c.nombre}</option>
+            ))}
+          </select>
+          {stockView !== 'all' && (
+            <button type="button" onClick={() => setStockView('all')} className="filter-chip active">
+              {stockView === 'out' ? 'Agotados' : stockView === 'low' ? 'Stock bajo' : 'Disponibles'} <X size={13} />
+            </button>
+          )}
         </div>
-        <select
-          value={catFilter}
-          onChange={(e) => setCatFilter(Number(e.target.value))}
-          className="gm-select-d w-52"
-        >
-          <option value={0}>Todas las categorías</option>
-          {categorias.map((c) => (
-            <option key={c.id_categoria} value={c.id_categoria}>{c.nombre}</option>
-          ))}
-        </select>
-        <span className="text-[11px] dark:text-white/25 text-slate-900/25">{filtered.length} resultado(s)</span>
+        <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+          {filtered.length} {filtered.length === 1 ? 'repuesto' : 'repuestos'}
+        </span>
       </div>
 
-      {/* ─── Tabla ─── */}
-      <div className="section-enter gm-card-d rounded-2xl overflow-hidden">
+      {/* ─── Vista móvil en tarjetas (sin tablas anchas) ─── */}
+      <div className="space-y-3 md:hidden">
+        {loading ? (
+          <StateBlock kind="loading" title="Cargando inventario…" />
+        ) : filtered.length === 0 ? (
+          <StateBlock
+            kind="empty"
+            icon={Package}
+            title={search || catFilter !== 0 || stockView !== 'all' ? 'Sin repuestos con estos filtros' : 'Tu inventario está vacío'}
+            description={
+              search || catFilter !== 0 || stockView !== 'all'
+                ? 'Prueba quitando algún filtro o busca por otro código.'
+                : 'Agrega tu primer repuesto o insumo para llevar el control de bodega.'
+            }
+            actionLabel={search || catFilter !== 0 || stockView !== 'all' ? 'Limpiar filtros' : canEdit ? 'Agregar repuesto' : undefined}
+            onAction={
+              search || catFilter !== 0 || stockView !== 'all'
+                ? () => { setSearch(''); setCatFilter(0); setStockView('all'); }
+                : canEdit ? openCreate : undefined
+            }
+          />
+        ) : (
+          paginated.items.map((p) => {
+            const disp = getDisponible(p);
+            const stVar = stockVariant(p);
+            const stLabel = p.stock === 0 ? 'Agotado' : isBajoMinimo(p) ? 'Stock bajo' : 'Disponible';
+            const StIcon = p.stock === 0 ? XCircle : isBajoMinimo(p) ? AlertTriangle : CheckCircle2;
+            return (
+              <article key={p.id_producto} className="om-surface p-4 space-y-3">
+                <div className="flex items-start gap-3">
+                  <ProductoThumb ruta={p.ruta_imagenproductos} nombre={p.nombre} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-sm font-bold text-slate-900 dark:text-white leading-snug">{p.nombre}</p>
+                      <Badge variant={stVar} icon={<StIcon size={12} />}>{stLabel}</Badge>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{p.codigo_personal || '—'}</span>
+                      {' · '}{catName(p.id_categoria)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 dark:border-white/10 text-xs">
+                  <div>
+                    <span className="block text-slate-500">En bodega</span>
+                    <strong className="text-slate-900 dark:text-white tabular-nums">{p.stock} {p.unidad_medida === 'LITRO' ? 'L' : 'u.'}</strong>
+                  </div>
+                  <div>
+                    <span className="block text-slate-500">Disponible</span>
+                    <strong className="text-slate-900 dark:text-white tabular-nums">{disp}</strong>
+                  </div>
+                  <div className="text-right">
+                    <span className="block text-slate-500">PVP</span>
+                    <strong className="text-slate-900 dark:text-white tabular-nums">{fmtMoney(p.pvp)}</strong>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {isAdmin && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={p.activo === false || disp <= 0}
+                      icon={<ShoppingCart size={14} />}
+                      onClick={() => { sellOpKey.current = crypto.randomUUID(); setSellTarget(p); setSellQty('1'); }}
+                      className="flex-1"
+                    >
+                      Venta rápida
+                    </Button>
+                  )}
+                  {canEdit && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={<Pencil size={14} />}
+                      onClick={() => openEdit(p)}
+                      className="flex-1"
+                    >
+                      Editar
+                    </Button>
+                  )}
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => handlePhotoClick(p)}
+                      disabled={!!photoUploading[p.id_producto]}
+                      className="icon-btn !w-9 !h-9"
+                      aria-label="Cambiar foto"
+                    >
+                      <Camera size={15} />
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })
+        )}
+      </div>
+
+      {/* ─── Tabla (escritorio) ─── */}
+      <div className="hidden md:block om-surface overflow-hidden">
         <div className="overflow-x-auto dark-scroll">
           <table className="gm-table-d">
             <thead>
               <tr>
-                {['Producto','Código','Proveedor','Categoría','Stock','Costo','PVP','Acciones'].map((h) => (
+                {['Repuesto','Código','Proveedor','Categoría','Existencias','Costo','PVP','Acciones'].map((h) => (
                   <th key={h}>{h}</th>
                 ))}
               </tr>
@@ -864,43 +1145,53 @@ export default function InventoryPage() {
                 : filtered.length === 0
                   ? (
                     <tr>
-                      <td colSpan={8}>
-                        <div className="py-20 text-center flex flex-col items-center gap-4">
-                          <div className="w-16 h-16 rounded-2xl bg-white/[0.02] border border-white/[0.05] flex items-center justify-center">
-                            <Package size={28} className="dark:text-white/20 text-slate-900/20" />
-                          </div>
-                          <div>
-                            <p className="text-sm font-bold dark:text-white/50 text-slate-900/50">Inventario vacío</p>
-                            <p className="text-[11px] dark:text-white/30 text-slate-900/30 mt-1">Aún no hay productos registrados o que coincidan con la búsqueda.</p>
-                          </div>
-                        </div>
+                      <td colSpan={8} className="!p-6">
+                        <StateBlock
+                          kind="empty"
+                          icon={Package}
+                          title={search || catFilter !== 0 || stockView !== 'all' ? 'Sin repuestos con estos filtros' : 'Inventario vacío'}
+                          description={
+                            search || catFilter !== 0 || stockView !== 'all'
+                              ? 'Prueba quitando filtros o cambiando el texto de búsqueda.'
+                              : 'Agrega tu primer repuesto o insumo para iniciar el control de bodega.'
+                          }
+                          actionLabel={search || catFilter !== 0 || stockView !== 'all' ? 'Limpiar filtros' : canEdit ? 'Agregar repuesto' : undefined}
+                          onAction={
+                            search || catFilter !== 0 || stockView !== 'all'
+                              ? () => { setSearch(''); setCatFilter(0); setStockView('all'); }
+                              : canEdit ? openCreate : undefined
+                          }
+                        />
                       </td>
                     </tr>
                   )
-                  : filtered.map((p) => (
+                  : paginated.items.map((p) => {
+                    const StIcon = p.stock === 0 ? XCircle : isBajoMinimo(p) ? AlertTriangle : CheckCircle2;
+                    const stText = p.stock === 0 ? 'Agotado' : isBajoMinimo(p) ? 'Stock bajo' : 'Disponible';
+                    return (
                     <tr key={p.id_producto}>
                       <td>
                         <div className="flex items-center gap-3">
                           <ProductoThumb ruta={p.ruta_imagenproductos} nombre={p.nombre} />
                           <div>
-                            <p className="font-semibold dark:text-white/85 text-slate-900/85 flex items-center gap-1.5">
+                            <p className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
                               {p.nombre}
-                              {p.activo === false && <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-500/20 text-slate-400">Inactivo</span>}
+                              {p.activo === false && <Badge variant="default">Inactivo</Badge>}
                             </p>
-                            <p className="text-[11px] dark:text-white/30 text-slate-900/30 truncate max-w-[160px] mt-0.5">
+                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-[190px] mt-0.5">
                               {p.unidad_medida || 'UNIDAD'}{p.descripcion ? ` · ${p.descripcion}` : ''}
                             </p>
                           </div>
                         </div>
                       </td>
                       <td>
-                        <div className="flex flex-col gap-1.5">
-                          <span className="font-mono text-[13px] font-black dark:text-white/85 text-slate-900/85 dark:bg-white/[0.06] bg-slate-900/[0.06] px-2.5 py-1.5 rounded-lg border dark:border-white/[0.1] border-slate-900/[0.1] w-max tracking-wide">
+                        <div className="flex flex-col gap-1">
+                          <span className="plate-tag w-max">
                             {p.codigo_personal || '—'}
                           </span>
                           {p.codigo_distribuidor && (
-                            <span className="text-[10px] dark:text-white/45 text-slate-900/45 font-mono bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-md w-max">
-                              🏭 {p.codigo_distribuidor}
+                            <span className="text-[11px] text-slate-600 dark:text-slate-400 font-mono">
+                              Prov: {p.codigo_distribuidor}
                             </span>
                           )}
                         </div>
@@ -908,84 +1199,180 @@ export default function InventoryPage() {
                       <td>
                         {p.codigo_proveedor ? (
                           <div className="flex flex-col">
-                            <span className="text-[11.5px] font-semibold dark:text-white/75 text-slate-900/75">
+                            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                               {proveedores.find(pr => pr.codigo === p.codigo_proveedor)?.nombre || p.codigo_proveedor}
                             </span>
-                            <span className="text-[9px] dark:text-white/30 text-slate-900/30 font-mono">RUC/Prov: {p.codigo_proveedor}</span>
+                            <span className="text-[11px] text-slate-500 font-mono">{p.codigo_proveedor}</span>
                           </div>
                         ) : (
-                          <span className="text-[11px] dark:text-white/20 text-slate-900/20">—</span>
+                          <span className="text-xs text-slate-400">—</span>
                         )}
                       </td>
                       <td>
                         <Badge>{catName(p.id_categoria)}</Badge>
                       </td>
                       <td>
-                        <div className="flex flex-col gap-0.5">
-                          <Badge variant={stockVariant(p)}>En bodega: {p.stock} {p.unidad_medida === 'LITRO' ? 'L' : 'u.'}</Badge>
-                          <span className="text-[11px] dark:text-white/55 text-slate-700 font-medium">
-                            Disponible: {getDisponible(p)}{(p.stock_reservado ?? 0) > 0 ? ` · Apartado: ${p.stock_reservado}` : ''} · Mín: {p.stock_minimo ?? 2}
+                        <div className="flex flex-col gap-1">
+                          <Badge variant={stockVariant(p)} icon={<StIcon size={12} />} className="w-max">
+                            {stText}: {p.stock} {p.unidad_medida === 'LITRO' ? 'L' : 'u.'}
+                          </Badge>
+                          <span className="text-xs text-slate-600 dark:text-slate-400">
+                            Disp: <strong>{getDisponible(p)}</strong>{(p.stock_reservado ?? 0) > 0 ? ` · Apartado: ${p.stock_reservado}` : ''} · Mín: {p.stock_minimo ?? 2}
                           </span>
                         </div>
                       </td>
-                      <td className="dark:text-white/45 text-slate-900/45 tabular-nums">{fmtMoney(p.costo)}</td>
-                      <td className="font-bold dark:text-white/85 text-slate-900/85 tabular-nums">{fmtMoney(p.pvp)}</td>
+                      <td className="text-slate-600 dark:text-slate-400 tabular-nums">{fmtMoney(p.costo)}</td>
+                      <td className="font-bold text-slate-900 dark:text-white tabular-nums">{fmtMoney(p.pvp)}</td>
                       <td>
-                        <div className="flex items-center gap-1.5">
-                          {isAdmin && (<button
-                            onClick={() => { sellOpKey.current = crypto.randomUUID(); setSellTarget(p); setSellQty('1'); }}
-                            className="icon-btn"
-                            title="Venta rápida (sin cliente)"
-                            disabled={p.activo === false || getDisponible(p) <= 0}
-                            style={p.activo === false || getDisponible(p) <= 0 ? { opacity: 0.3, cursor: 'not-allowed' } : { color: '#10B981' }}
-                          >
-                            <ShoppingCart size={13} />
-                          </button>)}
-                          {isAdmin && (<button
-                            onClick={() => {
-                              vnOpKey.current = crypto.randomUUID();
-                              setVnTarget(p); setVnStep('search'); setVnQuery('');
-                              setVnCliente(null); setVnNotFound(false); setVnQty('1');
-                            }}
-                            className="icon-btn"
-                            title="Venta Normal (con cliente registrado)"
-                            disabled={p.activo === false || getDisponible(p) <= 0}
-                            style={p.activo === false || getDisponible(p) <= 0 ? { opacity: 0.3, cursor: 'not-allowed' } : { color: '#60A5FA' }}
-                          >
-                            <UserCheck size={13} />
-                          </button>)}
-                          {canEdit && (<button
-                            onClick={() => handlePhotoClick(p)}
-                            className="icon-btn"
-                            title={p.ruta_imagenproductos ? 'Cambiar foto' : 'Subir foto'}
-                            disabled={!!photoUploading[p.id_producto]}
-                            style={{ color: p.ruta_imagenproductos ? '#10B981' : undefined, opacity: photoUploading[p.id_producto] ? 0.5 : 1 }}
-                          >
-                            <Camera size={13} />
-                          </button>)}
-                          {canEdit && (<button onClick={() => openEdit(p)} className="icon-btn" title="Editar">
-                            <Pencil size={13} />
-                          </button>)}
-                          {canEdit && (<button
-                            onClick={() => toggleProductoActivo(p)}
-                            className="icon-btn"
-                            title={p.activo === false ? 'Reactivar producto' : 'Desactivar producto'}
-                            style={{ color: p.activo === false ? '#10B981' : '#F59E0B' }}
-                          >
-                            <Power size={13} />
-                          </button>)}
-                          {isAdmin && (<button onClick={() => setDeleteTarget(p)} className="icon-btn danger" title="Eliminar">
-                            <Trash2 size={13} />
-                          </button>)}
+                        <div className="flex items-center justify-end gap-1.5">
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => openEdit(p)}
+                              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.04] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/10 transition-colors"
+                            >
+                              <Pencil size={13} aria-hidden="true" />
+                              <span>Editar</span>
+                            </button>
+                          )}
+                          {(isAdmin || canEdit) && (
+                            <button
+                              type="button"
+                              onClick={(e) => openRowMenu(p, e.currentTarget)}
+                              className="icon-btn"
+                              aria-label={`Más acciones para ${p.nombre}`}
+                              aria-haspopup="menu"
+                              aria-expanded={rowMenu?.producto.id_producto === p.id_producto}
+                              title="Más acciones"
+                            >
+                              <MoreVertical size={15} />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
               }
             </tbody>
           </table>
         </div>
       </div>
+
+      {!loading && filtered.length > 0 && (
+        <Pagination
+          total={filtered.length}
+          page={paginated.page}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          pageSizeOptions={[10, 20, 50]}
+          itemLabel="repuestos"
+        />
+      )}
+
+      {/* ─── Dropdown flotante de acciones por fila (evita recorte en tabla) ─── */}
+      {rowMenu && (() => {
+        const p = rowMenu.producto;
+        const canSell = p.activo !== false && getDisponible(p) > 0;
+        return (
+          <div
+            ref={rowMenuRef}
+            role="menu"
+            className="fixed z-50 w-52 rounded-xl bg-white dark:bg-[#161B24] border border-slate-200 dark:border-white/10 shadow-modal py-1.5"
+            style={{
+              top: rowMenu.top,
+              right: rowMenu.right,
+              transform: rowMenu.openUp ? 'translateY(-100%)' : undefined,
+            }}
+          >
+            {isAdmin && (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!canSell}
+                  onClick={() => {
+                    setRowMenu(null);
+                    sellOpKey.current = crypto.randomUUID();
+                    setSellTarget(p);
+                    setSellQty('1');
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-left"
+                >
+                  <ShoppingCart size={14} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span>Venta rápida</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!canSell}
+                  onClick={() => {
+                    setRowMenu(null);
+                    vnOpKey.current = crypto.randomUUID();
+                    setVnTarget(p);
+                    setVnStep('search');
+                    setVnQuery('');
+                    setVnCliente(null);
+                    setVnNotFound(false);
+                    setVnQty('1');
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-left"
+                >
+                  <UserCheck size={14} className="text-blue-600 dark:text-blue-400 shrink-0" />
+                  <span>Venta con cliente</span>
+                </button>
+              </>
+            )}
+            {canEdit && (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!!photoUploading[p.id_producto]}
+                onClick={() => {
+                  setRowMenu(null);
+                  handlePhotoClick(p);
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-40 transition-colors text-left"
+              >
+                <Camera size={14} className="text-slate-500 dark:text-slate-400 shrink-0" />
+                <span>{p.ruta_imagenproductos ? 'Cambiar foto' : 'Subir foto'}</span>
+              </button>
+            )}
+            {(canEdit || isAdmin) && (
+              <div className="my-1.5 border-t border-slate-100 dark:border-white/10" />
+            )}
+            {canEdit && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setRowMenu(null);
+                  toggleProductoActivo(p);
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-500/10 transition-colors text-left"
+              >
+                <Power size={14} className="shrink-0" />
+                <span>{p.activo === false ? 'Reactivar repuesto' : 'Desactivar repuesto'}</span>
+              </button>
+            )}
+            {isAdmin && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setRowMenu(null);
+                  setDeleteTarget(p);
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15 transition-colors text-left"
+              >
+                <Trash2 size={14} className="shrink-0" />
+                <span>Eliminar repuesto</span>
+              </button>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ─── Modal crear/editar ─── */}
       <Modal
@@ -1177,10 +1564,15 @@ export default function InventoryPage() {
                 </div>
                 {previewUrl && (
                   <div className="relative inline-block">
-                    <img src={previewUrl} alt="Preview" className="h-20 rounded-lg object-cover border" style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#ddd' }} />
-                    <button type="button" onClick={() => { setPreviewUrl(null); setImageFile(null); }}
-                      className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full flex items-center justify-center dark:text-white text-slate-900 text-[10px] font-bold"
-                      style={{ background: '#E11428' }}>✕</button>
+                    <img src={previewUrl} alt="Vista previa" className="h-20 rounded-lg object-cover border border-slate-200 dark:border-white/15" />
+                    <button
+                      type="button"
+                      onClick={() => { setPreviewUrl(null); setImageFile(null); }}
+                      aria-label="Quitar vista previa"
+                      className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full flex items-center justify-center bg-[#C81E2B] !text-white text-xs font-bold"
+                    >
+                      ×
+                    </button>
                   </div>
                 )}
               </div>
@@ -1188,19 +1580,6 @@ export default function InventoryPage() {
           </details>
         </form>
       </Modal>
-
-      {/* Indicador de filtro activo */}
-      {stockView !== 'all' && (
-        <div className="flex items-center gap-2 -mt-3">
-          <span className="text-[11px] dark:text-white/40 text-slate-900/40">
-            Mostrando: <strong className="dark:text-white/70 text-slate-900/70">{filtered.length}</strong>{' '}
-            {stockView === 'out' ? 'sin stock' : stockView === 'low' ? 'con stock bajo' : 'con stock OK'}
-          </span>
-          <button onClick={() => setStockView('all')} className="text-[11px] font-bold text-gm-red hover:underline">
-            Ver todos
-          </button>
-        </div>
-      )}
 
       {/* ─── Modal gestionar categorías ─── */}
       <Modal
@@ -1211,25 +1590,22 @@ export default function InventoryPage() {
       >
         <div className="space-y-5">
           {/* Form crear/editar */}
-          <div className="p-4 rounded-xl" style={{ background: 'rgba(59,130,246,0.05)', border: '1px solid rgba(59,130,246,0.2)' }}>
-            <p className="flex items-center gap-2 text-[12px] font-bold text-blue-300 mb-3">
-              <FolderPlus size={14} /> {editingCat ? `Editando: ${editingCat.nombre}` : 'Nueva categoría'}
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200 dark:border-white/10">
+            <p className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-100 mb-3">
+              <FolderPlus size={14} className="text-[#C81E2B]" /> {editingCat ? `Editando: ${editingCat.nombre}` : 'Nueva categoría'}
             </p>
             <div className="space-y-3">
               <input className="gm-input-d w-full" placeholder="Nombre (ej. Lubricantes)" value={newCatName} onChange={e => setNewCatName(e.target.value)} />
               <input className="gm-input-d w-full" placeholder="Descripción (opcional)" value={newCatDesc} onChange={e => setNewCatDesc(e.target.value)} />
               <div className="flex justify-end gap-2">
                 {editingCat && (
-                  <button onClick={() => { setEditingCat(null); setNewCatName(''); setNewCatDesc(''); }}
-                    className="text-[12px] font-semibold px-3 py-2 rounded-lg" style={{ background: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)', color: isDark ? 'rgba(255,255,255,0.5)' : 'rgba(21,21,27,0.6)' }}>
+                  <Button variant="secondary" size="sm" onClick={() => { setEditingCat(null); setNewCatName(''); setNewCatDesc(''); }}>
                     Cancelar edición
-                  </button>
+                  </Button>
                 )}
-                <button onClick={saveCategoria} disabled={savingCat}
-                  className="flex items-center gap-2 text-[12px] font-bold px-4 py-2 rounded-lg dark:text-white text-slate-900"
-                  style={{ background: savingCat ? 'rgba(59,130,246,0.4)' : '#3B82F6' }}>
-                  <Plus size={13} /> {editingCat ? 'Guardar' : 'Crear categoría'}
-                </button>
+                <Button size="sm" onClick={saveCategoria} loading={savingCat} icon={<Plus size={14} />}>
+                  {editingCat ? 'Guardar' : 'Crear categoría'}
+                </Button>
               </div>
             </div>
           </div>
@@ -1448,15 +1824,20 @@ export default function InventoryPage() {
                     {vnUsuarios.length > 0 ? `${vnUsuarios.length} registrados` : 'cargando...'}
                   </span>
                 </label>
-                <div className="relative">
-                  <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 dark:text-white/30 text-slate-900/30 pointer-events-none" />
+                <div className="search-d w-full">
+                  <Search size={14} />
                   <input
-                    className="gm-input-d w-full has-prefix !pl-9"
-                    placeholder="Nombre o correo electrónico..."
+                    className="gm-input-d w-full"
+                    placeholder="Nombre, cédula, teléfono o correo..."
                     value={vnQuery}
                     onChange={(e) => setVnQuery(e.target.value)}
                     autoFocus
                   />
+                  {vnQuery && (
+                    <button type="button" onClick={() => setVnQuery('')} aria-label="Limpiar búsqueda">
+                      <X size={14} />
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -1464,9 +1845,16 @@ export default function InventoryPage() {
               <div className="rounded-xl overflow-hidden" style={{ border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid #E4E7EC' }}>
                 <div className="overflow-y-auto dark-scroll" style={{ maxHeight: 290 }}>
                   {(() => {
-                    const q = vnQuery.toLowerCase();
                     const lista = vnUsuarios
-                      .filter(u => !q || u.correo.toLowerCase().includes(q) || u.nombre_completo.toLowerCase().includes(q))
+                      .filter(u => matchesSearch(vnQuery, [
+                        u.nombre_completo,
+                        u.correo,
+                        u.nombre_usuario,
+                        u.cedula,
+                        extractCedula(u.descripcion),
+                        u.telefono,
+                        extractPhone(u.descripcion),
+                      ]))
                       .slice(0, 25);
                     if (vnUsuarios.length === 0) return (
                       <div className="flex items-center justify-center py-12">
@@ -1478,25 +1866,31 @@ export default function InventoryPage() {
                         <p className="text-[12px] dark:text-white/25 text-slate-900/25">Sin coincidencias</p>
                       </div>
                     );
-                    return lista.map((u, i) => (
+                    return lista.map((u, i) => {
+                      const ced = u.cedula ?? extractCedula(u.descripcion);
+                      return (
                       <button
                         key={u.id_usuario}
                         type="button"
                         onClick={() => seleccionarCliente(u)}
-                        className="w-full text-left px-4 py-3 transition-colors hover:bg-white/5 flex items-center gap-3"
+                        className="w-full text-left px-4 py-3 transition-colors hover:bg-slate-50 dark:hover:bg-white/5 flex items-center gap-3"
                         style={{ borderBottom: i < lista.length - 1 ? (isDark ? '1px solid rgba(255,255,255,0.04)' : '1px solid #E4E7EC') : 'none' }}
                       >
                         <div className="w-8 h-8 rounded-full flex items-center justify-center text-[12px] font-black dark:text-white text-slate-900 shrink-0"
-                             style={{ background: 'rgba(225,20,40,0.18)', border: '1px solid rgba(225,20,40,0.3)' }}>
+                             style={{ background: 'rgba(225,20,40,0.12)', border: '1px solid rgba(225,20,40,0.25)' }}>
                           {u.nombre_completo?.charAt(0)?.toUpperCase() ?? '?'}
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="text-[13px] font-semibold dark:text-white/85 text-slate-900/85 truncate">{u.nombre_completo}</p>
-                          <p className="text-[11px] dark:text-white/40 text-slate-900/40 truncate">{u.correo}</p>
+                          <p className="text-[11px] dark:text-white/45 text-slate-500 truncate">
+                            {ced ? `C.I. ${ced} · ` : 'Sin cédula · '}
+                            {u.correo}
+                          </p>
                         </div>
-                        <UserCheck size={13} className="dark:text-white/20 text-slate-900/20 shrink-0" />
+                        <UserCheck size={13} className="dark:text-white/20 text-slate-400 shrink-0" />
                       </button>
-                    ));
+                      );
+                    });
                   })()}
                 </div>
               </div>
@@ -1506,90 +1900,171 @@ export default function InventoryPage() {
         )}
 
         {vnTarget && vnStep === 'confirm' && vnCliente && (
-          <div className="grid grid-cols-5 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-5">
 
-            {/* ── Izquierda: cliente + producto ── */}
-            <div className="col-span-2 space-y-3">
-              <div className="p-4 rounded-xl" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.25)' }}>
-                <p className="text-[10px] text-emerald-400 font-bold uppercase tracking-widest mb-2">Cliente seleccionado</p>
+            {/* ── Izquierda: cliente + datos de facturación + producto ── */}
+            <div className="md:col-span-2 space-y-3">
+              <div className="p-3.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/25">
+                <p className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold uppercase tracking-wider mb-2">Cliente seleccionado</p>
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full flex items-center justify-center text-[14px] font-black dark:text-white text-slate-900 shrink-0"
-                       style={{ background: 'rgba(225,20,40,0.18)', border: '1px solid rgba(225,20,40,0.3)' }}>
+                  <div className="w-9 h-9 rounded-lg flex items-center justify-center text-xs font-bold bg-white dark:bg-white/10 text-slate-800 dark:text-white border border-emerald-200/80 dark:border-white/10 shrink-0">
                     {vnCliente.nombre?.charAt(0)?.toUpperCase() ?? '?'}
                   </div>
                   <div className="min-w-0">
-                    <p className="text-[14px] font-bold dark:text-white/90 text-slate-900/90 truncate">{vnCliente.nombre}</p>
-                    <p className="text-[11px] dark:text-white/50 text-slate-900/50 truncate">{vnCliente.correo}</p>
+                    <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{vnCliente.nombre}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{vnCliente.correo}</p>
                   </div>
                 </div>
               </div>
-              <div className="p-4 rounded-xl" style={{ background: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.03)', border: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid #E4E7EC' }}>
-                <p className="text-[10px] dark:text-white/30 text-slate-900/30 uppercase tracking-widest font-bold mb-2">Producto</p>
-                <p className="text-[13px] font-bold dark:text-white/85 text-slate-900/85">{vnTarget.nombre}</p>
-                <p className="text-[11px] dark:text-white/40 text-slate-900/40 mt-1">Precio: {fmtMoney(vnTarget.pvp)} · Disponible: {getDisponible(vnTarget)} u.</p>
-              </div>
-              {vnCliente.correo && (
-                <div className="flex items-start gap-2 px-3 py-3 rounded-xl"
-                     style={{ background: 'rgba(16,185,129,0.07)', border: '1px solid rgba(16,185,129,0.18)' }}>
-                  <Mail size={12} className="text-emerald-400 shrink-0 mt-0.5" />
-                  <span className="text-[11px] text-emerald-400/80 leading-relaxed">
-                    Comprobante enviado automáticamente a <strong>{vnCliente.correo}</strong>
-                  </span>
+
+              {/* Datos del cliente recuperados y editables para el comprobante */}
+              <div className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10 space-y-2.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Datos para comprobante
+                </p>
+
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    Cédula / RUC / Pasaporte <span className="text-[#C81E2B]">*</span>
+                  </label>
+                  <input
+                    className={`gm-input-d w-full font-mono ${vnErrors.cedula ? '!border-red-500' : ''}`}
+                    inputMode="text"
+                    maxLength={20}
+                    placeholder="Ej. 0107308587"
+                    value={vnCliente.cedula ?? ''}
+                    onChange={e => {
+                      const val = prepararDocumentoIdentidad(e.target.value);
+                      setVnCliente(prev => (prev ? { ...prev, cedula: val } : prev));
+                      setVnErrors(prev => ({ ...prev, cedula: undefined }));
+                      vnOpKey.current = crypto.randomUUID();
+                    }}
+                  />
+                  {vnErrors.cedula ? (
+                    <p role="alert" className="text-[11px] font-medium text-red-600 dark:text-red-400 mt-1">{vnErrors.cedula}</p>
+                  ) : (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                      {vnCliente.cedulaOriginal
+                        ? 'Recuperada de la ficha del cliente.'
+                        : 'Este cliente no tiene cédula registrada; al guardar se agregará a su ficha.'}
+                    </p>
+                  )}
                 </div>
-              )}
+
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    Teléfono / Celular
+                  </label>
+                  <input
+                    className={`gm-input-d w-full font-mono ${vnErrors.telefono ? '!border-red-500' : ''}`}
+                    type="tel"
+                    maxLength={13}
+                    placeholder="0991234567"
+                    value={vnCliente.telefono ?? ''}
+                    onChange={e => {
+                      const val = filtrarCelularEc(e.target.value);
+                      setVnCliente(prev => (prev ? { ...prev, telefono: val } : prev));
+                      setVnErrors(prev => ({ ...prev, telefono: undefined }));
+                      vnOpKey.current = crypto.randomUUID();
+                    }}
+                  />
+                  {vnErrors.telefono && (
+                    <p role="alert" className="text-[11px] font-medium text-red-600 dark:text-red-400 mt-1">
+                      {vnErrors.telefono} (corrígelo o déjalo vacío).
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    Dirección (opcional)
+                  </label>
+                  <input
+                    className="gm-input-d w-full"
+                    placeholder="Ciudad o dirección"
+                    value={vnCliente.direccion ?? ''}
+                    onChange={e => {
+                      const val = e.target.value;
+                      setVnCliente(prev => (prev ? { ...prev, direccion: val } : prev));
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10">
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-wider font-bold mb-1">Producto</p>
+                <p className="text-sm font-bold text-slate-900 dark:text-white">{vnTarget.nombre}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Precio: {fmtMoney(vnTarget.pvp)} · Disponible: {getDisponible(vnTarget)} u.
+                </p>
+              </div>
             </div>
 
-            {/* ── Derecha: cantidad + total ── */}
-            <div className="col-span-3 flex flex-col justify-center space-y-5">
-              <div>
-                <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-3">Cantidad a vender</label>
-                <div className="flex items-center gap-3">
-                  <button type="button" onClick={() => { setVnQty(q => String(Math.max(1, parseInt(q || '1', 10) - 1))); vnOpKey.current = crypto.randomUUID(); }} className="icon-btn w-10 h-10"><Minus size={16} /></button>
-                  <input
-                    type="number" min={1} max={Math.max(1, getDisponible(vnTarget))} value={vnQty}
-                    onChange={e => { setVnQty(e.target.value); vnOpKey.current = crypto.randomUUID(); }}
-                    className="gm-input-d text-center text-lg font-bold" style={{ width: 100 }}
-                  />
-                  <button type="button" onClick={() => { setVnQty(q => String(Math.min(getDisponible(vnTarget), parseInt(q || '1', 10) + 1))); vnOpKey.current = crypto.randomUUID(); }} className="icon-btn w-10 h-10"><Plus size={16} /></button>
+            {/* ── Derecha: cantidad + pago + total ── */}
+            <div className="md:col-span-3 flex flex-col justify-between space-y-4">
+              <div className="space-y-4">
+                <div>
+                  <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider block mb-2">Cantidad a vender</label>
+                  <div className="flex items-center gap-3">
+                    <button type="button" onClick={() => { setVnQty(q => String(Math.max(1, parseInt(q || '1', 10) - 1))); vnOpKey.current = crypto.randomUUID(); }} className="icon-btn w-10 h-10"><Minus size={16} /></button>
+                    <input
+                      type="number" min={1} max={Math.max(1, getDisponible(vnTarget))} value={vnQty}
+                      onChange={e => { setVnQty(e.target.value); vnOpKey.current = crypto.randomUUID(); }}
+                      className="gm-input-d text-center text-lg font-bold" style={{ width: 100 }}
+                    />
+                    <button type="button" onClick={() => { setVnQty(q => String(Math.min(getDisponible(vnTarget), parseInt(q || '1', 10) + 1))); vnOpKey.current = crypto.randomUUID(); }} className="icon-btn w-10 h-10"><Plus size={16} /></button>
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider block mb-1.5">Forma de pago</label>
+                  <select
+                    className="gm-select-d w-full"
+                    value={vnMetodoPago}
+                    onChange={e => { setVnMetodoPago(e.target.value as MetodoPagoVenta); vnOpKey.current = crypto.randomUUID(); }}
+                  >
+                    {METODOS_PAGO_VENTA.map(m => (
+                      <option key={m.value} value={m.value}>{m.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">Agregar otro producto</label>
+                  <select className="gm-select-d w-full" defaultValue="" onChange={e => { addExtra(Number(e.target.value), setVnExtras, vnTarget.id_producto, vnOpKey); e.currentTarget.value = ''; }}>
+                    <option value="">Seleccionar producto...</option>
+                    {productos.filter(p => p.id_producto !== vnTarget.id_producto && p.activo !== false && getDisponible(p) > 0).map(p => (
+                      <option key={p.id_producto} value={p.id_producto}>{p.nombre} - Disp. {getDisponible(p)} u. - {fmtMoney(p.pvp)}</option>
+                    ))}
+                  </select>
+                  {vnExtras.map((it, index) => (
+                    <div key={it.producto.id_producto} className="flex items-center gap-2">
+                      <span className="flex-1 text-xs text-slate-700 dark:text-slate-200 truncate">{it.producto.nombre}</span>
+                      <input className="gm-input-d text-center" style={{ width: 74 }} type="number" min={1} max={Math.max(1, getDisponible(it.producto))} value={it.cantidad}
+                        onChange={e => { setVnExtras(prev => prev.map((x, i) => i === index ? { ...x, cantidad: Number(e.target.value) } : x)); vnOpKey.current = crypto.randomUUID(); }} />
+                      <button type="button" className="icon-btn danger" onClick={() => { setVnExtras(prev => prev.filter((_, i) => i !== index)); vnOpKey.current = crypto.randomUUID(); }}><Trash2 size={12} /></button>
+                    </div>
+                  ))}
                 </div>
               </div>
-              <div>
-                <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">Forma de pago</label>
-                <select
-                  className="gm-select-d w-full"
-                  value={vnMetodoPago}
-                  onChange={e => { setVnMetodoPago(e.target.value as MetodoPagoVenta); vnOpKey.current = crypto.randomUUID(); }}
-                >
-                  {METODOS_PAGO_VENTA.map(m => (
-                    <option key={m.value} value={m.value}>{m.label}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-2">
-                <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block">Agregar otro producto</label>
-                <select className="gm-select-d w-full" defaultValue="" onChange={e => { addExtra(Number(e.target.value), setVnExtras, vnTarget.id_producto, vnOpKey); e.currentTarget.value = ''; }}>
-                  <option value="">Seleccionar producto...</option>
-                  {productos.filter(p => p.id_producto !== vnTarget.id_producto && p.activo !== false && getDisponible(p) > 0).map(p => (
-                    <option key={p.id_producto} value={p.id_producto}>{p.nombre} - Disp. {getDisponible(p)} u. - {fmtMoney(p.pvp)}</option>
-                  ))}
-                </select>
-                {vnExtras.map((it, index) => (
-                  <div key={it.producto.id_producto} className="flex items-center gap-2">
-                    <span className="flex-1 text-[12px] dark:text-white/70 text-slate-900/70 truncate">{it.producto.nombre}</span>
-                    <input className="gm-input-d text-center" style={{ width: 74 }} type="number" min={1} max={Math.max(1, getDisponible(it.producto))} value={it.cantidad}
-                      onChange={e => { setVnExtras(prev => prev.map((x, i) => i === index ? { ...x, cantidad: Number(e.target.value) } : x)); vnOpKey.current = crypto.randomUUID(); }} />
-                    <button type="button" className="icon-btn danger" onClick={() => { setVnExtras(prev => prev.filter((_, i) => i !== index)); vnOpKey.current = crypto.randomUUID(); }}><Trash2 size={12} /></button>
+
+              <div className="space-y-3">
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total de la venta</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      {vnQty || 0} u. × {fmtMoney(vnTarget.pvp)}{vnExtras.length > 0 ? ` + ${vnExtras.length} extra(s)` : ''}
+                    </p>
                   </div>
-                ))}
-              </div>
-              <div className="p-5 rounded-2xl" style={{ background: 'linear-gradient(135deg,rgba(225,20,40,0.15),rgba(185,28,28,0.1))', border: '1px solid rgba(225,20,40,0.3)' }}>
-                <p className="text-[11px] dark:text-white/40 text-slate-900/40 uppercase tracking-widest mb-1">Total de la venta</p>
-                <p className="text-[36px] font-black dark:text-white text-slate-900 leading-none">
-                  {fmtMoney(totalItems(mergeVentaItems(vnTarget, parseInt(vnQty || '0', 10), vnExtras)))}
-                </p>
-                <p className="text-[12px] dark:text-white/35 text-slate-900/35 mt-1">
-                  {vnQty} u. × {fmtMoney(vnTarget.pvp)}
-                </p>
+                  <p className="text-3xl font-extrabold text-[#C81E2B] dark:text-red-400 tabular-nums leading-none">
+                    {fmtMoney(totalItems(mergeVentaItems(vnTarget, parseInt(vnQty || '0', 10), vnExtras)))}
+                  </p>
+                </div>
+
+                {vnCliente.correo && (
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200/80 dark:border-emerald-500/20 text-xs text-emerald-800 dark:text-emerald-300">
+                    <Mail size={13} className="shrink-0" />
+                    <span className="truncate">Comprobante a <strong>{vnCliente.correo}</strong></span>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1613,6 +2088,10 @@ export default function InventoryPage() {
               setAddingStock(true);
               try {
                 const codigo = editTarget.codigo_barras || editTarget.codigo_personal;
+                const provSel = proveedores.find(p => p.codigo === addStockVals.id_proveedor);
+                const proveedorLabel = provSel
+                  ? `${provSel.nombre} (${provSel.codigo})`
+                  : (addStockVals.id_proveedor?.trim() || undefined);
                 await kardexApi.mover(true, {
                   codigo_barras: codigo,
                   cantidad: Number(addStockVals.cant),
@@ -1620,6 +2099,7 @@ export default function InventoryPage() {
                   costo_unitario: Number(addStockVals.costo),
                   precio_venta: Number(addStockVals.pvp),
                   motivo: addStockVals.motivo.trim(),
+                  proveedor: proveedorLabel,
                   registrar_gasto: addStockVals.registrar_gasto,
                   id_operacion: addStockOpKey.current,
                 });

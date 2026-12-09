@@ -23,6 +23,7 @@ import { splitTotales, detalleCostoManual, detalleKind, type DetalleLike } from 
 
 type DetalleFila = DetalleLike;
 import { fmtMoney, fmtDate, getErrorMsg, toIsoStr, escapeHtml } from '../../lib/utils';
+import { matchesSearch } from '../../lib/search';
 import { useToast } from '../../components/ui/Toast';
 import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
@@ -890,7 +891,7 @@ export default function ContabilidadPage() {
       const facturasDirectas = filtrar(facturas.filter(f => f.origen_venta === 'INVENTARIO' && !registros.some(r => r.id_factura === f.id_factura)).map(f => ({ ...f, fecha: f.fecha_emision || f.fecha })));
       
       const results = await Promise.allSettled([
-        ...ordered.map(r => registrosApi.detalles(r.id_factura).then(res => res.data as DetalleFila[])),
+        ...ordered.filter(r => r.id_factura != null).map(r => registrosApi.detalles(r.id_factura!).then(res => res.data as DetalleFila[])),
         ...facturasDirectas.map(f => detallesFacturaApi.byFactura(f.id_factura).then(res => res.data as DetalleFila[]))
       ]);
       const prodMap = new Map<number, Producto>(
@@ -1563,7 +1564,7 @@ export default function ContabilidadPage() {
               e.roles.some(r => ['MECANICO','ADMIN'].includes(r.rol?.nombre ?? ''))
             );
             const filtrados = form.empSearch.trim()
-              ? mecYAdmin.filter(e => e.nombre_completo.toLowerCase().includes(form.empSearch.toLowerCase()))
+              ? mecYAdmin.filter(e => matchesSearch(form.empSearch, [e.nombre_completo, e.nombre_usuario, e.correo, e.cedula]))
               : mecYAdmin;
             const selEmp = empleados.find(e => e.id_usuario === form.empleadoId);
             return (

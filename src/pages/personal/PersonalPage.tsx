@@ -16,6 +16,8 @@ import { useToast } from '../../components/ui/Toast';
 import { fmtDate, fmtMoney, getErrorMsg } from '../../lib/utils';
 import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
+import Pagination from '../../components/ui/Pagination';
+import { paginateItems } from '../../lib/pagination';
 
 const DIAS_SEMANA = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 
@@ -56,6 +58,9 @@ export default function PersonalPage() {
   const [fechaInicio, setFechaInicio] = useState(inicioMes);
   const [fechaFin, setFechaFin] = useState(hoy);
   const [empleadoFiltro, setEmpleadoFiltro] = useState<string>('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [fichasPageSize, setFichasPageSize] = useState(9);
 
   /* Modal Horario */
   const [horarioEmpId, setHorarioEmpId] = useState<number>(0);
@@ -111,6 +116,15 @@ export default function PersonalPage() {
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [tab, empleadoFiltro, fechaInicio, fechaFin]);
+
+  const horariosPag = paginateItems(horarios, page, pageSize);
+  const asistenciaPag = paginateItems(asistencia?.items ?? [], page, pageSize);
+  const desempenoPag = paginateItems(desempeno?.mecanicos ?? [], page, pageSize);
+  const fichasPag = paginateItems(personal, page, fichasPageSize);
 
   const abrirEditorHorario = (idUsuario: number) => {
     const actuales = horarios.filter(h => h.id_usuario === idUsuario);
@@ -335,7 +349,7 @@ export default function PersonalPage() {
                   <tr><th>Empleado</th><th>Día</th><th>Estado</th><th>Entrada</th><th>Salida</th><th>Descanso</th><th>Turno</th></tr>
                 </thead>
                 <tbody>
-                  {horarios.map(h => (
+                  {horariosPag.items.map(h => (
                     <tr key={`${h.id_usuario}-${h.dia_semana}`}>
                       <td className="font-bold">{h.nombre_empleado ?? `Empleado #${h.id_usuario}`}</td>
                       <td>{DIAS_SEMANA[h.dia_semana] ?? h.dia_semana}</td>
@@ -353,6 +367,15 @@ export default function PersonalPage() {
               </table>
             </div>
           </div>
+          <Pagination
+            total={horarios.length}
+            page={horariosPag.page}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            pageSizeOptions={[10, 20, 50]}
+            itemLabel="horarios"
+          />
         </div>
       ) : tab === 'asistencia' ? (
         <div className="space-y-5">
@@ -370,7 +393,7 @@ export default function PersonalPage() {
                   <tr><th>Fecha</th><th>Empleado</th><th>Turno</th><th>Estado</th><th>Entrada</th><th>Salida</th><th>Horas</th><th>Observaciones</th>{isAdmin && <th></th>}</tr>
                 </thead>
                 <tbody>
-                  {asistencia?.items.map(a => (
+                  {asistenciaPag.items.map(a => (
                     <tr key={a.id_asistencia}>
                       <td className="text-xs">{fmtDate(a.fecha)}</td>
                       <td className="font-bold">{a.nombre_empleado ?? `#${a.id_usuario}`}</td>
@@ -394,6 +417,15 @@ export default function PersonalPage() {
               </table>
             </div>
           </div>
+          <Pagination
+            total={asistencia?.items.length ?? 0}
+            page={asistenciaPag.page}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            pageSizeOptions={[10, 20, 50]}
+            itemLabel="registros de asistencia"
+          />
         </div>
       ) : tab === 'desempeno' && isAdmin ? (
         <div className="space-y-5">
@@ -412,7 +444,7 @@ export default function PersonalPage() {
                   <tr><th>Mecánico</th><th>Asignadas</th><th>Completadas</th><th>En proceso</th><th>Tasa fin.</th><th>Cumplimiento plazo</th><th>Horas taller</th><th>Horas asist.</th><th>Diagnósticos</th></tr>
                 </thead>
                 <tbody>
-                  {desempeno?.mecanicos.map(m => (
+                  {desempenoPag.items.map(m => (
                     <tr key={m.id_mecanico}>
                       <td><Link to={`/perfiles/${m.id_mecanico}`} className="font-bold text-gm-red">{m.nombre_mecanico}</Link></td>
                       <td>{m.ordenes_asignadas}</td>
@@ -432,28 +464,48 @@ export default function PersonalPage() {
               </table>
             </div>
           </div>
+          <Pagination
+            total={desempeno?.mecanicos.length ?? 0}
+            page={desempenoPag.page}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            pageSizeOptions={[10, 20, 50]}
+            itemLabel="mecánicos"
+          />
         </div>
       ) : (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {personal.map(p => (
-            <div key={p.id_usuario} className="gm-card-d rounded-2xl p-5 space-y-2">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h3 className="font-bold text-base">{p.nombre_completo}</h3>
-                  <p className="text-xs opacity-60">{p.roles.join(' · ')}</p>
+        <div className="space-y-4">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {fichasPag.items.map(p => (
+              <div key={p.id_usuario} className="gm-card-d rounded-2xl p-5 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="font-bold text-base">{p.nombre_completo}</h3>
+                    <p className="text-xs opacity-60">{p.roles.join(' · ')}</p>
+                  </div>
+                  <Link to={`/perfiles/${p.id_usuario}`} className="text-xs font-bold text-gm-red hover:underline">
+                    Ver ficha →
+                  </Link>
                 </div>
-                <Link to={`/perfiles/${p.id_usuario}`} className="text-xs font-bold text-gm-red hover:underline">
-                  Ver ficha →
-                </Link>
+                <div className="text-xs space-y-1 pt-2 border-t border-white/[0.06]">
+                  <p><strong>Cargo:</strong> {p.perfil_laboral?.cargo ?? 'Sin configurar'}</p>
+                  <p><strong>Especialidad:</strong> {p.perfil_laboral?.especialidad ?? '—'}</p>
+                  <p><strong>Modalidad pago:</strong> {p.perfil_laboral?.modalidad_pago ?? 'POR_TRABAJO'}</p>
+                  <p><strong>Tarifa / Salario:</strong> {fmtMoney(p.perfil_laboral?.tarifa_hora ?? 0)}/h · {fmtMoney(p.perfil_laboral?.salario_base ?? 0)} base</p>
+                </div>
               </div>
-              <div className="text-xs space-y-1 pt-2 border-t border-white/[0.06]">
-                <p><strong>Cargo:</strong> {p.perfil_laboral?.cargo ?? 'Sin configurar'}</p>
-                <p><strong>Especialidad:</strong> {p.perfil_laboral?.especialidad ?? '—'}</p>
-                <p><strong>Modalidad pago:</strong> {p.perfil_laboral?.modalidad_pago ?? 'POR_TRABAJO'}</p>
-                <p><strong>Tarifa / Salario:</strong> {fmtMoney(p.perfil_laboral?.tarifa_hora ?? 0)}/h · {fmtMoney(p.perfil_laboral?.salario_base ?? 0)} base</p>
-              </div>
-            </div>
-          ))}
+            ))}
+          </div>
+          <Pagination
+            total={personal.length}
+            page={fichasPag.page}
+            pageSize={fichasPageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setFichasPageSize}
+            pageSizeOptions={[9, 18, 36]}
+            itemLabel="empleados"
+          />
         </div>
       )}
 

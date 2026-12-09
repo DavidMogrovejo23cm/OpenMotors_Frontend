@@ -1,216 +1,220 @@
 /* ─────────────────────────────────────────────
-   OpenMotors — Referencia de mantenimiento (Ecuador)
-   Espejo EXACTO de DatabaseSeeder.java del backend.
-   Fuente de verdad para el panel explicativo de cálculos.
-   El estado real por carro SIEMPRE viene del backend
-   (alertasApi.estadoCarro), esto solo documenta la metodología.
+   OpenMotors — Control de Cambio de Aceite de Motor
+   Fuente de verdad compartida para cálculos locales de apoyo,
+   sugerencias de intervalo/aceite y detección en órdenes.
+   El estado real por vehículo siempre viene del backend
+   (/api/alertas/vehiculo/{id} y /api/alertas/aceite).
    ───────────────────────────────────────────── */
 
 export interface RangoCC {
   ccMin: number;
-  ccMax: number | null;        // null = sin límite (651cc+)
+  ccMax: number | null;
   label: string;
   color: string;
   ejemplos: string;
 }
 
 export interface ParametroRef {
-  tipo:        string;         // ACEITE, FILTRO_AIRE, ...
-  label:       string;         // Nombre legible
+  tipo: string;
+  label: string;
   intervaloKm: number;
   descripcion: string;
 }
 
-/* ── Rangos de cilindraje ── */
+export const TIPO_ACEITE = 'CAMBIO_ACEITE';
+export const INTERVALO_ACEITE_DEFAULT_KM = 5000;
+export const INTERVALOS_ACEITE_SUGERIDOS = [3000, 5000, 7500, 10000];
+export const ACEITES_SUGERIDOS = [
+  '5W-30 Full Sintético',
+  '5W-40 Full Sintético',
+  '10W-30 Semisintético',
+  '10W-40 Semisintético',
+  '15W-40 Mineral',
+  '20W-50 Mineral',
+];
+
 export const RANGOS_CC: RangoCC[] = [
-  { ccMin: 50,  ccMax: 125,  label: 'Urbana',           color: '#10B981', ejemplos: 'Scooters, AKT, Shineray, Ranger' },
-  { ccMin: 126, ccMax: 200,  label: 'Semideportiva',    color: '#3B82F6', ejemplos: 'Honda CB190, Yamaha FZ-S, AKT TT200' },
-  { ccMin: 201, ccMax: 400,  label: 'Deportiva',        color: '#F59E0B', ejemplos: 'Yamaha MT-03, Honda CB300R, Bajaj Dominar' },
-  { ccMin: 401, ccMax: 650,  label: 'Alto rendimiento', color: '#FF8C00', ejemplos: 'Yamaha MT-07, KTM Duke 390, Honda CB500F' },
-  { ccMin: 651, ccMax: null, label: 'Supersport',       color: '#E11428', ejemplos: 'Honda CB1000R, Yamaha MT-09, BMW GS' },
+  { ccMin: 50, ccMax: 125, label: 'Motor compacto', color: '#10B981', ejemplos: 'Vehículos compactos y urbanos' },
+  { ccMin: 126, ccMax: 200, label: 'Motor ligero', color: '#3B82F6', ejemplos: 'Motores ligeros' },
+  { ccMin: 201, ccMax: 400, label: 'Motor mediano', color: '#F59E0B', ejemplos: 'Motores medianos' },
+  { ccMin: 401, ccMax: 650, label: 'Motor intermedio', color: '#FF8C00', ejemplos: 'Motores intermedios' },
+  { ccMin: 651, ccMax: null, label: 'Automóvil / SUV / Camioneta', color: '#E11428', ejemplos: 'Autos, SUV y camionetas' },
 ];
 
-/* ── Etiquetas legibles por tipo ── */
 export const TIPO_LABEL: Record<string, string> = {
-  ACEITE:           'Aceite de motor',
-  FILTRO_AIRE:      'Filtro de aire',
-  BUJIA:            'Bujía',
-  CADENA:           'Cadena / correa',
-  LLANTA_TRASERA:   'Llanta trasera',
-  FRENOS:           'Frenos',
-  REVISION_GENERAL: 'Revisión general',
+  CAMBIO_ACEITE: 'Aceite de motor',
+  ACEITE: 'Aceite de motor',
 };
 
-/* ── Iconos sugeridos (lucide names) por tipo ── */
-export const TIPO_ICON: Record<string, string> = {
-  ACEITE:           'Droplet',
-  FILTRO_AIRE:      'Wind',
-  BUJIA:            'Zap',
-  CADENA:           'Link2',
-  LLANTA_TRASERA:   'Circle',
-  FRENOS:           'Disc',
-  REVISION_GENERAL: 'ClipboardCheck',
-};
+export const INTERVALOS: { rango: RangoCC; params: ParametroRef[] }[] = RANGOS_CC.map((rango) => ({
+  rango,
+  params: [
+    {
+      tipo: TIPO_ACEITE,
+      label: 'Aceite de motor',
+      intervaloKm: INTERVALO_ACEITE_DEFAULT_KM,
+      descripcion: 'Cambio de aceite de motor (configurable por el mecánico según el tipo de aceite)',
+    },
+  ],
+}));
 
-/* ── Tabla completa de intervalos (km) por rango — espejo EXACTO del seeder ──
-   Intervalos cortos a propósito (rodadura Ecuador: polvo, altitud, combustible
-   87-oct). Mantienen el carro óptima y disparan recordatorios al correo seguido. */
-export const INTERVALOS: { rango: RangoCC; params: ParametroRef[] }[] = [
-  {
-    rango: RANGOS_CC[0],
-    params: [
-      { tipo: 'ACEITE',           label: TIPO_LABEL.ACEITE,           intervaloKm: 1200,  descripcion: 'Aceite motor — cambio cada 1 200 km' },
-      { tipo: 'FILTRO_AIRE',      label: TIPO_LABEL.FILTRO_AIRE,      intervaloKm: 2500,  descripcion: 'Filtro de aire — limpieza/cambio cada 2 500 km' },
-      { tipo: 'BUJIA',            label: TIPO_LABEL.BUJIA,            intervaloKm: 3000,  descripcion: 'Bujía — inspección y cambio cada 3 000 km' },
-      { tipo: 'CADENA',           label: TIPO_LABEL.CADENA,           intervaloKm: 1800,  descripcion: 'Cadena/correa — tensado y lubricación cada 1 800 km' },
-      { tipo: 'LLANTA_TRASERA',   label: TIPO_LABEL.LLANTA_TRASERA,   intervaloKm: 5000,  descripcion: 'Llanta trasera — revisión de profundidad cada 5 000 km' },
-      { tipo: 'FRENOS',           label: TIPO_LABEL.FRENOS,           intervaloKm: 3000,  descripcion: 'Pastillas y líquido de frenos — inspección cada 3 000 km' },
-      { tipo: 'REVISION_GENERAL', label: TIPO_LABEL.REVISION_GENERAL, intervaloKm: 3500,  descripcion: 'Revisión general completa cada 3 500 km' },
-    ],
-  },
-  {
-    rango: RANGOS_CC[1],
-    params: [
-      { tipo: 'ACEITE',           label: TIPO_LABEL.ACEITE,           intervaloKm: 1800,  descripcion: 'Aceite motor — cambio cada 1 800 km' },
-      { tipo: 'FILTRO_AIRE',      label: TIPO_LABEL.FILTRO_AIRE,      intervaloKm: 3500,  descripcion: 'Filtro de aire — limpieza/cambio cada 3 500 km' },
-      { tipo: 'BUJIA',            label: TIPO_LABEL.BUJIA,            intervaloKm: 5000,  descripcion: 'Bujía — inspección y cambio cada 5 000 km' },
-      { tipo: 'CADENA',           label: TIPO_LABEL.CADENA,           intervaloKm: 3000,  descripcion: 'Cadena — tensado y lubricación cada 3 000 km' },
-      { tipo: 'LLANTA_TRASERA',   label: TIPO_LABEL.LLANTA_TRASERA,   intervaloKm: 6000,  descripcion: 'Llanta trasera — revisión cada 6 000 km' },
-      { tipo: 'FRENOS',           label: TIPO_LABEL.FRENOS,           intervaloKm: 4000,  descripcion: 'Frenos — inspección completa cada 4 000 km' },
-      { tipo: 'REVISION_GENERAL', label: TIPO_LABEL.REVISION_GENERAL, intervaloKm: 5000,  descripcion: 'Revisión general cada 5 000 km' },
-    ],
-  },
-  {
-    rango: RANGOS_CC[2],
-    params: [
-      { tipo: 'ACEITE',           label: TIPO_LABEL.ACEITE,           intervaloKm: 2500,  descripcion: 'Aceite motor — cambio cada 2 500 km' },
-      { tipo: 'FILTRO_AIRE',      label: TIPO_LABEL.FILTRO_AIRE,      intervaloKm: 5000,  descripcion: 'Filtro de aire — cada 5 000 km' },
-      { tipo: 'BUJIA',            label: TIPO_LABEL.BUJIA,            intervaloKm: 6000,  descripcion: 'Bujía de iridio — cada 6 000 km' },
-      { tipo: 'CADENA',           label: TIPO_LABEL.CADENA,           intervaloKm: 5000,  descripcion: 'Cadena — tensado y lubricación cada 5 000 km' },
-      { tipo: 'LLANTA_TRASERA',   label: TIPO_LABEL.LLANTA_TRASERA,   intervaloKm: 7000,  descripcion: 'Llanta trasera — revisión cada 7 000 km' },
-      { tipo: 'FRENOS',           label: TIPO_LABEL.FRENOS,           intervaloKm: 5500,  descripcion: 'Frenos — inspección cada 5 500 km' },
-      { tipo: 'REVISION_GENERAL', label: TIPO_LABEL.REVISION_GENERAL, intervaloKm: 6000,  descripcion: 'Revisión general cada 6 000 km' },
-    ],
-  },
-  {
-    rango: RANGOS_CC[3],
-    params: [
-      { tipo: 'ACEITE',           label: TIPO_LABEL.ACEITE,           intervaloKm: 3000,  descripcion: 'Aceite sintético — cambio cada 3 000 km' },
-      { tipo: 'FILTRO_AIRE',      label: TIPO_LABEL.FILTRO_AIRE,      intervaloKm: 6000,  descripcion: 'Filtro de aire — cada 6 000 km' },
-      { tipo: 'BUJIA',            label: TIPO_LABEL.BUJIA,            intervaloKm: 7000,  descripcion: 'Bujía de platino/iridio — cada 7 000 km' },
-      { tipo: 'CADENA',           label: TIPO_LABEL.CADENA,           intervaloKm: 6000,  descripcion: 'Cadena — lubricación y revisión cada 6 000 km' },
-      { tipo: 'LLANTA_TRASERA',   label: TIPO_LABEL.LLANTA_TRASERA,   intervaloKm: 9000,  descripcion: 'Llanta trasera — desgaste cada 9 000 km' },
-      { tipo: 'FRENOS',           label: TIPO_LABEL.FRENOS,           intervaloKm: 6500,  descripcion: 'Frenos — inspección cada 6 500 km' },
-      { tipo: 'REVISION_GENERAL', label: TIPO_LABEL.REVISION_GENERAL, intervaloKm: 7000,  descripcion: 'Revisión general cada 7 000 km' },
-    ],
-  },
-  {
-    rango: RANGOS_CC[4],
-    params: [
-      { tipo: 'ACEITE',           label: TIPO_LABEL.ACEITE,           intervaloKm: 3500,  descripcion: 'Aceite 100% sintético — cambio cada 3 500 km' },
-      { tipo: 'FILTRO_AIRE',      label: TIPO_LABEL.FILTRO_AIRE,      intervaloKm: 7000,  descripcion: 'Filtro de aire de alto flujo — cada 7 000 km' },
-      { tipo: 'BUJIA',            label: TIPO_LABEL.BUJIA,            intervaloKm: 9000,  descripcion: 'Bujía de iridio — cada 9 000 km' },
-      { tipo: 'CADENA',           label: TIPO_LABEL.CADENA,           intervaloKm: 7000,  descripcion: 'Cadena reforzada — cada 7 000 km' },
-      { tipo: 'LLANTA_TRASERA',   label: TIPO_LABEL.LLANTA_TRASERA,   intervaloKm: 10000, descripcion: 'Llanta trasera de alto rendimiento — cada 10 000 km' },
-      { tipo: 'FRENOS',           label: TIPO_LABEL.FRENOS,           intervaloKm: 7500,  descripcion: 'Frenos — inspección cada 7 500 km' },
-      { tipo: 'REVISION_GENERAL', label: TIPO_LABEL.REVISION_GENERAL, intervaloKm: 9000,  descripcion: 'Revisión general integral cada 9 000 km' },
-    ],
-  },
-];
-
-/* ── Devuelve el rango al que pertenece un cilindraje ── */
 export function rangoDeCC(cc: number): RangoCC {
-  return RANGOS_CC.find(r => cc >= r.ccMin && (r.ccMax === null || cc <= r.ccMax)) ?? RANGOS_CC[RANGOS_CC.length - 1];
+  return RANGOS_CC.find((r) => cc >= r.ccMin && (r.ccMax === null || cc <= r.ccMax)) ?? RANGOS_CC[RANGOS_CC.length - 1];
 }
 
-/* ── Devuelve los parámetros que aplican a un cilindraje ── */
 export function parametrosDeCC(cc: number): ParametroRef[] {
   const rango = rangoDeCC(cc);
-  return INTERVALOS.find(i => i.rango === rango)?.params ?? [];
+  return INTERVALOS.find((i) => i.rango === rango)?.params ?? [];
 }
 
-/* Detecta todos los mantenimientos mencionados en una orden o factura.
-   Se usa al completar el trabajo para reiniciar sus porcentajes en la nube,
-   incluso cuando el repuesto fue escrito manualmente y no vino del inventario. */
-const MANTENIMIENTO_TEXT_RULES: { tipo: string; pattern: RegExp }[] = [
-  { tipo: 'FILTRO_AIRE',      pattern: /\bfiltro\s+(?:de\s+)?aire\b/ },
-  { tipo: 'ACEITE',           pattern: /\baceite\b/ },
-  { tipo: 'BUJIA',            pattern: /\bbujia(?:s)?\b/ },
-  { tipo: 'CADENA',           pattern: /\b(?:cadena|correa)\b/ },
-  { tipo: 'LLANTA_TRASERA',   pattern: /\b(?:llanta|llantas|neumatico|neumaticos)\b/ },
-  { tipo: 'FRENOS',           pattern: /\b(?:freno|frenos|pastilla|pastillas)\b/ },
-  { tipo: 'REVISION_GENERAL', pattern: /\b(?:revision|mantenimiento)\s+general\b/ },
-];
+export function esTipoAceite(tipo: string | null | undefined): boolean {
+  const norm = String(tipo ?? '').trim().toUpperCase().replace(/\s+/g, '_');
+  return norm === 'CAMBIO_ACEITE' || norm === 'ACEITE' || norm === 'ACEITE_MOTOR' || norm === 'CAMBIO_DE_ACEITE';
+}
 
+/* Detecta si el texto de una orden o factura corresponde a un cambio de aceite de motor. */
 export function tiposMantenimientoEnTexto(texto: string): string[] {
   const normalizado = texto
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
-  return MANTENIMIENTO_TEXT_RULES
-    .filter(regla => regla.pattern.test(normalizado))
-    .map(regla => regla.tipo);
+  if (/\baceite\b/.test(normalizado)) {
+    return [TIPO_ACEITE];
+  }
+  return [];
 }
 
-/* ── Etiqueta del rango "X cc — Categoría" ── */
+/* Extrae el nombre del aceite a partir de los nombres de ítems/repuestos de una orden. */
+export function extraerNombreAceiteDeItems(nombres: string[]): string | undefined {
+  for (const raw of nombres) {
+    const limpio = raw.trim();
+    if (!limpio) continue;
+    const norm = limpio
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+    if (/\baceite\b/.test(norm) && !/\bfiltro\b/.test(norm) && !/\bmano\s+de\s+obra\b/.test(norm)) {
+      return limpio.slice(0, 150);
+    }
+  }
+  return undefined;
+}
+
 export function etiquetaCC(cc: number): string {
   const r = rangoDeCC(cc);
   return `${cc} cc — ${r.label}`;
 }
 
-/* ── Cálculo de desgaste (idéntico al backend AlertaMantenimientoService) ──
-   ultimoUmbral  = floor(km / intervalo) * intervalo
-   proximoUmbral = ultimoUmbral + intervalo
-   porcentaje    = (km - ultimoUmbral) / intervalo * 100   (cap 100)
-   kmRestante    = proximoUmbral - km
-   estado: >=100 VENCIDO · >=80 PROXIMO · resto OK
-   ───────────────────────────────────────────────────────────────────── */
 export interface EstadoCalculado {
-  tipo:               string;
-  label:              string;
-  intervaloKm:        number;
-  kmActual:           number;
-  ultimoCambioKm:     number;
-  proximoCambioKm:    number;
-  kmDesdeUltimo:      number;
-  kmRestante:         number;
+  tipo: string;
+  label: string;
+  registrado: boolean;
+  intervaloKm: number;
+  kmActual: number;
+  ultimoCambioKm: number | null;
+  proximoCambioKm: number;
+  kmDesdeUltimo: number;
+  kmRestante: number;
+  kmExcedido: number;
   porcentajeDesgaste: number;
-  estado:             'OK' | 'PROXIMO' | 'VENCIDO';
+  aceiteUtilizado?: string | null;
+  fechaUltimoCambio?: string | null;
+  observaciones?: string | null;
+  estado: 'OK' | 'PROXIMO' | 'VENCIDO' | 'SIN_REGISTRO';
 }
 
-/* El desgaste se mide desde el ÚLTIMO MANTENIMIENTO REAL registrado por el
-   mecánico (no desde un múltiplo asumido). Si nunca se registró, parte de 0 km
-   → la pieza acumula desgaste y se pone en rojo hasta que alguien la cambie.
-   `servicios` = { TIPO: km_en_que_se_hizo }. */
-export function calcularEstadoLocal(
-  cc: number,
+export interface RegistroAceiteLocal {
+  kmServicio: number;
+  intervaloKm?: number | null;
+  aceiteUtilizado?: string | null;
+  fecha?: string | null;
+  observaciones?: string | null;
+}
+
+export function calcularEstadoAceite(
   kmActual: number,
-  servicios: Record<string, number> = {},
-): EstadoCalculado[] {
-  return parametrosDeCC(cc).map(p => {
-    const intervalo     = p.intervaloKm;
-    const ultimoCambio  = servicios[p.tipo] ?? 0;            // km del último cambio real (0 = nunca)
-    const kmDesdeUltimo = Math.max(0, kmActual - ultimoCambio);
-    const proximoCambio = ultimoCambio + intervalo;
-    const porcentaje    = Math.round((kmDesdeUltimo / intervalo) * 100); // puede superar 100% (vencido)
-    const kmRestante    = proximoCambio - kmActual;
-    /* PROXIMO desde 70% (antes 80%) → el cliente recibe el aviso antes */
-    const estado: EstadoCalculado['estado'] =
-      porcentaje >= 100 ? 'VENCIDO' : porcentaje >= 70 ? 'PROXIMO' : 'OK';
+  registro?: RegistroAceiteLocal | null,
+  intervaloDefault = INTERVALO_ACEITE_DEFAULT_KM,
+): EstadoCalculado {
+  const km = Math.max(0, Math.round(Number(kmActual) || 0));
+  const defInt = intervaloDefault > 0 ? Math.round(intervaloDefault) : INTERVALO_ACEITE_DEFAULT_KM;
+
+  if (!registro || registro.kmServicio == null) {
     return {
-      tipo: p.tipo, label: p.label, intervaloKm: intervalo, kmActual,
-      ultimoCambioKm: ultimoCambio, proximoCambioKm: proximoCambio,
-      kmDesdeUltimo, kmRestante, porcentajeDesgaste: porcentaje, estado,
+      tipo: TIPO_ACEITE,
+      label: 'Aceite de motor',
+      registrado: false,
+      intervaloKm: defInt,
+      kmActual: km,
+      ultimoCambioKm: null,
+      proximoCambioKm: km + defInt,
+      kmDesdeUltimo: 0,
+      kmRestante: defInt,
+      kmExcedido: 0,
+      porcentajeDesgaste: 0,
+      aceiteUtilizado: null,
+      fechaUltimoCambio: null,
+      observaciones: null,
+      estado: 'SIN_REGISTRO',
     };
-  });
+  }
+
+  const intervalo =
+    registro.intervaloKm && registro.intervaloKm > 0 ? Math.round(registro.intervaloKm) : defInt;
+  const ultimoCambio = Math.max(0, Math.round(registro.kmServicio));
+  const proximoCambio = ultimoCambio + intervalo;
+  const kmDesdeUltimo = Math.max(0, km - ultimoCambio);
+  const kmRestante = Math.max(0, proximoCambio - km);
+  const kmExcedido = Math.max(0, km - proximoCambio);
+  const porcentaje = Math.min(100, Math.round((kmDesdeUltimo / intervalo) * 100));
+
+  const estado: EstadoCalculado['estado'] =
+    km >= proximoCambio
+      ? 'VENCIDO'
+      : porcentaje >= 70 || kmRestante <= 500
+        ? 'PROXIMO'
+        : 'OK';
+
+  return {
+    tipo: TIPO_ACEITE,
+    label: 'Aceite de motor',
+    registrado: true,
+    intervaloKm: intervalo,
+    kmActual: km,
+    ultimoCambioKm: ultimoCambio,
+    proximoCambioKm: proximoCambio,
+    kmDesdeUltimo,
+    kmRestante,
+    kmExcedido,
+    porcentajeDesgaste: estado === 'VENCIDO' ? 100 : porcentaje,
+    aceiteUtilizado: registro.aceiteUtilizado ?? null,
+    fechaUltimoCambio: registro.fecha ?? null,
+    observaciones: registro.observaciones ?? null,
+    estado,
+  };
 }
 
-/* Los mantenimientos realizados viven en el backend (tabla mantenimiento_realizado),
-   se consultan vía mantenimientosApi. No se guarda nada en el dispositivo. */
+/* Mantiene compatibilidad de firma devolviendo únicamente Aceite de motor. */
+export function calcularEstadoLocal(
+  _cc: number,
+  kmActual: number,
+  servicios: Record<string, number | RegistroAceiteLocal> = {},
+): EstadoCalculado[] {
+  const entry = servicios.CAMBIO_ACEITE ?? servicios.ACEITE;
+  if (entry == null) {
+    return [calcularEstadoAceite(kmActual, null)];
+  }
+  const reg: RegistroAceiteLocal =
+    typeof entry === 'number' ? { kmServicio: entry } : entry;
+  return [calcularEstadoAceite(kmActual, reg)];
+}
 
-/* ── Colores de estado consistentes en toda la app ── */
-export const ESTADO_COLOR: Record<EstadoCalculado['estado'], { label: string; color: string; bg: string; border: string }> = {
-  OK:      { label: 'Al día',   color: '#10B981', bg: 'rgba(16,185,129,0.10)', border: 'rgba(16,185,129,0.25)' },
-  PROXIMO: { label: 'Próximo',  color: '#F59E0B', bg: 'rgba(245,158,11,0.10)', border: 'rgba(245,158,11,0.25)' },
-  VENCIDO: { label: 'Vencido',  color: '#EF4444', bg: 'rgba(239,68,68,0.10)',  border: 'rgba(239,68,68,0.25)'  },
+export const ESTADO_COLOR: Record<
+  EstadoCalculado['estado'],
+  { label: string; color: string; bg: string; border: string }
+> = {
+  OK: { label: 'Al día', color: '#10B981', bg: 'rgba(16,185,129,0.10)', border: 'rgba(16,185,129,0.25)' },
+  PROXIMO: { label: 'Próximo', color: '#F59E0B', bg: 'rgba(245,158,11,0.10)', border: 'rgba(245,158,11,0.28)' },
+  VENCIDO: { label: 'Vencido', color: '#EF4444', bg: 'rgba(239,68,68,0.10)', border: 'rgba(239,68,68,0.28)' },
+  SIN_REGISTRO: { label: 'Sin registro', color: '#64748B', bg: 'rgba(100,116,139,0.10)', border: 'rgba(100,116,139,0.25)' },
 };

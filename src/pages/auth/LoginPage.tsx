@@ -126,10 +126,10 @@ export default function LoginPage() {
       </header>
       <section className="login-content" aria-labelledby="login-title">
         <div className="login-form">
-          <h1 id="login-title">Iniciar<br /> sesión</h1>
-          <p>Accede a tu cuenta de OpenMotors.</p>
+          <h1 id="login-title">Iniciar sesión</h1>
+          <p>Ingresa con tu cuenta para gestionar el taller o revisar el estado de tu vehículo.</p>
           {authError && (
-            <div role="alert" className="mb-4 flex items-start gap-2 rounded-xl border border-red-500/35 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-400">
+            <div role="alert" className="mt-4 flex items-start gap-2 rounded-lg border border-red-200 dark:border-red-500/35 bg-red-50 dark:bg-red-500/15 px-3.5 py-2.5 text-xs font-medium text-red-800 dark:text-red-300">
               <AlertCircle size={15} className="mt-0.5 shrink-0" />
               <span>{authError}</span>
             </div>

@@ -1,10 +1,22 @@
+function esTipoAceite(tipo: string | null | undefined): boolean {
+  const norm = String(tipo ?? '').trim().toUpperCase().replace(/\s+/g, '_');
+  return norm === 'CAMBIO_ACEITE' || norm === 'ACEITE' || norm === 'ACEITE_MOTOR' || norm === 'CAMBIO_DE_ACEITE';
+}
+
 export interface EstadoAlertApi {
   tipo: string;
   descripcion?: string;
+  registrado?: boolean;
   intervaloKm?: number;
   kmActual?: number;
+  ultimoCambioKm?: number | null;
+  fechaUltimoCambio?: string | null;
+  aceiteUtilizado?: string | null;
+  observaciones?: string | null;
   proximoCambioKm?: number;
+  kmRecorridos?: number;
   kmRestante?: number;
+  kmExcedido?: number;
   porcentajeDesgaste?: number;
   estado?: string;
 }
@@ -12,93 +24,101 @@ export interface EstadoAlertApi {
 export interface ItemPredictivoSimple {
   tipo: string;
   titulo: string;
-  estado: 'VENCIDO' | 'PROXIMO' | 'OK';
+  registrado: boolean;
+  estado: 'VENCIDO' | 'PROXIMO' | 'OK' | 'SIN_REGISTRO';
   porcentaje: number;
   kmRestante: number;
+  kmExcedido: number;
   intervaloKm: number;
+  ultimoCambioKm: number | null;
+  proximoCambioKm: number;
+  aceiteUtilizado: string | null;
   resumen: string;
   textoDiagnostico: string;
 }
-
-const ETIQUETAS_SIMPLES: Record<string, string> = {
-  ACEITE: 'Cambio de aceite',
-  FILTRO_AIRE: 'Filtro de aire',
-  FRENOS: 'Revisión de frenos',
-  BUJIA: 'Bujías',
-  CADENA: 'Banda / transmisión',
-  LLANTA_TRASERA: 'Llantas',
-  REVISION_GENERAL: 'Revisión general',
-};
 
 const ORDEN_PRIORIDAD: Record<ItemPredictivoSimple['estado'], number> = {
   VENCIDO: 0,
   PROXIMO: 1,
   OK: 2,
-};
-
-const ORDEN_TIPO: Record<string, number> = {
-  ACEITE: 0,
-  FILTRO_AIRE: 1,
-  FRENOS: 2,
-  BUJIA: 3,
-  LLANTA_TRASERA: 4,
-  CADENA: 5,
-  REVISION_GENERAL: 6,
+  SIN_REGISTRO: 3,
 };
 
 /**
- * Transforma la respuesta predictiva del servidor en sugerencias simples
- * (cambio de aceite, filtros, frenos, etc.), ordenadas por urgencia.
+ * Transforma la respuesta del servidor en el estado simple de cambio de aceite de motor.
+ * Filtra únicamente el control de aceite de motor (CAMBIO_ACEITE / ACEITE).
  */
 export function construirPredictivoSimple(raw: EstadoAlertApi[]): ItemPredictivoSimple[] {
   if (!Array.isArray(raw)) return [];
 
-  const items: ItemPredictivoSimple[] = raw.map((it) => {
-    const tipo = String(it.tipo || '').trim().toUpperCase();
-    const titulo = ETIQUETAS_SIMPLES[tipo] ?? (it.descripcion || tipo || 'Mantenimiento');
+  const soloAceite = raw.filter((it) => esTipoAceite(it.tipo));
+  const fuente = soloAceite.length > 0 ? [soloAceite[0]] : [];
+
+  const items: ItemPredictivoSimple[] = fuente.map((it) => {
+    const tipo = 'CAMBIO_ACEITE';
+    const titulo = 'Cambio de aceite de motor';
+    const rawEst = String(it.estado || '').toUpperCase();
+    const registrado = it.registrado !== undefined ? Boolean(it.registrado) : rawEst !== 'SIN_REGISTRO';
     const porcentaje = Math.max(0, Math.min(100, Math.round(Number(it.porcentajeDesgaste ?? 0))));
     const kmRestante = Math.max(0, Math.round(Number(it.kmRestante ?? 0)));
-    const intervaloKm = Math.max(0, Math.round(Number(it.intervaloKm ?? 0)));
+    const kmExcedido = Math.max(0, Math.round(Number(it.kmExcedido ?? 0)));
+    const intervaloKm = Math.max(0, Math.round(Number(it.intervaloKm ?? 5000)));
+    const ultimoCambioKm = it.ultimoCambioKm != null ? Math.round(Number(it.ultimoCambioKm)) : null;
+    const proximoCambioKm = Math.round(Number(it.proximoCambioKm ?? 0));
+    const aceiteUtilizado = it.aceiteUtilizado ? String(it.aceiteUtilizado).trim() : null;
 
-    const rawEst = String(it.estado || '').toUpperCase();
-    const estado: ItemPredictivoSimple['estado'] =
-      rawEst === 'VENCIDO' || porcentaje >= 90 || kmRestante <= 0
-        ? 'VENCIDO'
-        : rawEst === 'PROXIMO' || porcentaje >= 70 || (kmRestante > 0 && kmRestante <= 500)
-          ? 'PROXIMO'
-          : 'OK';
+    let estado: ItemPredictivoSimple['estado'];
+    if (!registrado || rawEst === 'SIN_REGISTRO') {
+      estado = 'SIN_REGISTRO';
+    } else if (rawEst === 'VENCIDO' || kmExcedido > 0 || (kmRestante === 0 && porcentaje >= 100)) {
+      estado = 'VENCIDO';
+    } else if (rawEst === 'PROXIMO' || porcentaje >= 70 || (kmRestante > 0 && kmRestante <= 500)) {
+      estado = 'PROXIMO';
+    } else {
+      estado = 'OK';
+    }
 
-    const kmFmt = kmRestante.toLocaleString('es-EC');
+    const kmRestFmt = kmRestante.toLocaleString('es-EC');
+    const kmExcFmt = kmExcedido.toLocaleString('es-EC');
+    const proxFmt = proximoCambioKm.toLocaleString('es-EC');
+
     const resumen =
-      estado === 'VENCIDO'
-        ? 'Toca cambio ahora'
-        : estado === 'PROXIMO'
-          ? `Próximo · faltan ${kmFmt} km`
-          : `Al día · faltan ${kmFmt} km`;
+      estado === 'SIN_REGISTRO'
+        ? 'Sin cambio de aceite registrado aún'
+        : estado === 'VENCIDO'
+          ? kmExcedido > 0
+            ? `Vencido por ${kmExcFmt} km`
+            : 'Toca cambio ahora'
+          : estado === 'PROXIMO'
+            ? `Próximo · faltan ${kmRestFmt} km`
+            : `Al día · faltan ${kmRestFmt} km`;
 
+    const aceiteDetalle = aceiteUtilizado ? ` (${aceiteUtilizado})` : '';
     const textoDiagnostico =
       estado === 'VENCIDO'
-        ? `${titulo} pendiente (kilometraje cumplido).`
+        ? `Cambio de aceite de motor pendiente${aceiteDetalle} — tocaba a los ${proxFmt} km.`
         : estado === 'PROXIMO'
-          ? `${titulo} próximo (faltan ${kmFmt} km).`
-          : `${titulo} al día.`;
+          ? `Cambio de aceite de motor próximo${aceiteDetalle} — faltan ${kmRestFmt} km (toca a los ${proxFmt} km).`
+          : estado === 'SIN_REGISTRO'
+            ? 'Verificar estado de aceite de motor (sin registro previo de cambio).'
+            : `Aceite de motor al día${aceiteDetalle} — próximo cambio a los ${proxFmt} km.`;
 
     return {
       tipo,
       titulo,
+      registrado,
       estado,
-      porcentaje,
+      porcentaje: estado === 'SIN_REGISTRO' ? 0 : porcentaje,
       kmRestante,
+      kmExcedido,
       intervaloKm,
+      ultimoCambioKm,
+      proximoCambioKm,
+      aceiteUtilizado,
       resumen,
       textoDiagnostico,
     };
   });
 
-  return items.sort((a, b) => {
-    const diffEst = ORDEN_PRIORIDAD[a.estado] - ORDEN_PRIORIDAD[b.estado];
-    if (diffEst !== 0) return diffEst;
-    if (b.porcentaje !== a.porcentaje) return b.porcentaje - a.porcentaje;
-    return (ORDEN_TIPO[a.tipo] ?? 99) - (ORDEN_TIPO[b.tipo] ?? 99);
-  });
+  return items.sort((a, b) => ORDEN_PRIORIDAD[a.estado] - ORDEN_PRIORIDAD[b.estado]);
 }

@@ -4,7 +4,7 @@
    ───────────────────────────────────────────── */
 
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { carrosApi, notificacionesApi, productosApi, registrosApi, type NotificacionClienteAPI } from '../lib/api';
+import { alertasApi, carrosApi, notificacionesApi, productosApi, registrosApi, type AlertaAceiteVehiculoAPI, type NotificacionClienteAPI } from '../lib/api';
 import { toIsoStr } from '../lib/utils';
 import { buildStockNotifications } from '../lib/stockNotifications';
 import { useAuth } from '../contexts/AuthContext';
@@ -90,8 +90,6 @@ function genId(prefix: string, id: number | string) {
   return `${prefix}_${id}_${new Date().toISOString().slice(0, 10)}`;
 }
 
-function oilThreshold(cc: number) { return cc >= 300 ? 5000 : 1000; }
-
 export function useNotifications() {
   const { user, isAdmin, isMecanico } = useAuth();
   const canManage = isAdmin || isMecanico;
@@ -117,16 +115,18 @@ export function useNotifications() {
         : isMecanico
           ? registrosApi.byMechanic(user.id_usuario)
           : registrosApi.byClient(user.id_usuario);
-      const [mr, pr, rr, nr] = await Promise.allSettled([
+      const [mr, pr, rr, nr, ar] = await Promise.allSettled([
         carrosReq,
         canManage ? productosApi.list() : Promise.reject(),
         registrosReq,
         notificacionesApi.list(),
+        alertasApi.aceite(),
       ]);
       const carros:    Carro[]            = mr.status === 'fulfilled' ? mr.value.data : [];
       const productos:Producto[]        = pr.status === 'fulfilled' ? pr.value.data : [];
       const registros:RegistroDetalle[] = rr.status === 'fulfilled' ? rr.value.data : [];
       const persistentes: NotificacionClienteAPI[] = nr.status === 'fulfilled' ? nr.value.data : [];
+      const alertasAceite: AlertaAceiteVehiculoAPI[] = ar.status === 'fulfilled' && Array.isArray(ar.value.data) ? ar.value.data : [];
 
       const today      = new Date().toISOString();
       const stored     = loadStored(uid);
@@ -145,32 +145,36 @@ export function useNotifications() {
         live.push({ ...n, read: prevRead.get(n.id) ?? false });
       };
 
-      /* ── 1. Alertas de aceite ── */
-      const OIL_KW = ['cambio de aceite', 'aceite', 'oil'];
-      carros.forEach(m => {
-        if (m.id_usuario !== uid) return;
-        const oilRecs = registros
-          .filter(r => r.placa === m.placa && OIL_KW.some(k => r.tipo_servicio?.toLowerCase().includes(k)) && r.kilometraje != null)
-          .sort((a, b) => (b.kilometraje ?? 0) - (a.kilometraje ?? 0));
-        const lastKm  = oilRecs[0]?.kilometraje ?? null;
-        const thr     = oilThreshold(m.cilindraje);
-        const kmSince = lastKm != null ? m.kilometraje - lastKm : null;
-        if (kmSince != null && kmSince >= thr) {
+      /* ── 1. Alertas de aceite (fuente real del servidor con intervalo del mecánico) ── */
+      alertasAceite.forEach(a => {
+        if (!a.registrado) return;
+        if (!canManage && a.id_usuario !== uid) return;
+        const aceiteTxt = a.aceiteUtilizado ? ` · ${a.aceiteUtilizado}` : '';
+        if (a.estado === 'VENCIDO') {
           add({
-            id: genId('oil', m.id_vehiculo), type: 'oil_alert', priority: 'high', read: false, createdAt: today,
-            title: `Cambio de aceite vencido — ${m.placa}`,
-            message: `${m.marca} ${m.modelo}: ${(kmSince - thr).toLocaleString()} km de retraso`,
-            link: '/alertas',
+            id: genId('oil', a.id_vehiculo),
+            type: 'oil_alert',
+            priority: 'high',
+            read: false,
+            createdAt: today,
+            title: `Cambio de aceite vencido — ${a.placa}`,
+            message: `${a.marca} ${a.modelo}: ${a.kmExcedido > 0 ? `excedido por ${a.kmExcedido.toLocaleString('es-EC')} km` : `toca a los ${a.proximoCambioKm.toLocaleString('es-EC')} km`}${aceiteTxt}`,
+            link: canManage ? `/carros/${a.id_vehiculo}` : '/mi-carro',
           });
-        } else if (kmSince != null && kmSince >= thr * 0.8) {
+        } else if (a.estado === 'PROXIMO') {
           add({
-            id: genId('oil_soon', m.id_vehiculo), type: 'oil_alert', priority: 'medium', read: false, createdAt: today,
-            title: `Cambio de aceite próximo — ${m.placa}`,
-            message: `${m.marca} ${m.modelo}: faltan ${(thr - kmSince).toLocaleString()} km`,
-            link: '/alertas',
+            id: genId('oil_soon', a.id_vehiculo),
+            type: 'oil_alert',
+            priority: 'medium',
+            read: false,
+            createdAt: today,
+            title: `Cambio de aceite próximo — ${a.placa}`,
+            message: `${a.marca} ${a.modelo}: faltan ${a.kmRestante.toLocaleString('es-EC')} km (toca a los ${a.proximoCambioKm.toLocaleString('es-EC')} km)${aceiteTxt}`,
+            link: canManage ? `/carros/${a.id_vehiculo}` : '/mi-carro',
           });
         }
       });
+      void carros;
 
       /* ── 2. Stock bajo mínimo o sin stock (físico y disponible) ── */
       if (canManage) {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  ArrowRight,
   ChevronDown,
   MessageCircle,
   ScanBarcode,
@@ -10,6 +11,8 @@ import {
   Calendar,
   FileText,
   Check,
+  Car,
+  User,
 } from 'lucide-react';
 import { tallerApi, type Flujo, type Recepcion, type Presupuesto } from '../../lib/tallerApi';
 import { productosApi, usuariosApi, registrosApi } from '../../lib/api';
@@ -17,7 +20,7 @@ import { useArchivoPrivadoUrl } from '../../hooks/useArchivoPrivadoUrl';
 import type { Producto, Usuario } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../components/ui/Toast';
-import { getErrorMsg, fmtDate, fmtMoney, ESTADO_REGISTRO, toIsoStr } from '../../lib/utils';
+import { getErrorMsg, fmtDate, fmtMoney, toIsoStr } from '../../lib/utils';
 import {
   filtrarSoloDigitos,
   filtrarSoloLetras,
@@ -25,9 +28,12 @@ import {
   validarSoloLetras,
 } from '../../lib/validaciones';
 import { buildOrderWhatsappUrl } from '../../lib/whatsapp';
+import { buildRecepcionPayload, parseEvidenciasList, parseHorasEstimadas } from '../../lib/ordenFormHelpers';
 import { Foto, Firma } from '../../components/taller/Evidencia';
 import { MantenimientoPredictivoSimple } from '../../components/taller/MantenimientoPredictivoSimple';
 import Button from '../../components/ui/Button';
+import Badge from '../../components/ui/Badge';
+import { OrderProgressBar, OrderStatusBadge, StateBlock } from '../../components/ui/WorkshopUI';
 
 const TABS = [
   ['recepcion', 'Recepción'],
@@ -96,18 +102,7 @@ function EvidenciaItem({ raw, idx }: { raw: string; idx: number }) {
 }
 
 function ImageList({ data }: { data?: string | string[] }) {
-  let list: string[] = [];
-  if (Array.isArray(data)) {
-    list = data;
-  } else if (data) {
-    try {
-      const parsed = JSON.parse(data);
-      list = Array.isArray(parsed) ? parsed : [];
-    } catch {
-      list = data.split(',').map(s => s.trim());
-    }
-  }
-  const valid = list.filter(x => /^(https?:|\/static\/|\/api\/archivos\/|data:image)/.test(x));
+  const valid = parseEvidenciasList(data);
   if (!valid.length) return null;
   return (
     <div className="flex flex-wrap gap-2">
@@ -239,18 +234,16 @@ export default function OrdenPage() {
     }
   };
 
-  if (loading) return <p role="status" className="py-8 text-sm opacity-70">Cargando orden…</p>;
+  if (loading) return <StateBlock kind="loading" title="Cargando detalle de la orden…" />;
   if (error || !flow) {
     return (
-      <div role="alert" className="space-y-3 py-6">
-        <p className="text-sm font-medium">{error || 'Orden no disponible'}</p>
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={load}>Reintentar</Button>
-          <Link to="/dashboard" className="inline-flex items-center px-3 py-2 text-sm underline">
-            Volver
-          </Link>
-        </div>
-      </div>
+      <StateBlock
+        kind="error"
+        title="No pudimos cargar esta orden"
+        description={error || 'La orden no está disponible o no tienes permisos para verla.'}
+        actionLabel="Reintentar"
+        onAction={load}
+      />
     );
   }
 
@@ -277,7 +270,11 @@ export default function OrdenPage() {
   };
 
   const doneCount = Object.values(doneSteps).filter(Boolean).length;
-  const progressPct = Math.round((doneCount / TABS.length) * 100);
+  const nextPendingTab = TABS.find(([key]) => !doneSteps[key]);
+  const pagoBadgeVariant =
+    r.estado_pago === 'PAGADO' ? 'success' : r.estado_pago === 'PARCIAL' ? 'info' : 'warning';
+  const pagoLabel =
+    r.estado_pago === 'PAGADO' ? 'Pagado' : r.estado_pago === 'PARCIAL' ? 'Abono parcial' : 'Pago pendiente';
 
   const agregarSugerenciaDiagnostico = (texto: string) => {
     setDiagObs(prev => {
@@ -300,90 +297,132 @@ export default function OrdenPage() {
     );
 
   return (
-    <div className="space-y-4 pb-10">
-      {/* Volver */}
-      <Link
-        to={staff ? '/registros' : '/portal'}
-        className="inline-flex items-center gap-1.5 text-sm font-semibold opacity-75 hover:opacity-100"
-      >
-        <ArrowLeft size={15} /> {staff ? 'Órdenes' : 'Mi portal'}
-      </Link>
+    <div className="space-y-5 pb-10">
+      {/* Breadcrumb discreto */}
+      <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+        <Link
+          to={staff ? '/registros' : '/portal'}
+          className="inline-flex items-center gap-1.5 font-semibold hover:text-slate-900 dark:hover:text-white"
+        >
+          <ArrowLeft size={14} /> {staff ? 'Órdenes de trabajo' : 'Mi portal'}
+        </Link>
+        <span>Etapa {doneCount} de {TABS.length} completadas</span>
+      </div>
 
-      {/* Cabecera compacta móvil */}
-      <section className="gm-card-d rounded-2xl p-4 sm:p-5 space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-black leading-tight">Orden #{r.id_registro}</h1>
-              <span className="plate-tag text-xs">{r.placa}</span>
+      {/* Cabecera completa de la orden */}
+      <section className="om-surface p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="flex items-start gap-3.5 min-w-0">
+            {r.ruta_imagen_vehiculo ? (
+              <img
+                src={r.ruta_imagen_vehiculo}
+                alt={`${r.marca_vehiculo} ${r.modelo_vehiculo}`}
+                className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-cover border border-slate-200 dark:border-white/10 shrink-0"
+              />
+            ) : (
+              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 shrink-0">
+                <Car size={24} aria-hidden="true" />
+              </div>
+            )}
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white leading-tight">
+                  Orden #{r.id_registro}
+                </h1>
+                <span className="plate-tag">{r.placa}</span>
+                <OrderStatusBadge estado={r.estado} forClient={!staff} />
+              </div>
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                {r.marca_vehiculo} {r.modelo_vehiculo} · Cliente: {r.nombre_cliente}
+              </p>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                <span className="inline-flex items-center gap-1">
+                  <User size={12} aria-hidden="true" />
+                  Responsable: <strong className="text-slate-700 dark:text-slate-200">{r.nombre_encargado || 'Por asignar'}</strong>
+                </span>
+                <span>Ingreso: {fmtDate(r.fecha)}</span>
+                {r.fecha_entrega_estimada && (
+                  <span className="inline-flex items-center gap-1">
+                    <Calendar size={12} aria-hidden="true" />
+                    Entrega est.: {fmtDate(r.fecha_entrega_estimada)}
+                    {r.horas_estimadas != null ? ` (${r.horas_estimadas} h)` : ''}
+                  </span>
+                )}
+              </div>
+              {(r.descripcion || r.tipo_servicio) && (
+                <p className="text-xs text-slate-600 dark:text-slate-300 pt-0.5">
+                  {r.descripcion || r.tipo_servicio}
+                </p>
+              )}
             </div>
-            <p className="text-sm font-medium truncate">
-              {r.nombre_cliente} · {r.marca_vehiculo} {r.modelo_vehiculo}
-            </p>
-            {(r.descripcion || r.tipo_servicio) && (
-              <p className="text-xs opacity-65 line-clamp-2">{r.descripcion || r.tipo_servicio}</p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {waUrl && (
+              <a
+                href={waUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-emerald-600 !text-white text-xs font-semibold hover:bg-emerald-700 w-full sm:w-auto transition-colors"
+              >
+                <MessageCircle size={15} /> Avisar por WhatsApp
+              </a>
             )}
           </div>
-
-          {waUrl && (
-            <a
-              href={waUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-500 w-full sm:w-auto"
-            >
-              <MessageCircle size={15} /> WhatsApp
-            </a>
-          )}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-xs">
-          <div className="rounded-xl bg-slate-100/80 dark:bg-white/[0.03] px-3 py-2">
-            <span className="block text-[10px] uppercase tracking-wider opacity-60">Estado</span>
-            <strong className="text-sm">{ESTADO_REGISTRO[r.estado]?.label}</strong>
+        {/* Resumen económico y de pago */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3 border-t border-slate-200 dark:border-white/10">
+          <div className="om-surface-alt px-3 py-2.5">
+            <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">Estado de orden</span>
+            <div className="mt-1"><OrderStatusBadge estado={r.estado} forClient={!staff} /></div>
           </div>
-          <div className="rounded-xl bg-slate-100/80 dark:bg-white/[0.03] px-3 py-2">
-            <span className="block text-[10px] uppercase tracking-wider opacity-60">Pago</span>
-            <strong className="text-sm">{r.estado_pago ?? 'PENDIENTE'}</strong>
+          <div className="om-surface-alt px-3 py-2.5">
+            <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">Estado de pago</span>
+            <div className="mt-1"><Badge variant={pagoBadgeVariant}>{pagoLabel}</Badge></div>
           </div>
-          <div className="rounded-xl bg-slate-100/80 dark:bg-white/[0.03] px-3 py-2">
-            <span className="block text-[10px] uppercase tracking-wider opacity-60">Total</span>
-            <strong className="text-sm tabular-nums">{fmtMoney(r.costo_total)}</strong>
+          <div className="om-surface-alt px-3 py-2.5">
+            <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">Total</span>
+            <strong className="block text-base font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5">
+              {fmtMoney(r.costo_total)}
+            </strong>
           </div>
-          <div className="rounded-xl bg-slate-100/80 dark:bg-white/[0.03] px-3 py-2">
-            <span className="block text-[10px] uppercase tracking-wider opacity-60">Saldo</span>
-            <strong className={`text-sm tabular-nums ${saldoPendiente > 0 ? 'text-gm-red' : 'text-emerald-600'}`}>
+          <div className="om-surface-alt px-3 py-2.5">
+            <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">Saldo pendiente</span>
+            <strong className={`block text-base font-extrabold tabular-nums mt-0.5 ${saldoPendiente > 0 ? 'text-[#C81E2B] dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
               {fmtMoney(saldoPendiente)}
             </strong>
           </div>
         </div>
 
-        {/* Barra de avance general */}
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[11px] opacity-65">
-            <span>Progreso</span>
-            <span className="font-semibold">
-              {doneCount}/{TABS.length} etapas
-            </span>
-          </div>
-          <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
-            <div
-              className="h-full rounded-full bg-gm-red transition-all duration-300"
-              style={{ width: `${Math.max(progressPct, 6)}%` }}
-            />
-          </div>
+        {/* Línea de progreso real de los 4 estados */}
+        <div className="pt-1">
+          <OrderProgressBar estado={r.estado} forClient={!staff} />
         </div>
 
-        {(r.fecha_entrega_estimada || r.horas_estimadas != null) && (
-          <p className="text-xs opacity-70 flex items-center gap-1.5">
-            <Calendar size={12} />
-            Entrega: {r.fecha_entrega_estimada ? fmtDate(r.fecha_entrega_estimada) : 'Sin fecha'}
-            {r.horas_estimadas != null ? ` · ${r.horas_estimadas} h` : ''}
-          </p>
+        {/* Siguiente paso claro para el usuario */}
+        {!closed && nextPendingTab && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-[#FDF2F2] dark:bg-[#C81E2B]/15 border border-[#F5C2C7] dark:border-[#C81E2B]/35">
+            <p className="text-xs sm:text-sm text-slate-800 dark:text-slate-100">
+              <span className="font-bold text-[#A11520] dark:text-red-300">Siguiente paso: </span>
+              Completar la etapa de <strong>{nextPendingTab[1]}</strong>.
+            </p>
+            {tab !== nextPendingTab[0] && (
+              <button
+                type="button"
+                onClick={() => setTab(nextPendingTab[0])}
+                className="inline-flex items-center gap-1 text-xs font-bold text-[#C81E2B] dark:text-red-300 hover:underline"
+              >
+                Ir a {nextPendingTab[1]} <ArrowRight size={13} />
+              </button>
+            )}
+          </div>
         )}
 
         {r.revision_estado && (
-          <p className="text-xs font-semibold text-amber-600">Estado histórico pendiente de revisión.</p>
+          <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+            Estado histórico pendiente de revisión.
+          </p>
         )}
       </section>
 
@@ -405,11 +444,16 @@ export default function OrdenPage() {
                 onSubmit={e => {
                   e.preventDefault();
                   const v = values(e.currentTarget);
+                  const horas = parseHorasEstimadas(v.horas_estimadas);
+                  if (!horas.ok) {
+                    toast.error(horas.error || 'Las horas estimadas deben ser mayores a 0');
+                    return;
+                  }
                   run(
                     () =>
                       registrosApi.actualizarEstimacion(orderId, {
                         fecha_entrega_estimada: v.fecha_entrega_estimada || null,
-                        horas_estimadas: v.horas_estimadas !== '' ? Number(v.horas_estimadas) : null,
+                        horas_estimadas: horas.value,
                       }),
                     'Estimación guardada',
                   );
@@ -430,7 +474,7 @@ export default function OrdenPage() {
                   <input
                     type="number"
                     name="horas_estimadas"
-                    min={0}
+                    min={0.5}
                     step={0.5}
                     defaultValue={r.horas_estimadas ?? ''}
                     placeholder="Ej. 4"
@@ -557,13 +601,12 @@ export default function OrdenPage() {
         </details>
       )}
 
-      {/* Pestañas de etapas — scroll horizontal táctil */}
+      {/* Pestañas de etapas numeradas — scroll horizontal táctil */}
       <nav
-        className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1"
-        style={{ scrollbarWidth: 'none' }}
+        className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 no-scrollbar"
         aria-label="Etapas de la orden"
       >
-        {TABS.map(([key, label]) => {
+        {TABS.map(([key, label], idx) => {
           const active = tab === key;
           const isDone = doneSteps[key];
           return (
@@ -572,18 +615,24 @@ export default function OrdenPage() {
               type="button"
               aria-current={active ? 'step' : undefined}
               onClick={() => setTab(key)}
-              className={`inline-flex items-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap border transition-all shrink-0 ${
+              className={`inline-flex items-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap border transition-colors shrink-0 ${
                 active
-                  ? 'bg-gm-red text-white border-gm-red shadow-sm'
-                  : 'gm-card-d hover:border-gm-red/40'
+                  ? 'bg-[#C81E2B] !text-white border-[#C81E2B]'
+                  : isDone
+                    ? 'bg-emerald-50/70 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200 hover:border-emerald-400'
+                    : 'bg-white dark:bg-[#161B24] border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-white/25'
               }`}
             >
-              {isDone && (
+              {isDone ? (
                 <Check
-                  size={13}
-                  className={active ? 'text-white' : 'text-emerald-500'}
+                  size={14}
+                  className={active ? 'text-white' : 'text-emerald-700 dark:text-emerald-400'}
                   aria-hidden="true"
                 />
+              ) : (
+                <span className={`text-[11px] font-bold ${active ? 'text-white/90' : 'text-slate-400'}`}>
+                  {idx + 1}.
+                </span>
               )}
               {label}
             </button>
@@ -611,16 +660,16 @@ export default function OrdenPage() {
                 const formData = new FormData(e.currentTarget);
                 const v = Object.fromEntries(formData) as Record<string, string>;
                 const sinDanos = formData.get('sin_danos_previos') === 'on';
-                const payload = {
-                  ...recDraft,
-                  ...v,
-                  sin_danos_previos: sinDanos,
-                  id_registro: orderId,
-                  id_vehiculo: r.id_vehiculo,
-                  id_encargado: r.id_encargado || undefined,
-                  kilometraje: Number(v.kilometraje),
-                  crear_orden_automatica: false,
-                };
+                const payload = buildRecepcionPayload({
+                  isUpdate: Boolean(rec),
+                  isAdmin,
+                  orderId,
+                  idVehiculo: r.id_vehiculo,
+                  ordenIdEncargado: r.id_encargado,
+                  formValues: v,
+                  sinDanosPrevios: sinDanos,
+                  draft: recDraft,
+                });
                 run(
                   () => (rec ? tallerApi.actualizarRecepcion(rec.id_recepcion, payload) : tallerApi.recepcion(payload)),
                   'Recepción guardada',
@@ -707,9 +756,13 @@ export default function OrdenPage() {
       {/* 2. DIAGNÓSTICO */}
       {tab === 'diagnostico' && (
         <div className="space-y-4">
-          {/* Predictivo simple de mantenimiento (aceite, filtros, frenos, etc.) */}
+          {/* Control de aceite de motor del vehículo */}
           <MantenimientoPredictivoSimple
             idVehiculo={r.id_vehiculo}
+            placa={r.placa}
+            kmActual={rec?.kilometraje ?? r.kilometraje ?? 0}
+            idRegistro={orderId}
+            canEditAceite={canWork}
             onAgregarSugerencia={canWork && r.estado < 2 && receptionReady ? agregarSugerenciaDiagnostico : undefined}
           />
 
@@ -1200,13 +1253,18 @@ export default function OrdenPage() {
                   e.preventDefault();
                   const form = e.currentTarget;
                   const v = values(form);
+                  const horas = parseHorasEstimadas(v.horas);
+                  if (!horas.ok) {
+                    toast.error(horas.error || 'Las horas estimadas deben ser mayores a 0');
+                    return;
+                  }
                   run(
                     () =>
                       tallerApi.crearTrabajo(orderId, {
                         titulo: v.titulo,
                         descripcion: v.descripcion || null,
                         tipo: v.tipo,
-                        horas_estimadas: v.horas ? Number(v.horas) : null,
+                        horas_estimadas: horas.value,
                       }),
                     'Tarea agregada',
                   ).then(ok => {
@@ -1248,12 +1306,14 @@ export default function OrdenPage() {
                     Reservar repuestos
                   </Button>
                 )}
-                <Link
-                  className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-xl border border-orange-500/40 bg-orange-500/10 text-orange-600 dark:text-orange-400 text-xs font-bold hover:bg-orange-500/20"
-                  to={`/inventario/escaneo?orden=${orderId}&tipo=salida`}
-                >
-                  <ScanBarcode size={15} /> Escanear salida
-                </Link>
+                {isAdmin && (
+                  <Link
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-xl border border-orange-500/40 bg-orange-500/10 text-orange-600 dark:text-orange-400 text-xs font-bold hover:bg-orange-500/20"
+                    to={`/inventario/escaneo?orden=${orderId}&tipo=salida`}
+                  >
+                    <ScanBarcode size={15} /> Escanear salida
+                  </Link>
+                )}
                 {isAdmin && (
                   <Link
                     className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-xl border border-sky-500/40 bg-sky-500/10 text-sky-600 dark:text-sky-400 text-xs font-bold hover:bg-sky-500/20"

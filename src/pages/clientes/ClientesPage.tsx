@@ -6,7 +6,8 @@ import { VEHICLE_TYPES } from '../../lib/constants';
    ───────────────────────────────────────────── */
 
 import { useEffect, useState, useCallback, useMemo } from 'react';
-import { Search, Users, Phone, MapPin, Mail, ChevronRight, Wrench, ArrowLeft, CreditCard, TrendingUp, Calendar, Car, Activity, CheckCircle, Clock, Package, ChevronDown, ChevronUp, Gauge, Send, Edit3, UserPlus, Eye, EyeOff } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Search, Users, Phone, MapPin, Mail, ChevronRight, Wrench, ArrowLeft, CreditCard, TrendingUp, Calendar, Car, Activity, CheckCircle, Clock, Package, ChevronDown, ChevronUp, Gauge, Send, Edit3, UserPlus, Eye, EyeOff, X } from 'lucide-react';
 import { safeFromTo } from '../../hooks/useGsap';
 import {
   usuariosApi, registrosApi, carrosApi,
@@ -14,7 +15,7 @@ import {
 } from '../../lib/api';
 import { useToast } from '../../components/ui/Toast';
 import { useAuth } from '../../contexts/AuthContext';
-import { fmtDate, fmtMoney, ESTADO_REGISTRO, extractPhone, extractCedula, initials, toIsoStr, getErrorMsg } from '../../lib/utils';
+import { fmtDate, fmtMoney, extractPhone, extractCedula, initials, toIsoStr, getErrorMsg } from '../../lib/utils';
 import {
   evaluarContrasenaFuerte,
   filtrarCelularEc,
@@ -30,7 +31,11 @@ import {
   validarUsuario,
 } from '../../lib/validaciones';
 import PasswordStrengthMeter from '../../components/ui/PasswordStrengthMeter';
+import { PageHeader, StateBlock, OrderStatusBadge } from '../../components/ui/WorkshopUI';
 import { imagenCarro } from '../../lib/fotos';
+import { matchesSearch } from '../../lib/search';
+import { paginateItems } from '../../lib/pagination';
+import Pagination from '../../components/ui/Pagination';
 import { cleanDescripcion, detalleKind } from '../../lib/detalles';
 import type { Usuario, Carro, Factura, DetalleFactura } from '../../types';
 import Badge from '../../components/ui/Badge';
@@ -53,8 +58,6 @@ interface Reg {
   detalles?: DetalleFactura[];
 }
 
-type BV = 'warning' | 'info' | 'success' | 'purple' | 'teal' | 'default';
-const VARIANT_MAP: Record<number, BV> = { 0: 'warning', 1: 'info', 2: 'success', 3: 'purple', 4: 'teal' };
 type DetailTab = 'servicios' | 'carros' | 'compras';
 
 /* ═══ HELPERS ═════════════════════════════════ */
@@ -85,15 +88,23 @@ function getRolName(roles: unknown[] | null | undefined): string {
 
 /* ═══ COMPONENTES PEQUEÑOS ════════════════════ */
 function Avatar({ name, size = 'md' }: { name: string; size?: 'sm' | 'md' | 'lg' | 'xl' }) {
-  const palette: [string, string][] = [
-    ['#3B82F6', '#1D4ED8'], ['#8B5CF6', '#6D28D9'], ['#10B981', '#047857'],
-    ['#F59E0B', '#B45309'], ['#E11428', '#9E0E1B'], ['#06B6D4', '#0E7490'],
+  const tones = [
+    'bg-slate-100 text-slate-700 border-slate-200/90 dark:bg-slate-800 dark:text-slate-200 dark:border-white/10',
+    'bg-blue-50 text-blue-700 border-blue-200/70 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-400/20',
+    'bg-emerald-50 text-emerald-700 border-emerald-200/70 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-400/20',
+    'bg-amber-50 text-amber-800 border-amber-200/70 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-400/20',
+    'bg-rose-50 text-rose-700 border-rose-200/70 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-400/20',
+    'bg-indigo-50 text-indigo-700 border-indigo-200/70 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-400/20',
   ];
-  const [bg, bd] = palette[name.charCodeAt(0) % palette.length];
-  const sz = { sm: 'w-9 h-9 text-xs', md: 'w-11 h-11 text-sm', lg: 'w-14 h-14 text-base', xl: 'w-16 h-16 text-lg' }[size];
+  const tone = tones[(name?.charCodeAt(0) || 0) % tones.length];
+  const sz = {
+    sm: 'w-9 h-9 text-xs rounded-lg',
+    md: 'w-11 h-11 text-sm rounded-xl',
+    lg: 'w-14 h-14 text-base rounded-xl',
+    xl: 'w-16 h-16 text-lg rounded-2xl',
+  }[size];
   return (
-    <div className={`${sz} rounded-2xl flex items-center justify-center font-black shrink-0 select-none`}
-      style={{ background: `${bg}30`, border: `2px solid ${bd}60`, color: bg }}>
+    <div className={`${sz} ${tone} border flex items-center justify-center font-bold shrink-0 select-none tracking-tight`}>
       {initials(name)}
     </div>
   );
@@ -213,50 +224,63 @@ function HistoryPanel({ client, regs, carros, facturas, canEdit, onBack, onEdit 
                     </span>
                   )}
                   {(phone || client.telefono) && (
-                    <span className="flex items-center gap-1.5 text-[12px]">
-                      <Phone size={11} className="text-gm-red" />
-                      <span className="font-mono font-black dark:text-white/85 text-slate-900/85 tracking-widest">{client.telefono || phone}</span>
-                    </span>
+                    <a
+                      href={`tel:${client.telefono || phone}`}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                    >
+                      <Phone size={12} />
+                      <span className="font-mono">{client.telefono || phone}</span>
+                    </a>
                   )}
                   {client.direccion && (
-                    <span className="flex items-center gap-1.5 text-[12px]">
-                      <MapPin size={11} className="text-gm-red" />
-                      <span className="dark:text-white/85 text-slate-900/85">{client.direccion}</span>
+                    <span className="flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300">
+                      <MapPin size={12} className="text-slate-400" />
+                      <span>{client.direccion}</span>
                     </span>
                   )}
                   {!cedula && !phone && !client.telefono && !client.direccion && (
-                    <span className="text-[11px] dark:text-white/25 text-slate-900/25 italic">Sin datos de contacto registrados</span>
+                    <span className="text-xs text-slate-500 italic">Sin datos de contacto registrados</span>
                   )}
                 </div>
               </div>
             </div>
           </div>
 
-          {/* KPIs */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-5 pt-5 border-t border-white/[0.05]">
-            <StatChip icon={Wrench} label="Servicios" value={regs.length} color="#E11428" />
-            <StatChip icon={CheckCircle} label="Completos" value={done} color="#10B981" />
-            <StatChip icon={Clock} label="Pendientes" value={pending} color="#F59E0B" />
-            <StatChip icon={TrendingUp} label="Gastado" value={fmtMoney(total)} color="#8B5CF6" />
+          {/* KPIs en 4 columnas reales */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 pt-5 border-t border-slate-200 dark:border-white/10">
+            <StatChip icon={Wrench} label="Servicios" value={regs.length} color="#C81E2B" />
+            <StatChip icon={CheckCircle} label="Completos" value={done} color="#15803D" />
+            <StatChip icon={Clock} label="Pendientes" value={pending} color="#B45309" />
+            <StatChip icon={TrendingUp} label="Gastado" value={fmtMoney(total)} color="#1D4ED8" />
           </div>
         </div>
       </div>
 
-      {/* Tab bar */}
-      <div className="flex gap-1.5 overflow-x-auto pb-1" style={{ scrollbarWidth: 'none' }}>
+      {/* Pestañas limpias con buen contraste */}
+      <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
         {TABS.map(t => (
-          <button key={t.id}
+          <button
+            key={t.id}
+            type="button"
             onClick={() => setTab(t.id)}
-            className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12px] font-black whitespace-nowrap transition-all ${tab === t.id
-              ? 'bg-gm-red text-white shadow-lg'
-              : 'dark:text-white/40 text-slate-900/40 hover:dark:text-white/70 text-slate-900/70 border border-white/[0.07]'
-              }`}
-            style={tab !== t.id ? { background: 'rgba(255,255,255,0.03)' } : {}}>
-            <t.icon size={12} />
+            className={`inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap border transition-colors ${
+              tab === t.id
+                ? 'bg-[#C81E2B] !text-white border-[#C81E2B]'
+                : 'bg-white dark:bg-[#161B24] border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:border-slate-300'
+            }`}
+          >
+            <t.icon size={14} />
             {t.label}
             {t.count !== undefined && (
-              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${tab === t.id ? 'bg-white/20 text-white' : 'bg-white/[0.08] text-white/35'
-                }`}>{t.count}</span>
+              <span
+                className={`px-1.5 py-0.5 rounded text-[11px] font-bold ${
+                  tab === t.id
+                    ? 'bg-white/20 text-white'
+                    : 'bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-300'
+                }`}
+              >
+                {t.count}
+              </span>
             )}
           </button>
         ))}
@@ -265,59 +289,70 @@ function HistoryPanel({ client, regs, carros, facturas, canEdit, onBack, onEdit 
       {/* ── Tab: SERVICIOS ── */}
       {tab === 'servicios' && (
         <div>
-          <p className="text-[10px] tracking-[0.3em] uppercase dark:text-white/20 text-slate-900/20 font-black mb-3 flex items-center gap-2">
-            <Activity size={10} className="text-gm-red" />
-            Historial de servicios ({regs.length})
+          <p className="text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold mb-3 flex items-center gap-2">
+            <Activity size={13} className="text-[#C81E2B]" />
+            Historial de órdenes ({regs.length})
           </p>
           {regs.length === 0 ? (
-            <div className="gm-card-d rounded-2xl py-16 text-center">
-              <Wrench size={28} className="mx-auto dark:text-white/10 text-slate-900/10 mb-3" />
-              <p className="dark:text-white/25 text-slate-900/25 text-sm">Sin registros de servicio aún</p>
-            </div>
+            <StateBlock
+              kind="empty"
+              icon={Wrench}
+              title="Sin órdenes registradas"
+              description="Cuando este cliente ingrese un vehículo al taller, aquí aparecerá todo su historial."
+            />
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {regs.map((r, i) => {
-                const est = ESTADO_REGISTRO[r.estado] ?? ESTADO_REGISTRO[0];
-                const v = VARIANT_MAP[r.estado] ?? 'default';
+                const orderId = r.id;
                 return (
-                  <div key={r.id || i}
-                    className="gm-card-d rounded-2xl p-4 flex items-center gap-4 hover:border-white/[0.10] transition-all">
-                    <div className="w-8 h-8 rounded-xl shrink-0 flex items-center justify-center text-[11px] font-black"
-                      style={{ background: 'rgba(225,20,40,0.1)', color: '#E11428', border: '1px solid rgba(225,20,40,0.2)' }}>
-                      {regs.length - i}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="text-[13px] font-bold dark:text-white/85 text-slate-900/85">{r.tipo_servicio || 'Servicio'}</p>
-                        {r.placa && <span className="plate-tag py-0 text-[10px]">{r.placa}</span>}
+                  <div
+                    key={orderId || i}
+                    className="om-surface p-4 flex flex-col sm:flex-row sm:items-center gap-3"
+                  >
+                    <div className="flex items-start gap-3 flex-1 min-w-0">
+                      <div className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center text-xs font-bold bg-[#FDF2F2] dark:bg-[#C81E2B]/15 text-[#C81E2B] dark:text-red-300 border border-[#F5C2C7] dark:border-[#C81E2B]/30">
+                        {regs.length - i}
                       </div>
-                      <div className="flex items-center gap-3 mt-0.5 flex-wrap text-[11px] dark:text-white/30 text-slate-900/30">
-                        <span className="flex items-center gap-1"><Calendar size={9} />{fmtDate(r.fecha)}</span>
-                        {r.kilometraje ? <span className="flex items-center gap-1"><Car size={9} />{r.kilometraje.toLocaleString('es-EC')} km</span> : null}
-                        {r.descripcion ? <span className="italic truncate max-w-[160px]">{r.descripcion}</span> : null}
-                      </div>
-                      {r.descripcion ? (
-                        <p className="text-[11px] dark:text-white/35 text-slate-900/35 mt-1 leading-relaxed">{r.descripcion}</p>
-                      ) : null}
-                      {r.detalles && r.detalles.length > 0 && (
-                        <div className="mt-2 space-y-1">
-                          {r.detalles.map((d, idx) => {
-                            const kind = detalleKind(d);
-                            const color = kind === 'descuento' ? 'text-emerald-400' : kind === 'repuesto' ? 'text-amber-400' : 'text-blue-400';
-                            return (
-                              <div key={d.idDetalleFactura ?? d.id_detalle ?? idx} className="flex items-center gap-2 text-[11px] dark:text-white/45 text-slate-900/45">
-                                <span className={`font-black uppercase ${color}`}>{kind === 'descuento' ? 'Cupón' : kind === 'repuesto' ? 'Rep.' : 'MO'}</span>
-                                <span className="flex-1 min-w-0 truncate">{cleanDescripcion(d.descripcion) || 'Detalle'}</span>
-                                <span className="tabular-nums dark:text-white/55 text-slate-900/55">{fmtMoney(Number(d.subtotal ?? 0))}</span>
-                              </div>
-                            );
-                          })}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="text-sm font-bold text-slate-900 dark:text-white">{r.tipo_servicio || 'Servicio'}</p>
+                          {r.placa && <span className="plate-tag">{r.placa}</span>}
                         </div>
-                      )}
+                        <div className="flex items-center gap-3 mt-1 flex-wrap text-xs text-slate-500 dark:text-slate-400">
+                          <span className="inline-flex items-center gap-1"><Calendar size={11} />{fmtDate(r.fecha)}</span>
+                          {r.kilometraje ? <span className="inline-flex items-center gap-1"><Car size={11} />{r.kilometraje.toLocaleString('es-EC')} km</span> : null}
+                        </div>
+                        {r.descripcion ? (
+                          <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">{r.descripcion}</p>
+                        ) : null}
+                        {r.detalles && r.detalles.length > 0 && (
+                          <div className="mt-2 space-y-1">
+                            {r.detalles.map((d, idx) => {
+                              const kind = detalleKind(d);
+                              const color = kind === 'descuento' ? 'text-emerald-700 dark:text-emerald-400' : kind === 'repuesto' ? 'text-amber-700 dark:text-amber-400' : 'text-blue-700 dark:text-blue-400';
+                              return (
+                                <div key={d.idDetalleFactura ?? d.id_detalle ?? idx} className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                                  <span className={`font-bold uppercase text-[11px] ${color}`}>{kind === 'descuento' ? 'Desc.' : kind === 'repuesto' ? 'Rep.' : 'MO'}</span>
+                                  <span className="flex-1 min-w-0 truncate">{cleanDescripcion(d.descripcion) || 'Detalle'}</span>
+                                  <span className="tabular-nums font-medium">{fmtMoney(Number(d.subtotal ?? 0))}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-3 shrink-0">
-                      <Badge variant={v} dot>{est.label}</Badge>
-                      <p className="text-sm font-bold dark:text-white/75 text-slate-900/75 tabular-nums">{fmtMoney(r.costo_total)}</p>
+                    <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-white/10">
+                      <OrderStatusBadge estado={r.estado} />
+                      <p className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">{fmtMoney(r.costo_total)}</p>
+                      {orderId ? (
+                        <Link
+                          to={`/ordenes/${orderId}`}
+                          className="text-xs font-semibold text-[#C81E2B] dark:text-red-400 hover:underline whitespace-nowrap"
+                        >
+                          Ver orden →
+                        </Link>
+                      ) : null}
                     </div>
                   </div>
                 );
@@ -481,8 +516,8 @@ function HistoryPanel({ client, regs, carros, facturas, canEdit, onBack, onEdit 
 }
 
 /* ═══ TARJETA CLIENTE ═════════════════════════ */
-function ClienteCard({ client, regs, onSelect }: {
-  client: Usuario; regs: Reg[];
+function ClienteCard({ client, regs, carros, onSelect }: {
+  client: Usuario; regs: Reg[]; carros: Carro[];
   onSelect: () => void;
 }) {
   const phone = client.telefono ?? extractPhone(client.descripcion);
@@ -491,117 +526,138 @@ function ClienteCard({ client, regs, onSelect }: {
   const last = regs[0] ?? null;
 
   return (
-    <div
+    <article
+      role="button"
+      tabIndex={0}
       onClick={onSelect}
-      className="gm-card-d rounded-2xl overflow-hidden flex flex-col cursor-pointer group"
-      style={{ transition: 'border-color 200ms, box-shadow 200ms, transform 200ms' }}
+      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(); } }}
+      className="h-full flex flex-col bg-white dark:bg-[#161B24] border border-slate-200/90 dark:border-white/10 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-slate-300 dark:hover:border-white/20 hover:shadow-[0_8px_24px_-12px_rgba(15,23,42,0.16)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C81E2B]/40 transition-all duration-200 cursor-pointer group overflow-hidden"
     >
-      <div className="h-[2px] bg-gradient-to-r from-gm-red/40 via-gm-red/20 to-transparent group-hover:from-gm-red/70 transition-all duration-300" />
-
       <div className="p-5 flex flex-col gap-4 flex-1">
-        {/* Header */}
+        {/* Cabecera */}
         <div className="flex items-start gap-3">
           <Avatar name={client.nombre_completo} />
           <div className="flex-1 min-w-0">
-            <p className="text-[14px] font-black dark:text-white/90 text-slate-900/90 truncate">{client.nombre_completo}</p>
-            <p className="text-[11px] dark:text-white/30 text-slate-900/30 mt-0.5">@{client.nombre_usuario}</p>
-            <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
-              <Badge variant="success">Cliente</Badge>
-              {regs.length > 0 && (
-                <span className="text-[10px] px-1.5 py-0.5 rounded-full font-bold bg-gm-red/10 border border-gm-red/20 text-gm-red">
-                  {regs.length} visita{regs.length !== 1 ? 's' : ''}
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="text-[15px] font-bold text-slate-900 dark:text-white leading-snug truncate">
+                {client.nombre_completo}
+              </h3>
+              {regs.length > 0 ? (
+                <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-red-50 text-[#C81E2B] border border-red-200/70 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/25">
+                  {regs.length} {regs.length === 1 ? 'visita' : 'visitas'}
+                </span>
+              ) : (
+                <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-600 dark:bg-white/[0.06] dark:text-slate-400">
+                  Nuevo
                 </span>
               )}
             </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+              @{client.nombre_usuario}
+              {client.ciudad ? ` · ${client.ciudad}` : ''}
+            </p>
           </div>
         </div>
 
-        {/* Info pública */}
-        <div className="space-y-1">
-          <div className="flex items-center gap-2 text-[12px] dark:text-white/40 text-slate-900/40">
-            <Mail size={11} className="dark:text-white/20 text-slate-900/20 shrink-0" />
-            <span className="truncate">{client.correo}</span>
+        {/* Datos de contacto */}
+        <div className="space-y-2 text-[13px]">
+          <div className="flex items-center gap-2.5 text-slate-600 dark:text-slate-300">
+            <Mail size={14} className="text-slate-400 dark:text-slate-500 shrink-0" aria-hidden="true" />
+            <span className="truncate">{client.correo || 'Sin correo'}</span>
           </div>
-          {client.ciudad && (
-            <div className="flex items-center gap-2 text-[12px] dark:text-white/40 text-slate-900/40">
-              <MapPin size={11} className="dark:text-white/20 text-slate-900/20 shrink-0" />
-              <span>{client.ciudad}</span>
+
+          <div className="grid grid-cols-2 gap-2 pt-0.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <Phone size={14} className="text-slate-400 dark:text-slate-500 shrink-0" aria-hidden="true" />
+              <span className={`truncate tabular-nums ${phone ? 'font-medium text-slate-800 dark:text-slate-100' : 'text-xs text-slate-400 dark:text-slate-500'}`}>
+                {phone || 'Sin teléfono'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 min-w-0">
+              <CreditCard size={14} className="text-slate-400 dark:text-slate-500 shrink-0" aria-hidden="true" />
+              <span className={`truncate tabular-nums ${cedula ? 'font-medium text-slate-800 dark:text-slate-100' : 'text-xs text-slate-400 dark:text-slate-500'}`}>
+                {cedula || 'Sin cédula'}
+              </span>
+            </div>
+          </div>
+
+          {carros.length > 0 && (
+            <div className="flex items-center gap-1.5 flex-wrap pt-1">
+              {carros.slice(0, 2).map(c => (
+                <span
+                  key={c.id_vehiculo}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/80 dark:bg-white/[0.06] dark:text-slate-200 dark:border-white/10"
+                >
+                  <Car size={11} className="text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                  <span className="font-mono tracking-wide">{c.placa}</span>
+                </span>
+              ))}
+              {carros.length > 2 && (
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  +{carros.length - 2} más
+                </span>
+              )}
             </div>
           )}
         </div>
 
-        {/* Datos de contacto */}
-        <div className="border-t border-white/[0.04] pt-3">
-          <div className="space-y-1">
-            {cedula && (
-              <div className="flex items-center gap-2 text-[12px]">
-                <CreditCard size={11} className="text-gm-red shrink-0" />
-                <span className="dark:text-white/35 text-slate-900/35">C.I.</span>
-                <span className="font-mono font-black dark:text-white/85 text-slate-900/85 tracking-widest">{cedula}</span>
-              </div>
-            )}
-            {phone && (
-              <div className="flex items-center gap-2 text-[12px]">
-                <Phone size={11} className="text-gm-red shrink-0" />
-                <span className="font-mono font-black dark:text-white/85 text-slate-900/85 tracking-widest">{phone}</span>
-              </div>
-            )}
-            {!cedula && !phone && (
-              <p className="text-[11px] dark:text-white/20 text-slate-900/20 italic">Sin datos de contacto registrados</p>
-            )}
-          </div>
-        </div>
-
-        {/* Stats */}
-        {regs.length > 0 && (
-          <div className="grid grid-cols-2 gap-2 border-t border-white/[0.04] pt-3">
-            <div className="text-center rounded-xl py-2 bg-white/[0.025] border border-white/[0.04]">
-              <p className="text-[15px] font-black dark:text-white/75 text-slate-900/75">{regs.length}</p>
-              <p className="text-[10px] dark:text-white/25 text-slate-900/25 uppercase tracking-wider">Visitas</p>
+        {/* Resumen uniforme (misma altura en todas las cards) */}
+        <div className="mt-auto pt-3 border-t border-slate-100 dark:border-white/[0.07] space-y-3">
+          <div className="grid grid-cols-3 divide-x divide-slate-200/80 dark:divide-white/10 rounded-lg bg-slate-50/90 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.07] py-2">
+            <div className="px-2 text-center">
+              <p className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">{carros.length}</p>
+              <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">Vehículos</p>
             </div>
-            <div className="text-center rounded-xl py-2 bg-gm-red/[0.06] border border-gm-red/[0.12]">
-              <p className="text-[15px] font-black text-gm-red">{fmtMoney(total)}</p>
-              <p className="text-[10px] dark:text-white/25 text-slate-900/25 uppercase tracking-wider">Gastado</p>
+            <div className="px-2 text-center">
+              <p className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">{regs.length}</p>
+              <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">Visitas</p>
+            </div>
+            <div className="px-2 text-center">
+              <p className={`text-sm font-bold tabular-nums ${total > 0 ? 'text-[#C81E2B] dark:text-red-400' : 'text-slate-700 dark:text-slate-300'}`}>
+                {fmtMoney(total)}
+              </p>
+              <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">Total</p>
             </div>
           </div>
-        )}
 
-        {/* Footer */}
-        <div className="flex items-center justify-between mt-auto pt-1">
-          {last
-            ? <p className="text-[11px] dark:text-white/22 text-slate-900/22 flex items-center gap-1"><Clock size={9} />Última: {fmtDate(last.fecha)}</p>
-            : <p className="text-[11px] dark:text-white/20 text-slate-900/20 italic">Sin visitas aún</p>
-          }
-          <span className="flex items-center gap-1 text-[11px] text-gm-red/40 group-hover:text-gm-red font-bold transition-colors">
-            Ver detalle <ChevronRight size={11} />
-          </span>
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5 truncate">
+              <Clock size={12} className="shrink-0 text-slate-400 dark:text-slate-500" aria-hidden="true" />
+              {last ? `Última: ${fmtDate(last.fecha)}` : 'Sin visitas registradas'}
+            </span>
+            <span className="shrink-0 inline-flex items-center gap-0.5 font-semibold text-slate-700 dark:text-slate-200 group-hover:text-[#C81E2B] dark:group-hover:text-red-400 transition-colors">
+              Ver ficha
+              <ChevronRight size={14} className="transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
+            </span>
+          </div>
         </div>
       </div>
-    </div>
+    </article>
   );
 }
 
 /* ═══ SKELETON ════════════════════════════════ */
 function SkeletonCard() {
   return (
-    <div className="gm-card-d rounded-2xl p-5 space-y-4">
+    <div className="h-full bg-white dark:bg-[#161B24] border border-slate-200/90 dark:border-white/10 rounded-xl p-5 space-y-4">
       <div className="flex gap-3">
-        <div className="skeleton-d w-11 h-11 rounded-2xl shrink-0" />
-        <div className="flex-1 space-y-1.5">
-          <div className="skeleton-d h-3.5 w-36" />
-          <div className="skeleton-d h-3 w-24" />
-          <div className="skeleton-d h-5 w-16 rounded-full mt-1" />
+        <div className="skeleton-d w-11 h-11 rounded-xl shrink-0" />
+        <div className="flex-1 space-y-2 pt-0.5">
+          <div className="skeleton-d h-4 w-36 rounded" />
+          <div className="skeleton-d h-3 w-24 rounded" />
         </div>
       </div>
-      <div className="space-y-1.5">
-        <div className="skeleton-d h-3 w-44" />
-        <div className="skeleton-d h-3 w-28" />
+      <div className="space-y-2">
+        <div className="skeleton-d h-3.5 w-48 rounded" />
+        <div className="grid grid-cols-2 gap-2">
+          <div className="skeleton-d h-3.5 rounded" />
+          <div className="skeleton-d h-3.5 rounded" />
+        </div>
       </div>
-      <div className="skeleton-d h-px w-full" />
-      <div className="skeleton-d h-3 w-32" />
-      <div className="grid grid-cols-2 gap-2">
-        <div className="skeleton-d h-12 rounded-xl" />
-        <div className="skeleton-d h-12 rounded-xl" />
+      <div className="skeleton-d h-12 w-full rounded-lg" />
+      <div className="flex justify-between">
+        <div className="skeleton-d h-3 w-28 rounded" />
+        <div className="skeleton-d h-3 w-16 rounded" />
       </div>
     </div>
   );
@@ -619,6 +675,8 @@ export default function ClientesPage() {
   const [facturas, setFacturas] = useState<Factura[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(9);
   const [selected, setSelected] = useState<Usuario | null>(null);
 
   /* Edición y alta de cliente (RF-05 / RF-06) */
@@ -716,7 +774,7 @@ export default function ClientesPage() {
         usuariosApi.list(),
         registrosApi.list(),
         carrosApi.list(),
-        facturasApi.list(),
+        isAdmin ? facturasApi.list() : Promise.resolve({ data: [] as Factura[] }),
       ]);
       if (uRes.status === 'fulfilled') {
         const all = uRes.value.data as Usuario[];
@@ -734,7 +792,7 @@ export default function ClientesPage() {
       if (fRes.status === 'fulfilled') setFacturas(fRes.value.data as Factura[]);
     } catch { toast.error('Error cargando datos'); }
     finally { setLoading(false); }
-  }, [toast]);
+  }, [toast, isAdmin]);
 
   useEffect(() => {
     fetchData();
@@ -762,23 +820,24 @@ export default function ClientesPage() {
 
   /* Búsqueda */
   const filtered = useMemo(() => {
-    const q = search.toLowerCase().trim();
-    if (!q) return clientes;
+    if (!search.trim()) return clientes;
     return clientes.filter(c => {
       const cedula = c.cedula ?? extractCedula(c.descripcion) ?? '';
       const phone = c.telefono ?? extractPhone(c.descripcion) ?? '';
-      const placas = carros.filter(m => m.id_usuario === c.id_usuario).map(m => m.placa.toLowerCase());
-      return (
-        c.nombre_completo.toLowerCase().includes(q) ||
-        c.correo.toLowerCase().includes(q) ||
-        c.nombre_usuario.toLowerCase().includes(q) ||
-        cedula.includes(q) ||
-        phone.includes(q) ||
-        (c.ciudad ?? '').toLowerCase().includes(q) ||
-        placas.some(p => p.includes(q))
-      );
+      const placas = carros.filter(m => m.id_usuario === c.id_usuario).map(m => m.placa);
+      return matchesSearch(search, [
+        c.nombre_completo,
+        c.correo,
+        c.nombre_usuario,
+        cedula,
+        phone,
+        c.ciudad,
+        ...placas,
+      ]);
     });
   }, [clientes, search, carros]);
+
+  const paginated = useMemo(() => paginateItems(filtered, page, pageSize), [filtered, page, pageSize]);
 
   /* KPIs */
   const clienteNombres = useMemo(() => new Set(clientes.map(c => c.nombre_completo)), [clientes]);
@@ -949,81 +1008,78 @@ export default function ClientesPage() {
         />
       ) : (
         <>
-          {/* Header */}
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-2">
-            <div>
-              <p className="text-[10px] tracking-[0.35em] uppercase dark:text-white/20 text-slate-900/20 font-black mb-2 flex items-center gap-2">
-                <Users size={10} className="text-gm-red" /> Taller · Gestión de clientes
-              </p>
-              <h1 className="text-[1.9rem] font-black dark:text-white text-slate-900 leading-tight">Clientes</h1>
-              <p className="dark:text-white/30 text-slate-900/30 text-sm mt-1">
-                {clientes.length} clientes · {totalVisitas} visitas en total
-              </p>
-            </div>
-            {canEditClients && (
-              <Button
-                onClick={() => {
-                  setCreateErrors({});
-                  setCreateUserManual(false);
-                  setShowCreatePwd(false);
-                  setCreateForm({
-                    nombre_completo: '',
-                    nombre_usuario: '',
-                    correo: '',
-                    contrasena: '',
-                    confirmar_contrasena: '',
-                    cedula: '',
-                    telefono: '',
-                    ciudad: 'Cuenca',
-                    direccion: '',
-                  });
-                  setCreateOpen(true);
-                }}
-                icon={<UserPlus size={14} />}
-              >
-                Nuevo cliente
-              </Button>
-            )}
-          </div>
+          {/* Cabecera */}
+          <PageHeader
+            section="Trabajo diario · Clientes"
+            title="Directorio de clientes"
+            description="Encuentra rápidamente datos de contacto, vehículos asociados e historial de órdenes de cada cliente."
+            meta={<Badge variant="default">{clientes.length} clientes</Badge>}
+            actions={
+              canEditClients ? (
+                <Button
+                  onClick={() => {
+                    setCreateErrors({});
+                    setCreateUserManual(false);
+                    setShowCreatePwd(false);
+                    setCreateForm({
+                      nombre_completo: '',
+                      nombre_usuario: '',
+                      correo: '',
+                      contrasena: '',
+                      confirmar_contrasena: '',
+                      cedula: '',
+                      telefono: '',
+                      ciudad: 'Cuenca',
+                      direccion: '',
+                    });
+                    setCreateOpen(true);
+                  }}
+                  icon={<UserPlus size={15} />}
+                >
+                  Nuevo cliente
+                </Button>
+              ) : undefined
+            }
+          />
 
-          {/* KPI strip */}
-          <div className="grid grid-cols-3 gap-4">
+          {/* Resumen responsivo */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {[
-              { label: 'Total clientes', value: clientes.length, icon: Users, color: '#3B82F6' },
-              { label: 'Visitas totales', value: totalVisitas, icon: Wrench, color: '#E11428' },
-              { label: 'Activos este mes', value: visitasMes, icon: TrendingUp, color: '#10B981' },
-            ].map(({ label, value, icon: Icon, color }) => (
-              <div key={label} className="gm-card-d rounded-2xl p-5">
-                <div className="flex items-center gap-3 mb-3">
-                  <div className="w-9 h-9 rounded-xl flex items-center justify-center"
-                    style={{ background: `${color}18`, border: `1px solid ${color}28` }}>
-                    <Icon size={16} style={{ color }} />
-                  </div>
-                  <span className="text-[10px] dark:text-white/30 text-slate-900/30 font-black tracking-[0.15em] uppercase">{label}</span>
+              { label: 'Total clientes', value: clientes.length, icon: Users },
+              { label: 'Visitas registradas', value: totalVisitas, icon: Wrench },
+              { label: 'Activos este mes', value: visitasMes, icon: TrendingUp },
+            ].map(({ label, value, icon: Icon }) => (
+              <div key={label} className="metric-card flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">{label}</p>
+                  <p className="metric-num mt-1">{value}</p>
                 </div>
-                <p className="text-3xl font-black" style={{ color }}>{value}</p>
+                <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-white/[0.06] flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0">
+                  <Icon size={18} aria-hidden="true" />
+                </div>
               </div>
             ))}
           </div>
 
           {/* Búsqueda */}
-          <div className="flex items-center gap-4 flex-wrap">
-            <div className="search-d flex-1 min-w-[220px] max-w-md">
-              <Search size={14} />
+          <div className="om-surface p-3.5 flex items-center justify-between gap-3 flex-wrap">
+            <div className="search-d w-full sm:flex-1 sm:max-w-lg">
+              <Search size={15} />
               <input
                 className="gm-input-d w-full"
-                placeholder="Nombre, cédula, teléfono, correo, ciudad o placa..."
+                placeholder="Buscar por nombre, cédula, teléfono, correo o placa..."
                 value={search}
-                onChange={e => setSearch(e.target.value)}
+                onChange={e => { setSearch(e.target.value); setPage(1); }}
               />
+              {search && (
+                <button type="button" onClick={() => { setSearch(''); setPage(1); }} aria-label="Limpiar búsqueda">
+                  <X size={14} />
+                </button>
+              )}
             </div>
-            {search && (
-              <button onClick={() => setSearch('')}
-                className="text-[11px] dark:text-white/30 text-slate-900/30 hover:dark:text-white/60 text-slate-900/60 transition-colors font-semibold">
-                Limpiar
-              </button>
-            )}
-            <span className="text-[11px] dark:text-white/20 text-slate-900/20">{filtered.length} resultado(s)</span>
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+              {filtered.length} {filtered.length === 1 ? 'cliente' : 'clientes'}
+            </span>
           </div>
 
           {/* Grid */}
@@ -1032,31 +1088,48 @@ export default function ClientesPage() {
               {Array.from({ length: 6 }).map((_, i) => <SkeletonCard key={i} />)}
             </div>
           ) : filtered.length === 0 ? (
-            <div className="py-24 text-center flex flex-col items-center gap-4">
-              <div className="w-16 h-16 rounded-2xl bg-white/[0.02] border border-white/[0.04] flex items-center justify-center">
-                <Users size={26} className="dark:text-white/15 text-slate-900/15" />
-              </div>
-              <div>
-                <p className="text-sm font-bold dark:text-white/35 text-slate-900/35">
-                  {search ? 'Sin resultados para esa búsqueda' : 'No hay clientes registrados'}
-                </p>
-                <p className="text-[11px] dark:text-white/20 text-slate-900/20 mt-1">
-                  {search ? 'Prueba con nombre, cédula, teléfono o placa' : 'Registra clientes desde la sección Perfiles'}
-                </p>
-              </div>
-            </div>
+            <StateBlock
+              kind="empty"
+              icon={Users}
+              title={search ? 'Sin clientes para esa búsqueda' : 'Todavía no hay clientes registrados'}
+              description={
+                search
+                  ? 'Prueba buscando por nombre, cédula, celular o placa de su vehículo.'
+                  : 'Registra el primer cliente para asociar sus vehículos y órdenes.'
+              }
+              actionLabel={search ? 'Limpiar búsqueda' : canEditClients ? 'Nuevo cliente' : undefined}
+              onAction={
+                search
+                  ? () => setSearch('')
+                  : canEditClients
+                    ? () => setCreateOpen(true)
+                    : undefined
+              }
+            />
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-              {filtered.map(client => (
-                <div key={client.id_usuario} className="cl-card">
-                  <ClienteCard
-                    client={client}
-                    regs={regsOf(client.nombre_completo)}
-                    onSelect={() => handleSelectClient(client)}
-                  />
-                </div>
-              ))}
-            </div>
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 items-stretch">
+                {paginated.items.map(client => (
+                  <div key={client.id_usuario} className="cl-card h-full">
+                    <ClienteCard
+                      client={client}
+                      regs={regsOf(client.nombre_completo)}
+                      carros={carrosOf(client.id_usuario)}
+                      onSelect={() => handleSelectClient(client)}
+                    />
+                  </div>
+                ))}
+              </div>
+              <Pagination
+                total={filtered.length}
+                page={paginated.page}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+                pageSizeOptions={[9, 18, 36]}
+                itemLabel="clientes"
+              />
+            </>
           )}
         </>
       )}

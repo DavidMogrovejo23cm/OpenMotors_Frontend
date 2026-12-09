@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Search, X } from 'lucide-react';
 import { finanzasApi, registrosApi, type DeudaClienteItem, type DeudaClienteOrden } from '../../lib/api';
 import { ESTADO_REGISTRO, fmtMoney, fmtDate, getErrorMsg } from '../../lib/utils';
+import { matchesSearch } from '../../lib/search';
+import { paginateItems } from '../../lib/pagination';
 import { useToast } from '../../components/ui/Toast';
 import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
+import Pagination from '../../components/ui/Pagination';
 import type { RegistroDetalle } from '../../types';
 
 const PAGO_LABEL = { PENDIENTE: 'Pendiente', PARCIAL: 'Parcial', PAGADO: 'Pagado' };
@@ -19,6 +23,8 @@ export default function PagosPage() {
   const [search, setSearch] = useState('');
   const [pagoFiltro, setPagoFiltro] = useState('TODOS');
   const [trabajoFiltro, setTrabajoFiltro] = useState('TODOS');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [target, setTarget] = useState<{
     id_registro: number;
     placa: string;
@@ -50,16 +56,30 @@ export default function PagosPage() {
   const filtered = useMemo(() => registros.filter(r =>
     (pagoFiltro === 'TODOS' || r.estado_pago === pagoFiltro) &&
     (trabajoFiltro === 'TODOS' || r.estado === Number(trabajoFiltro)) &&
-    `${r.placa} ${r.nombre_cliente} ${r.tipo_servicio}`.toLowerCase().includes(search.toLowerCase().trim())
+    matchesSearch(search, [
+      r.placa,
+      r.nombre_cliente,
+      r.cliente_cedula,
+      r.cliente_telefono,
+      r.tipo_servicio,
+      r.id_registro,
+    ])
   ), [registros, pagoFiltro, trabajoFiltro, search]);
 
   const deudasFiltradas = useMemo(() => {
-    const q = search.toLowerCase().trim();
-    if (!q) return deudasClientes;
+    if (!search.trim()) return deudasClientes;
     return deudasClientes.filter(c =>
-      `${c.nombre_cliente} ${c.cedula ?? ''} ${c.ordenes.map(o => o.placa).join(' ')}`.toLowerCase().includes(q)
+      matchesSearch(search, [
+        c.nombre_cliente,
+        c.cedula,
+        c.telefono,
+        ...c.ordenes.map(o => o.placa),
+      ])
     );
   }, [deudasClientes, search]);
+
+  const ordenesPag = useMemo(() => paginateItems(filtered, page, pageSize), [filtered, page, pageSize]);
+  const deudasPag = useMemo(() => paginateItems(deudasFiltradas, page, pageSize), [deudasFiltradas, page, pageSize]);
 
   const cobrado = registros.reduce((s, r) => s + (r.monto_pagado ?? 0), 0);
   const pendiente = registros.reduce((s, r) => s + (r.saldo_pendiente ?? r.costo_total), 0);
@@ -91,14 +111,14 @@ export default function PagosPage() {
       <div className="flex rounded-xl overflow-hidden border border-slate-200 dark:border-white/10">
         <button
           type="button"
-          onClick={() => setVista('ordenes')}
+          onClick={() => { setVista('ordenes'); setPage(1); }}
           className={`px-3.5 py-2 text-xs font-bold ${vista === 'ordenes' ? 'bg-gm-red text-white' : 'opacity-65'}`}
         >
           Por órdenes
         </button>
         <button
           type="button"
-          onClick={() => setVista('deudas')}
+          onClick={() => { setVista('deudas'); setPage(1); }}
           className={`px-3.5 py-2 text-xs font-bold ${vista === 'deudas' ? 'bg-gm-red text-white' : 'opacity-65'}`}
         >
           Deudas por cliente ({deudasClientes.length})
@@ -112,14 +132,30 @@ export default function PagosPage() {
       <div className="gm-card-d rounded-xl p-5">Clientes con saldo <strong className="block text-xl">{deudasClientes.length}</strong></div>
     </div>
 
-    <div className="flex flex-wrap gap-3">
-      <label>Buscar<input className="gm-input-d block" value={search} onChange={e => setSearch(e.target.value)} placeholder="Placa, cliente o cédula" /></label>
+    <div className="flex flex-wrap items-end gap-3">
+      <div className="flex flex-col gap-1 w-full sm:w-80">
+        <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Buscar</span>
+        <div className="search-d w-full">
+          <Search size={14} />
+          <input
+            className="gm-input-d w-full"
+            value={search}
+            onChange={e => { setSearch(e.target.value); setPage(1); }}
+            placeholder="Placa, cliente, cédula o servicio..."
+          />
+          {search && (
+            <button type="button" onClick={() => { setSearch(''); setPage(1); }} aria-label="Limpiar búsqueda">
+              <X size={14} />
+            </button>
+          )}
+        </div>
+      </div>
       {vista === 'ordenes' && (
         <>
-          <label>Pago<select className="gm-input-d block" value={pagoFiltro} onChange={e => setPagoFiltro(e.target.value)}>
+          <label>Pago<select className="gm-input-d block" value={pagoFiltro} onChange={e => { setPagoFiltro(e.target.value); setPage(1); }}>
             <option value="TODOS">Todos</option>{Object.entries(PAGO_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select></label>
-          <label>Trabajo<select className="gm-input-d block" value={trabajoFiltro} onChange={e => setTrabajoFiltro(e.target.value)}>
+          <label>Trabajo<select className="gm-input-d block" value={trabajoFiltro} onChange={e => { setTrabajoFiltro(e.target.value); setPage(1); }}>
             <option value="TODOS">Todos</option>{Object.entries(ESTADO_REGISTRO).map(([v, c]) => <option key={v} value={v}>{c.label}</option>)}
           </select></label>
         </>
@@ -134,7 +170,7 @@ export default function PagosPage() {
           <div className="gm-card-d rounded-xl p-8 text-center opacity-70">
             No existen saldos pendientes registrados para la consulta actual.
           </div>
-        ) : deudasFiltradas.map(cli => (
+        ) : deudasPag.items.map(cli => (
           <div key={cli.id_cliente} className="gm-card-d rounded-xl p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-3">
               <div>
@@ -173,19 +209,39 @@ export default function PagosPage() {
             </div>
           </div>
         ))}
+        <Pagination
+          total={deudasFiltradas.length}
+          page={deudasPag.page}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          pageSizeOptions={[10, 20, 50]}
+          itemLabel="clientes con saldo"
+        />
       </div>
     ) : (
-      <div className="gm-card-d rounded-xl overflow-x-auto">
-        <table className="gm-table-d"><thead><tr><th>Orden / cliente</th><th>Trabajo</th><th>Pago</th><th>Total</th><th>Cobrado</th><th>Saldo</th><th>Acción</th></tr></thead>
-          <tbody>{filtered.map(r => <tr key={r.id_registro}>
-            <td>#{r.id_registro} · {r.placa}<small className="block">{r.nombre_cliente}</small>{r.revision_estado && <small className="block text-amber-500">Estado histórico por revisar</small>}</td>
-            <td>{ESTADO_REGISTRO[r.estado]?.label}</td><td>{PAGO_LABEL[r.estado_pago ?? 'PENDIENTE']}</td>
-            <td>{fmtMoney(r.costo_total)}</td><td>{fmtMoney(r.monto_pagado ?? 0)}</td><td>{fmtMoney(r.saldo_pendiente ?? r.costo_total)}</td>
-            <td><div className="flex flex-wrap gap-2"><Link to={`/invoice/${r.id_registro}`}>Comprobante</Link>
-              {(r.saldo_pendiente ?? r.costo_total) > 0 && <Button onClick={() => abrirModalPago(r)}>Registrar pago</Button>}
-            </div></td>
-          </tr>)}{!filtered.length && <tr><td colSpan={7}>No hay órdenes para estos filtros.</td></tr>}</tbody>
-        </table>
+      <div className="space-y-4">
+        <div className="gm-card-d rounded-xl overflow-x-auto">
+          <table className="gm-table-d"><thead><tr><th>Orden / cliente</th><th>Trabajo</th><th>Pago</th><th>Total</th><th>Cobrado</th><th>Saldo</th><th>Acción</th></tr></thead>
+            <tbody>{ordenesPag.items.map(r => <tr key={r.id_registro}>
+              <td>#{r.id_registro} · {r.placa}<small className="block">{r.nombre_cliente}</small>{r.revision_estado && <small className="block text-amber-500">Estado histórico por revisar</small>}</td>
+              <td>{ESTADO_REGISTRO[r.estado]?.label}</td><td>{PAGO_LABEL[r.estado_pago ?? 'PENDIENTE']}</td>
+              <td>{fmtMoney(r.costo_total)}</td><td>{fmtMoney(r.monto_pagado ?? 0)}</td><td>{fmtMoney(r.saldo_pendiente ?? r.costo_total)}</td>
+              <td><div className="flex flex-wrap gap-2"><Link to={`/invoice/${r.id_registro}`}>Comprobante</Link>
+                {(r.saldo_pendiente ?? r.costo_total) > 0 && <Button onClick={() => abrirModalPago(r)}>Registrar pago</Button>}
+              </div></td>
+            </tr>)}{!filtered.length && <tr><td colSpan={7}>No hay órdenes para estos filtros.</td></tr>}</tbody>
+          </table>
+        </div>
+        <Pagination
+          total={filtered.length}
+          page={ordenesPag.page}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          pageSizeOptions={[10, 20, 50]}
+          itemLabel="órdenes"
+        />
       </div>
     )}
 

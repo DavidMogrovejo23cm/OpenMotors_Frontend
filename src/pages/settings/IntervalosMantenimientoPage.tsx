@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useIntervalosStore, type ParametroMantenimiento } from '../../lib/intervalosStore';
 import { useTheme } from '../../lib/theme';
 import { useToast } from '../../components/ui/Toast';
-import { RANGOS_CC } from '../../lib/mantenimiento';
+import { RANGOS_CC, esTipoAceite } from '../../lib/mantenimiento';
 
 export default function IntervalosMantenimientoPage() {
   const navigate = useNavigate();
@@ -18,9 +18,11 @@ export default function IntervalosMantenimientoPage() {
   const [editValue, setEditValue] = useState<string>('');
   const [saving, setSaving] = useState(false);
 
-  // Group by ccMin
+  // Mostrar solo el intervalo por defecto de Aceite de motor por rango
   const grouped = RANGOS_CC.map(rango => {
-    const params = parametros.filter(p => p.ccMin === rango.ccMin && p.ccMax === (rango.ccMax || null));
+    const params = parametros.filter(
+      p => p.ccMin === rango.ccMin && p.ccMax === (rango.ccMax || null) && esTipoAceite(p.tipoMantenimiento),
+    );
     return { rango, params };
   });
 
@@ -68,8 +70,8 @@ export default function IntervalosMantenimientoPage() {
           <ChevronLeft size={20} />
         </button>
         <div>
-          <h1 className="text-xl font-black dark:text-white text-slate-900">Intervalos de Mantenimiento</h1>
-          <p className="text-xs dark:text-white/50 text-slate-900/50">Ajusta la vida útil (en km) de las piezas por cilindraje</p>
+          <h1 className="text-xl font-black dark:text-white text-slate-900">Intervalo por defecto de aceite de motor</h1>
+          <p className="text-xs dark:text-white/50 text-slate-900/50">Valor sugerido cuando el mecánico no especifica un intervalo personalizado en el cambio de aceite</p>
         </div>
       </div>
 

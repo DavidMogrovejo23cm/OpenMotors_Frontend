@@ -1,7 +1,11 @@
+/* ─────────────────────────────────────────────
+   OpenMotors — Barra de pestañas inferior móvil
+   Prioriza las tareas frecuentes en teléfono y Capacitor Android.
+   ───────────────────────────────────────────── */
+
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Home, Wrench, Car, Package, LayoutGrid, type LucideIcon } from 'lucide-react';
+import { Home, Wrench, Car, Package, LayoutGrid, Globe, type LucideIcon } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { useTheme } from '../../lib/theme';
 import { canAccessModulo } from '../../lib/utils';
 
 interface Tab {
@@ -9,57 +13,58 @@ interface Tab {
   icon: LucideIcon;
   to?: string;
   more?: boolean;
+  end?: boolean;
 }
 
 export default function MobileTabBar({ onMore }: { onMore: () => void }) {
   const { user, isAdmin, isMecanico } = useAuth();
   const loc = useLocation();
   const nav = useNavigate();
-  const [theme] = useTheme();
-  const isDark = theme === 'dark';
 
   const esClientePuro = !isAdmin && !isMecanico;
   const tabsInternos: Tab[] = [
-    { label: 'Inicio', icon: Home, to: '/dashboard' },
+    { label: 'Inicio', icon: Home, to: '/dashboard', end: true },
     ...(canAccessModulo(user?.permisos, 'registros', isAdmin, isMecanico)
-      ? [{ label: 'Ordenes', icon: Wrench, to: '/registros' } as Tab]
+      ? [{ label: 'Órdenes', icon: Wrench, to: '/registros' } as Tab]
       : []),
     ...(canAccessModulo(user?.permisos, 'carros', isAdmin, isMecanico)
       ? [{ label: 'Vehículos', icon: Car, to: '/carros' } as Tab]
       : []),
     ...(canAccessModulo(user?.permisos, 'inventario', isAdmin, isMecanico)
-      ? [{ label: 'Inventario', icon: Package, to: '/inventario' } as Tab]
+      ? [{ label: 'Inventario', icon: Package, to: '/inventario', end: true } as Tab]
       : []),
-    { label: 'Mas', icon: LayoutGrid, more: true },
+    { label: 'Más', icon: LayoutGrid, more: true },
   ];
 
   const tabs: Tab[] = esClientePuro
     ? [
-        { label: 'Inicio', icon: Home, to: '/dashboard' },
-        { label: 'Mis vehículos', icon: Car, to: '/mi-carro' },
-        { label: 'Mas', icon: LayoutGrid, more: true },
+        { label: 'Mi portal', icon: Globe, to: '/portal' },
+        { label: 'Vehículos', icon: Car, to: '/mi-carro' },
+        { label: 'Inicio', icon: Home, to: '/dashboard', end: true },
+        { label: 'Más', icon: LayoutGrid, more: true },
       ]
     : tabsInternos.slice(0, 5);
 
-  const activo = (to?: string) =>
-    !!to && (loc.pathname === to || loc.pathname.startsWith(to + '/'));
-
-  const inactiveColor = isDark ? 'rgba(255,255,255,0.42)' : 'rgba(21,21,27,0.60)';
+  const activo = (tab: Tab) => {
+    if (!tab.to) return false;
+    if (tab.end) return loc.pathname === tab.to;
+    return loc.pathname === tab.to || loc.pathname.startsWith(tab.to + '/');
+  };
 
   return (
-    <nav className="gm-tabbar" role="navigation" aria-label="Navegacion principal">
+    <nav className="gm-tabbar md:hidden" role="navigation" aria-label="Navegación principal móvil">
       {tabs.map((t) => {
-        const on = activo(t.to);
+        const on = activo(t);
         return (
           <button
             key={t.label}
             type="button"
-            className="gm-tabbar-item"
+            className={`gm-tabbar-item ${on ? 'active' : ''}`}
+            aria-current={on ? 'page' : undefined}
             onClick={() => (t.more ? onMore() : nav(t.to!))}
-            style={{ color: on ? '#FF3B47' : inactiveColor }}
           >
-            {on && <span className="gm-tabbar-ind" />}
-            <t.icon size={21} strokeWidth={on ? 2.4 : 2} />
+            {on && <span className="gm-tabbar-ind" aria-hidden="true" />}
+            <t.icon size={20} strokeWidth={on ? 2.3 : 1.9} aria-hidden="true" />
             <span className="gm-tabbar-lbl">{t.label}</span>
           </button>
         );

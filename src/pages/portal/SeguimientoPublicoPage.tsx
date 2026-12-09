@@ -1,13 +1,31 @@
 /* ─────────────────────────────────────────────
    OpenMotors — Vista pública privada de seguimiento (HU-58)
    Accesible solo con token vigente no revocado, en modo solo lectura.
+   Lenguaje sencillo y evidencias claras para el cliente.
    ───────────────────────────────────────────── */
+
 import { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Car, CheckCircle, Clock, FileText, Image as ImageIcon, Package, ShieldAlert, Wrench } from 'lucide-react';
+import {
+  ArrowLeft,
+  Car,
+  CheckCircle2,
+  Clock,
+  FileText,
+  Image as ImageIcon,
+  Package,
+  ShieldAlert,
+  Wrench,
+} from 'lucide-react';
 import { seguimientoApi, resolverUrlArchivoPrivado } from '../../lib/api';
 import { hasRouterHistory } from '../../lib/navigation';
-import { fmtMoney, getErrorMsg } from '../../lib/utils';
+import { fmtDate, fmtMoney, getErrorMsg } from '../../lib/utils';
+import Badge from '../../components/ui/Badge';
+import {
+  OrderProgressBar,
+  OrderStatusBadge,
+  getOrderStateMeta,
+} from '../../components/ui/WorkshopUI';
 
 interface SeguimientoData {
   solo_lectura: boolean;
@@ -40,6 +58,13 @@ interface SeguimientoData {
   entrega?: { fecha_entrega?: string | null; persona_recibe?: string | null; kilometraje_salida?: number | null } | null;
 }
 
+function fmtDateTime(iso?: string | null): string {
+  if (!iso) return 'Por confirmar';
+  const datePart = fmtDate(iso);
+  const timeMatch = iso.match(/T(\d{2}:\d{2})/);
+  return timeMatch ? `${datePart}, ${timeMatch[1]}` : datePart;
+}
+
 export default function SeguimientoPublicoPage() {
   const { token } = useParams();
   const navigate = useNavigate();
@@ -58,7 +83,8 @@ export default function SeguimientoPublicoPage() {
       setLoading(false);
       return;
     }
-    seguimientoApi.consultar(token)
+    seguimientoApi
+      .consultar(token)
       .then((res) => setData(res.data as SeguimientoData))
       .catch((err) => setError(getErrorMsg(err)))
       .finally(() => setLoading(false));
@@ -66,28 +92,30 @@ export default function SeguimientoPublicoPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#0c0f17] p-6">
-        <p className="text-sm text-slate-500">Cargando seguimiento de orden…</p>
+      <div className="min-h-screen flex items-center justify-center bg-[#F4F5F7] dark:bg-[#0E1117] p-6">
+        <p className="text-sm text-slate-600 dark:text-slate-400">Cargando seguimiento de tu vehículo…</p>
       </div>
     );
   }
 
   if (error || !data) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#0c0f17] p-6">
-        <div className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 text-center space-y-3">
-          <ShieldAlert size={32} className="mx-auto text-red-500" />
-          <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">Enlace no disponible</h1>
-          <p className="text-sm text-slate-500">{error ?? 'El enlace expiró o fue revocado.'}</p>
-          <div className="flex items-center justify-center gap-3 pt-1">
+      <div className="min-h-screen flex items-center justify-center bg-[#F4F5F7] dark:bg-[#0E1117] p-6">
+        <div className="max-w-md w-full om-surface p-6 text-center space-y-3">
+          <ShieldAlert size={34} className="mx-auto text-[#C81E2B]" />
+          <h1 className="text-lg font-bold text-slate-900 dark:text-white">Enlace no disponible</h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            {error ?? 'Este enlace expiró o fue desactivado por el taller.'}
+          </p>
+          <div className="flex items-center justify-center gap-3 pt-2">
             <button
               type="button"
               onClick={handleBack}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-700 dark:text-slate-200"
             >
-              <ArrowLeft size={13} /> Volver
+              <ArrowLeft size={14} /> Volver
             </button>
-            <Link to="/login" className="inline-block text-sm font-semibold text-[#D62828] hover:underline">
+            <Link to="/login" className="text-sm font-semibold text-[#C81E2B] hover:underline">
               Ir al portal de clientes
             </Link>
           </div>
@@ -96,150 +124,256 @@ export default function SeguimientoPublicoPage() {
     );
   }
 
-  const { orden, vehiculo, trabajos, repuestos_consumidos, recomendaciones, bitacoras, entrega, evidencias = [] } = data;
+  const {
+    orden,
+    vehiculo,
+    trabajos,
+    repuestos_consumidos,
+    recomendaciones,
+    bitacoras,
+    entrega,
+    evidencias = [],
+  } = data;
+
+  const stateMeta = getOrderStateMeta(orden.estado);
+  const pagoLabel =
+    orden.estado_pago === 'PAGADO'
+      ? 'Pagado'
+      : orden.estado_pago === 'PARCIAL'
+        ? 'Abono registrado'
+        : 'Pendiente';
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#0c0f17] py-8 px-4">
+    <div className="min-h-screen bg-[#F4F5F7] dark:bg-[#0E1117] py-6 sm:py-8 px-4">
       <div className="max-w-3xl mx-auto space-y-5">
-        <div>
+        <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={handleBack}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#161B24] text-slate-700 dark:text-slate-200 hover:bg-slate-50 transition-colors"
           >
             <ArrowLeft size={14} /> Volver
           </button>
+          <span className="font-brand text-xl tracking-wide text-slate-900 dark:text-white">
+            OPEN<span className="text-[#C81E2B]">MOTORS</span>
+          </span>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-[#D62828]">Open Motors · Seguimiento de Orden</p>
-            <h1 className="text-xl font-black text-slate-900 dark:text-white mt-1">
-              Orden #{orden.id_registro} · {vehiculo?.placa ?? 'Vehículo'}
-            </h1>
-            {vehiculo && (
-              <p className="text-sm text-slate-500 flex items-center gap-1.5 mt-0.5">
-                <Car size={14} /> {vehiculo.marca} {vehiculo.modelo} {vehiculo.anio ?? ''} {vehiculo.color ? `· ${vehiculo.color}` : ''}
+
+        {/* Resumen principal en lenguaje claro */}
+        <section className="om-surface p-5 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Seguimiento de servicio · Orden #{orden.id_registro}
               </p>
-            )}
-          </div>
-          <div className="text-right space-y-1">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-red-50 text-[#D62828] dark:bg-red-950/40">
-              <CheckCircle size={13} /> {orden.estado_etiqueta}
-            </span>
-            <p className="text-xs text-slate-500">Pago: <strong>{orden.estado_pago}</strong></p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-            <p className="text-xs text-slate-500">Total orden</p>
-            <p className="text-lg font-black text-slate-900 dark:text-white">{fmtMoney(orden.costo_total)}</p>
-          </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-            <p className="text-xs text-slate-500">Abonado</p>
-            <p className="text-lg font-black text-emerald-600">{fmtMoney(orden.monto_pagado)}</p>
-          </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-            <p className="text-xs text-slate-500">Saldo pendiente</p>
-            <p className="text-lg font-black text-amber-600">{fmtMoney(orden.saldo_pendiente)}</p>
-          </div>
-        </div>
-
-        {(orden.fecha_entrega_estimada || orden.horas_estimadas) && (
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-wrap gap-4 text-sm text-slate-700 dark:text-slate-300">
-            <span className="flex items-center gap-1.5"><Clock size={15} /> Entrega estimada: <strong>{orden.fecha_entrega_estimada?.slice(0, 16).replace('T', ' ') ?? 'Por definir'}</strong></span>
-            {orden.horas_estimadas != null && <span>Tiempo estimado: <strong>{orden.horas_estimadas} h</strong></span>}
-          </div>
-        )}
-
-        {trabajos.length > 0 && (
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2"><Wrench size={15} /> Trabajos registrados</h2>
-            {trabajos.map((t, idx) => (
-              <div key={idx} className="flex items-center justify-between border-t border-slate-100 dark:border-slate-800 pt-2 text-sm">
-                <div>
-                  <p className="font-semibold text-slate-800 dark:text-slate-200">{t.titulo}</p>
-                  {t.descripcion && <p className="text-xs text-slate-500">{t.descripcion}</p>}
-                </div>
-                <span className="text-xs font-bold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800">{t.estado}</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white">
+                  {vehiculo ? `${vehiculo.marca ?? ''} ${vehiculo.modelo ?? ''}`.trim() : 'Tu vehículo'}
+                </h1>
+                {vehiculo?.placa && <span className="plate-tag">{vehiculo.placa}</span>}
               </div>
-            ))}
+              {vehiculo && (
+                <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                  <Car size={13} aria-hidden="true" />
+                  {[vehiculo.anio && `Año ${vehiculo.anio}`, vehiculo.color].filter(Boolean).join(' · ')}
+                </p>
+              )}
+              <p className="text-sm text-slate-700 dark:text-slate-300 pt-1">
+                {stateMeta.clientExplain}
+              </p>
+            </div>
+            <div className="flex flex-wrap sm:flex-col items-start sm:items-end gap-1.5">
+              <OrderStatusBadge estado={orden.estado} forClient />
+              <Badge variant={orden.estado_pago === 'PAGADO' ? 'success' : 'warning'}>
+                Pago: {pagoLabel}
+              </Badge>
+            </div>
           </div>
-        )}
 
-        {repuestos_consumidos.length > 0 && (
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2"><Package size={15} /> Repuestos instalados</h2>
-            {repuestos_consumidos.map((r, idx) => (
-              <div key={idx} className="flex items-center justify-between border-t border-slate-100 dark:border-slate-800 pt-2 text-sm">
-                <span>{r.nombre} ({r.cantidad_consumida} {r.unidad_medida ?? 'UNIDAD'})</span>
-                <span className="font-semibold">{fmtMoney(r.subtotal_estimado)}</span>
-              </div>
-            ))}
-          </div>
-        )}
+          <OrderProgressBar estado={orden.estado} forClient />
 
-        {recomendaciones.length > 0 && (
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2"><FileText size={15} /> Recomendaciones técnicas</h2>
-            {recomendaciones.map((rec, idx) => (
-              <div key={idx} className="border-t border-slate-100 dark:border-slate-800 pt-2 text-sm">
-                <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded mr-2 ${rec.prioridad === 'URGENTE' ? 'bg-red-100 text-red-700' : rec.prioridad === 'PREVENTIVA' ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'}`}>
-                  {rec.prioridad}
+          {(orden.fecha_entrega_estimada || orden.horas_estimadas != null) && (
+            <div className="pt-3 border-t border-slate-200 dark:border-white/10 flex flex-wrap gap-4 text-xs sm:text-sm text-slate-700 dark:text-slate-300">
+              <span className="inline-flex items-center gap-1.5">
+                <Clock size={14} className="text-slate-400" aria-hidden="true" />
+                Entrega estimada: <strong>{fmtDateTime(orden.fecha_entrega_estimada)}</strong>
+              </span>
+              {orden.horas_estimadas != null && (
+                <span>
+                  Tiempo estimado: <strong>{orden.horas_estimadas} h</strong>
                 </span>
-                <span>{rec.descripcion}</span>
-              </div>
-            ))}
-          </div>
-        )}
+              )}
+            </div>
+          )}
+        </section>
 
+        {/* Resumen económico */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="om-surface p-4">
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Total del servicio</p>
+            <p className="text-xl font-extrabold text-slate-900 dark:text-white tabular-nums mt-1">
+              {fmtMoney(orden.costo_total)}
+            </p>
+          </div>
+          <div className="om-surface p-4">
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Abonado</p>
+            <p className="text-xl font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums mt-1">
+              {fmtMoney(orden.monto_pagado)}
+            </p>
+          </div>
+          <div className="om-surface p-4">
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Saldo pendiente</p>
+            <p className={`text-xl font-extrabold tabular-nums mt-1 ${orden.saldo_pendiente > 0 ? 'text-[#C81E2B] dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
+              {fmtMoney(orden.saldo_pendiente)}
+            </p>
+          </div>
+        </div>
+
+        {/* Evidencias y fotos */}
         {evidencias.length > 0 && (
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2"><ImageIcon size={15} /> Evidencias y reportes</h2>
+          <section className="om-surface p-5 space-y-3">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <ImageIcon size={16} className="text-[#C81E2B]" aria-hidden="true" />
+              Fotos y reportes de tu vehículo ({evidencias.length})
+            </h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {evidencias.map((ev, idx) => {
                 const resolved = resolverUrlArchivoPrivado(ev.url);
                 const isPdf = ev.url.toLowerCase().split('?')[0].endsWith('.pdf');
                 return (
-                  <div key={idx} className="border border-slate-200 dark:border-slate-800 rounded-lg p-2 space-y-1.5">
-                    <p className="text-[11px] font-semibold text-slate-500 truncate">{ev.etiqueta}</p>
+                  <div key={idx} className="border border-slate-200 dark:border-white/10 rounded-lg p-2 space-y-1.5 bg-slate-50 dark:bg-white/[0.02]">
+                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 truncate">{ev.etiqueta}</p>
                     {isPdf ? (
-                      <div className="flex flex-col gap-1 text-xs">
-                        <a href={resolved} target="_blank" rel="noreferrer" className="text-[#D62828] font-semibold underline">Ver PDF</a>
-                        <a href={`${resolved}${resolved.includes('?') ? '&' : '?'}download=1`} download className="text-slate-500 underline">Descargar</a>
+                      <div className="flex flex-col gap-1 text-xs py-2">
+                        <a href={resolved} target="_blank" rel="noreferrer" className="text-[#C81E2B] font-semibold underline">
+                          Abrir reporte PDF
+                        </a>
+                        <a
+                          href={`${resolved}${resolved.includes('?') ? '&' : '?'}download=1`}
+                          download
+                          className="text-slate-600 dark:text-slate-400 underline"
+                        >
+                          Descargar archivo
+                        </a>
                       </div>
                     ) : (
-                      <a href={resolved} target="_blank" rel="noreferrer">
-                        <img src={resolved} alt={ev.etiqueta} className="h-24 w-full object-cover rounded" />
+                      <a href={resolved} target="_blank" rel="noreferrer" className="block">
+                        <img src={resolved} alt={ev.etiqueta} className="h-28 w-full object-cover rounded-md" />
                       </a>
                     )}
                   </div>
                 );
               })}
             </div>
-          </div>
+          </section>
         )}
 
+        {/* Trabajos realizados */}
+        {trabajos.length > 0 && (
+          <section className="om-surface p-5 space-y-2.5">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Wrench size={15} className="text-slate-500" aria-hidden="true" /> Trabajos realizados
+            </h2>
+            <div className="divide-y divide-slate-100 dark:divide-white/10">
+              {trabajos.map((t, idx) => (
+                <div key={idx} className="flex items-start justify-between gap-3 py-2.5 text-sm">
+                  <div>
+                    <p className="font-semibold text-slate-900 dark:text-white">{t.titulo}</p>
+                    {t.descripcion && <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">{t.descripcion}</p>}
+                  </div>
+                  <Badge variant={t.estado === 'COMPLETADO' ? 'success' : t.estado === 'EN_PROCESO' ? 'info' : 'default'}>
+                    {t.estado.replace('_', ' ')}
+                  </Badge>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Repuestos instalados */}
+        {repuestos_consumidos.length > 0 && (
+          <section className="om-surface p-5 space-y-2.5">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Package size={15} className="text-slate-500" aria-hidden="true" /> Repuestos instalados
+            </h2>
+            <div className="divide-y divide-slate-100 dark:divide-white/10">
+              {repuestos_consumidos.map((r, idx) => (
+                <div key={idx} className="flex items-center justify-between gap-2 py-2 text-sm">
+                  <span className="text-slate-700 dark:text-slate-200">
+                    {r.nombre} ({r.cantidad_consumida} {r.unidad_medida ?? 'u.'})
+                  </span>
+                  <span className="font-bold text-slate-900 dark:text-white tabular-nums">
+                    {fmtMoney(r.subtotal_estimado)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Avances del taller (incluye fotos de bitácora si existen) */}
         {bitacoras.length > 0 && (
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2">
+          <section className="om-surface p-5 space-y-3">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">Avances del taller</h2>
-            {bitacoras.map((b, idx) => (
-              <div key={idx} className="border-t border-slate-100 dark:border-slate-800 pt-2 text-sm space-y-1">
-                <p className="text-xs text-slate-400">{b.fecha?.slice(0, 16).replace('T', ' ')}</p>
-                <p className="text-slate-800 dark:text-slate-200">{b.descripcion_trabajo}</p>
-              </div>
-            ))}
-          </div>
+            <div className="divide-y divide-slate-100 dark:divide-white/10">
+              {bitacoras.map((b, idx) => (
+                <div key={idx} className="py-3 first:pt-0 last:pb-0 text-sm space-y-2">
+                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{fmtDateTime(b.fecha)}</p>
+                  <p className="text-slate-800 dark:text-slate-200">{b.descripcion_trabajo}</p>
+                  {b.lista_fotos && b.lista_fotos.length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {b.lista_fotos.map((url, fi) => {
+                        const resolved = resolverUrlArchivoPrivado(url);
+                        return (
+                          <a key={fi} href={resolved} target="_blank" rel="noreferrer">
+                            <img
+                              src={resolved}
+                              alt={`Evidencia de avance ${fi + 1}`}
+                              className="h-20 w-24 object-cover rounded-md border border-slate-200 dark:border-white/10"
+                            />
+                          </a>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Recomendaciones técnicas */}
+        {recomendaciones.length > 0 && (
+          <section className="om-surface p-5 space-y-2.5">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <FileText size={15} className="text-slate-500" aria-hidden="true" /> Recomendaciones para tu vehículo
+            </h2>
+            <div className="divide-y divide-slate-100 dark:divide-white/10">
+              {recomendaciones.map((rec, idx) => (
+                <div key={idx} className="py-2.5 text-sm flex items-start gap-2.5">
+                  <Badge variant={rec.prioridad === 'URGENTE' ? 'danger' : rec.prioridad === 'PREVENTIVA' ? 'warning' : 'info'}>
+                    {rec.prioridad}
+                  </Badge>
+                  <span className="text-slate-700 dark:text-slate-200">{rec.descripcion}</span>
+                </div>
+              ))}
+            </div>
+          </section>
         )}
 
         {entrega && (
-          <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-xl p-4 text-sm text-emerald-900 dark:text-emerald-200">
-            Entregado a <strong>{entrega.persona_recibe}</strong> el {entrega.fecha_entrega?.slice(0, 16).replace('T', ' ')} ({entrega.kilometraje_salida ?? 0} km).
+          <div className="rounded-xl p-4 bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-sm text-emerald-900 dark:text-emerald-200 flex items-center gap-2.5">
+            <CheckCircle2 size={18} className="shrink-0" aria-hidden="true" />
+            <span>
+              Entregado a <strong>{entrega.persona_recibe}</strong> el {fmtDateTime(entrega.fecha_entrega)} (
+              {(entrega.kilometraje_salida ?? 0).toLocaleString('es-EC')} km).
+            </span>
           </div>
         )}
 
-        <p className="text-center text-xs text-slate-400">
-          Vista de solo lectura · Open Motors{data.expira_en ? ` · Enlace válido hasta ${data.expira_en.slice(0, 16).replace('T', ' ')}` : ''}
+        <p className="text-center text-xs text-slate-500 dark:text-slate-400 pb-4">
+          Vista de seguimiento en solo lectura · OpenMotors
+          {data.expira_en ? ` · Enlace válido hasta ${fmtDateTime(data.expira_en)}` : ''}
         </p>
       </div>
     </div>

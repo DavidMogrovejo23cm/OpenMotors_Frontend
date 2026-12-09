@@ -5,6 +5,7 @@
    ───────────────────────────────────────────────────────────── */
 
 import { useState, useEffect } from 'react';
+import { BASE_URL } from '../lib/api';
 
 export type ServerStatus = 'checking' | 'online' | 'starting';
 
@@ -13,10 +14,8 @@ export function useServerStatus(): ServerStatus {
 
   useEffect(() => {
     // Usamos /api/health (público, sin DB query) para despertar el servidor.
-    // NO usar /api/usuarios: ese endpoint consulta la BD de Supabase en cada ping
-    // y con polling cada 8 s genera cientos de MB de egreso innecesario.
-    const apiBase = (import.meta.env.VITE_API_URL as string | undefined)
-      ?? 'https://backend-openmotors.onrender.com/api';
+    // Reutilizamos BASE_URL de api.ts para respetar VITE_API_URL y el proxy /api en DEV.
+    const apiBase = BASE_URL;
 
     let dead    = false;
     let retryId = 0 as unknown as ReturnType<typeof setTimeout>;

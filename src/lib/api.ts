@@ -402,18 +402,71 @@ export const diagnosticosApi = {
   get:        (id: number)         => api.get(`/diagnosticos/${id}`),
 };
 
-/* ── Alertas y estado de mantenimiento ── */
+/* ── Alertas y estado de mantenimiento (solo Aceite de motor) ── */
+export interface EstadoAceiteAPI {
+  tipo: string;
+  descripcion: string;
+  registrado: boolean;
+  intervaloKm: number;
+  kmActual: number;
+  ultimoCambioKm: number | null;
+  fechaUltimoCambio: string | null;
+  aceiteUtilizado: string | null;
+  observaciones: string | null;
+  proximoCambioKm: number;
+  kmRecorridos: number;
+  kmRestante: number;
+  kmExcedido: number;
+  porcentajeDesgaste: number;
+  estado: 'OK' | 'PROXIMO' | 'VENCIDO' | 'SIN_REGISTRO';
+  semaforo: 'VERDE' | 'AMARILLO' | 'ROJO';
+  mensajeSemaforo: string;
+  requiereAviso: boolean;
+}
+
+export interface AlertaAceiteVehiculoAPI extends EstadoAceiteAPI {
+  idVehiculo: number;
+  id_vehiculo: number;
+  placa: string;
+  marca: string;
+  modelo: string;
+  anio: number;
+  tipo_vehiculo?: string;
+  cilindraje?: number;
+  kilometraje: number;
+  id_usuario?: number | null;
+  propietario: string;
+  telefono_propietario?: string | null;
+}
+
 export const alertasApi = {
-  estadoCarro: (idCarro: number) => api.get(`/alertas/vehiculo/${idCarro}`),
-  verificar:  (idCarro: number) => api.post(`/alertas/verificar/${idCarro}`, {}),
+  aceite: () => api.get<AlertaAceiteVehiculoAPI[]>('/alertas/aceite'),
+  estadoCarro: (idCarro: number) => api.get<EstadoAceiteAPI[]>(`/alertas/vehiculo/${idCarro}`),
+  verificar: (idCarro: number) => api.post(`/alertas/verificar/${idCarro}`, {}),
 };
 
 /* ── Mantenimientos realmente realizados (compartido entre usuarios) ── */
 export const mantenimientosApi = {
-  byCarro:   (idCarro: number) => api.get(`/mantenimientos/vehiculo/${idCarro}`),
-  registrar:(data: { id_vehiculo: number; tipo: string; km_servicio: number }) =>
-    api.post('/mantenimientos', { id_vehiculo: data.id_vehiculo, tipo: data.tipo, kmServicio: data.km_servicio }),
-  borrar:   (idCarro: number, tipo: string) => api.delete(`/mantenimientos/vehiculo/${idCarro}/${tipo}`),
+  byCarro: (idCarro: number) => api.get(`/mantenimientos/vehiculo/${idCarro}`),
+  registrar: (data: {
+    id_vehiculo: number;
+    tipo?: string;
+    km_servicio: number;
+    intervalo_km?: number;
+    aceite_utilizado?: string;
+    observaciones?: string;
+    id_registro?: number;
+  }) =>
+    api.post('/mantenimientos', {
+      id_vehiculo: data.id_vehiculo,
+      tipo: data.tipo ?? 'CAMBIO_ACEITE',
+      kmServicio: data.km_servicio,
+      intervaloKm: data.intervalo_km,
+      aceiteUtilizado: data.aceite_utilizado,
+      observaciones: data.observaciones,
+      idRegistro: data.id_registro,
+    }),
+  borrar: (idCarro: number, tipo = 'CAMBIO_ACEITE') => api.delete(`/mantenimientos/vehiculo/${idCarro}/${tipo}`),
 };
 
 /* ── Combustible (galones) — en la nube ── */

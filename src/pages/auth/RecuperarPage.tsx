@@ -1,13 +1,16 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Mail, ArrowLeft, Wrench, CheckCircle2, Shield } from 'lucide-react';
+import { Mail, ArrowLeft, Wrench, CheckCircle2, Shield, KeyRound, Lock, AlertCircle } from 'lucide-react';
 import Input from '../../components/ui/Input';
+import Button from '../../components/ui/Button';
 import { validarCorreo } from '../../lib/validaciones';
+import { authApi } from '../../lib/api';
+import { getErrorMsg } from '../../lib/utils';
 
-const schema = z.object({
+const requestSchema = z.object({
   correo: z
     .string()
     .trim()
@@ -16,163 +19,235 @@ const schema = z.object({
       if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
     }),
 });
-type Form = z.infer<typeof schema>;
+type RequestForm = z.infer<typeof requestSchema>;
+
+const resetSchema = z
+  .object({
+    token: z.string().trim().min(6, 'Ingresa el código o token recibido en tu correo'),
+    nueva_contrasena: z
+      .string()
+      .min(8, 'Mínimo 8 caracteres')
+      .refine(v => /[A-Z]/.test(v), 'Debe incluir al menos una mayúscula')
+      .refine(v => /[a-z]/.test(v), 'Debe incluir al menos una minúscula')
+      .refine(v => /\d/.test(v), 'Debe incluir al menos un número'),
+    confirmar: z.string(),
+  })
+  .refine(d => d.nueva_contrasena === d.confirmar, {
+    path: ['confirmar'],
+    message: 'Las contraseñas no coinciden',
+  });
+type ResetForm = z.infer<typeof resetSchema>;
 
 export default function RecuperarPage() {
-  const [sent, setSent] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [searchParams] = useSearchParams();
+  const initialToken = searchParams.get('token') ?? '';
 
-  const { register, handleSubmit, formState: { errors }, getValues } = useForm<Form>({
-    resolver: zodResolver(schema),
+  const [step, setStep] = useState<'request' | 'reset' | 'done'>(initialToken ? 'reset' : 'request');
+  const [sentEmail, setSentEmail] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [apiError, setApiError] = useState('');
+
+  const requestForm = useForm<RequestForm>({
+    resolver: zodResolver(requestSchema),
   });
 
-  const onSubmit = async () => {
+  const resetForm = useForm<ResetForm>({
+    resolver: zodResolver(resetSchema),
+    defaultValues: { token: initialToken, nueva_contrasena: '', confirmar: '' },
+  });
+
+  const onRequestSubmit = async (values: RequestForm) => {
+    setApiError('');
     setLoading(true);
-    // Simula envío — cuando el backend tenga el endpoint se conecta aquí
-    await new Promise(r => setTimeout(r, 1500));
-    setLoading(false);
-    setSent(true);
+    try {
+      await authApi.recover(values.correo);
+      setSentEmail(values.correo);
+      setStep('reset');
+    } catch (err) {
+      setApiError(getErrorMsg(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const onResetSubmit = async (values: ResetForm) => {
+    setApiError('');
+    setLoading(true);
+    try {
+      await authApi.resetPassword(values.token, values.nueva_contrasena);
+      setStep('done');
+    } catch (err) {
+      setApiError(getErrorMsg(err));
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
-    <div style={{
-      minHeight: '100vh',
-      background: '#FFFFFF',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: '24px',
-    }}>
-      <div style={{ width: '100%', maxWidth: 420 }}>
-
-        {/* Logo */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 40 }}>
-          <div style={{
-            width: 40, height: 40, borderRadius: 11,
-            background: 'linear-gradient(135deg, #E11428, #8B0010)',
-            boxShadow: '0 0 20px rgba(225,20,40,0.4)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}>
-            <Wrench size={18} color="white" />
+    <div className="min-h-screen bg-[var(--om-bg)] text-[var(--om-text)] flex items-center justify-center p-6">
+      <div className="w-full max-w-[440px]">
+        {/* Marca */}
+        <div className="flex items-center gap-2.5 mb-7">
+          <div className="w-10 h-10 rounded-lg bg-[#C81E2B] flex items-center justify-center shrink-0">
+            <Wrench size={18} className="text-white" aria-hidden="true" />
           </div>
-          <p style={{ color: '#181b23', fontWeight: 900, fontSize: 17, margin: 0 }}>
-            Open <span style={{ color: '#E11428' }}>Motors</span>
-          </p>
+          <div>
+            <p className="font-extrabold text-base leading-tight">
+              Open <span className="text-[#C81E2B]">Motors</span>
+            </p>
+            <p className="text-xs text-[var(--om-text-muted)]">Acceso y seguridad de cuenta</p>
+          </div>
         </div>
 
-        <div style={{
-          background: '#FFFFFF',
-          border: '1px solid rgba(24,27,35,0.06)',
-          borderRadius: 16,
-          padding: '36px 32px',
-        }}>
-          {!sent ? (
+        <div className="bg-[var(--om-surface)] border border-[var(--om-border)] rounded-xl p-6 sm:p-7">
+          {apiError && (
+            <div
+              role="alert"
+              className="mb-4 flex items-start gap-2 rounded-lg border border-red-300 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:text-red-300"
+            >
+              <AlertCircle size={15} className="shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{apiError}</span>
+            </div>
+          )}
+
+          {step === 'request' && (
             <>
-              <h1 style={{
-                color: '#181b23', fontWeight: 900, fontSize: 24,
-                margin: '0 0 8px', letterSpacing: '-0.03em',
-              }}>
-                Recuperar contraseña
-              </h1>
-              <p style={{ color: 'rgba(24,27,35,0.35)', fontSize: 13, margin: '0 0 28px', lineHeight: 1.6 }}>
-                Ingresa el correo de tu cuenta y te enviaremos un enlace para restablecer tu contraseña.
+              <h1 className="text-xl font-extrabold tracking-tight mb-1.5">Recuperar contraseña</h1>
+              <p className="text-sm text-[var(--om-text-muted)] mb-6 leading-relaxed">
+                Ingresa el correo de tu cuenta. Si está registrado, te enviaremos un código o enlace para crear una contraseña nueva.
               </p>
 
-              <form onSubmit={handleSubmit(onSubmit)} noValidate style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <form onSubmit={requestForm.handleSubmit(onRequestSubmit)} noValidate className="space-y-4">
                 <Input
                   label="Correo electrónico"
                   type="email"
                   placeholder="tu@correo.com"
-                  prefix={<Mail size={14} />}
-                  error={errors.correo?.message}
+                  prefix={<Mail size={15} />}
+                  error={requestForm.formState.errors.correo?.message}
                   autoComplete="email"
-                  {...register('correo')}
+                  required
+                  {...requestForm.register('correo')}
                 />
 
-                <button
-                  type="submit"
-                  disabled={loading}
-                  style={{
-                    height: 48, borderRadius: 11,
-                    background: loading ? 'rgba(225,20,40,0.45)' : '#E11428',
-                    color: '#fff', fontWeight: 700, fontSize: 14,
-                    border: 'none',
-                    cursor: loading ? 'not-allowed' : 'pointer',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-                    boxShadow: loading ? 'none' : '0 4px 22px rgba(225,20,40,0.35)',
-                    transition: 'all 200ms',
-                  }}
-                >
-                  {loading ? (
-                    <>
-                      <svg style={{ animation: 'spin 0.8s linear infinite' }} width="15" height="15" viewBox="0 0 24 24" fill="none">
-                        <circle cx="12" cy="12" r="10" stroke="rgba(24,27,35,0.22)" strokeWidth="3" />
-                        <path d="M12 2a10 10 0 0 1 10 10" stroke="white" strokeWidth="3" strokeLinecap="round" />
-                      </svg>
-                      Enviando…
-                    </>
-                  ) : (
-                    'Enviar enlace de recuperación'
-                  )}
-                </button>
+                <Button type="submit" loading={loading} size="lg" className="w-full">
+                  Enviar instrucciones de recuperación
+                </Button>
               </form>
-            </>
-          ) : (
-            <div style={{ textAlign: 'center', padding: '8px 0' }}>
-              <div style={{
-                width: 56, height: 56, borderRadius: '50%',
-                background: 'rgba(16,185,129,0.1)',
-                border: '1px solid rgba(16,185,129,0.25)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                margin: '0 auto 20px',
-              }}>
-                <CheckCircle2 size={26} color="#10B981" />
+
+              <div className="mt-4 text-center">
+                <button
+                  type="button"
+                  onClick={() => { setApiError(''); setStep('reset'); }}
+                  className="text-xs font-semibold text-[#C81E2B] hover:underline"
+                >
+                  ¿Ya tienes un código de recuperación? Ingrésalo aquí
+                </button>
               </div>
-              <h2 style={{ color: '#181b23', fontWeight: 900, fontSize: 20, margin: '0 0 10px', letterSpacing: '-0.02em' }}>
-                Correo enviado
-              </h2>
-              <p style={{ color: 'rgba(24,27,35,0.4)', fontSize: 13, margin: '0 0 8px', lineHeight: 1.6 }}>
-                Si el correo <strong style={{ color: 'rgba(24,27,35,0.65)' }}>{getValues('correo')}</strong> está registrado, recibirás un enlace para restablecer tu contraseña.
+            </>
+          )}
+
+          {step === 'reset' && (
+            <>
+              <h1 className="text-xl font-extrabold tracking-tight mb-1.5">Establecer nueva contraseña</h1>
+              {sentEmail ? (
+                <p className="text-sm text-[var(--om-text-muted)] mb-5 leading-relaxed">
+                  Si el correo <strong className="text-[var(--om-text)]">{sentEmail}</strong> está registrado, recibirás las instrucciones (revisa también spam). Pega el token recibido y elige tu nueva contraseña.
+                </p>
+              ) : (
+                <p className="text-sm text-[var(--om-text-muted)] mb-5 leading-relaxed">
+                  Ingresa el token de recuperación que recibiste por correo y define tu nueva contraseña.
+                </p>
+              )}
+
+              <form onSubmit={resetForm.handleSubmit(onResetSubmit)} noValidate className="space-y-4">
+                <Input
+                  label="Código o token de recuperación"
+                  placeholder="Pega aquí el código recibido"
+                  prefix={<KeyRound size={15} />}
+                  error={resetForm.formState.errors.token?.message}
+                  required
+                  {...resetForm.register('token')}
+                />
+
+                <Input
+                  label="Nueva contraseña"
+                  type="password"
+                  placeholder="Mínimo 8 caracteres, mayúscula, minúscula y número"
+                  prefix={<Lock size={15} />}
+                  error={resetForm.formState.errors.nueva_contrasena?.message}
+                  autoComplete="new-password"
+                  required
+                  {...resetForm.register('nueva_contrasena')}
+                />
+
+                <Input
+                  label="Confirmar nueva contraseña"
+                  type="password"
+                  placeholder="Repite la nueva contraseña"
+                  prefix={<Lock size={15} />}
+                  error={resetForm.formState.errors.confirmar?.message}
+                  autoComplete="new-password"
+                  required
+                  {...resetForm.register('confirmar')}
+                />
+
+                <Button type="submit" loading={loading} size="lg" className="w-full">
+                  Guardar nueva contraseña
+                </Button>
+              </form>
+
+              <div className="mt-4 text-center">
+                <button
+                  type="button"
+                  onClick={() => { setApiError(''); setStep('request'); }}
+                  className="text-xs font-medium text-[var(--om-text-muted)] hover:text-[var(--om-text)]"
+                >
+                  Solicitar otro código por correo
+                </button>
+              </div>
+            </>
+          )}
+
+          {step === 'done' && (
+            <div className="text-center py-2 space-y-3">
+              <div className="w-12 h-12 rounded-full bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center mx-auto">
+                <CheckCircle2 size={24} aria-hidden="true" />
+              </div>
+              <h1 className="text-xl font-extrabold">Contraseña actualizada</h1>
+              <p className="text-sm text-[var(--om-text-muted)] leading-relaxed">
+                Tu contraseña se restableció correctamente. Por seguridad, cerramos las sesiones anteriores y ya puedes ingresar con la nueva clave.
               </p>
-              <p style={{ color: 'rgba(24,27,35,0.28)', fontSize: 12, margin: '0 0 24px', lineHeight: 1.6 }}>
-                Revisa también tu carpeta de spam.
-              </p>
+              <div className="pt-2">
+                <Link
+                  to="/login"
+                  className="inline-flex items-center justify-center w-full min-h-[44px] rounded-lg bg-[#C81E2B] text-white font-semibold text-sm hover:bg-[#A61722] transition-colors"
+                >
+                  Ir a iniciar sesión
+                </Link>
+              </div>
             </div>
           )}
 
-          {/* Footer */}
-          <div style={{ marginTop: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+          {/* Pie */}
+          <div className="mt-6 pt-4 border-t border-[var(--om-border)] flex flex-col items-center gap-3">
             <Link
               to="/login"
-              style={{
-                display: 'flex', alignItems: 'center', gap: 5,
-                color: 'rgba(24,27,35,0.38)', textDecoration: 'none', fontSize: 13, fontWeight: 500,
-              }}
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--om-text-muted)] hover:text-[var(--om-text)]"
             >
-              <ArrowLeft size={13} /> Volver al inicio de sesión
+              <ArrowLeft size={14} aria-hidden="true" /> Volver al inicio de sesión
             </Link>
-          </div>
-
-          <div style={{ marginTop: 16, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}>
-            <Shield size={10} color="rgba(24,27,35,0.18)" />
-            <span style={{ fontSize: 10, color: 'rgba(24,27,35,0.18)' }}>
-              Conexión SSL · Datos protegidos
-            </span>
+            <div className="flex items-center gap-1.5 text-[11px] text-[var(--om-text-subtle)]">
+              <Shield size={11} aria-hidden="true" />
+              <span>Conexión segura · Datos protegidos</span>
+            </div>
           </div>
         </div>
 
-        <p style={{ textAlign: 'center', fontSize: 10, color: 'rgba(24,27,35,0.12)', marginTop: 20 }}>
-          © 2025 OpenMotors · Ecuador ·{' '}
-          <Link to="/privacidad" style={{ color: 'rgba(24,27,35,0.2)', textDecoration: 'none' }}>Privacidad</Link>
+        <p className="text-center text-xs text-[var(--om-text-subtle)] mt-5">
+          © {new Date().getFullYear()} OpenMotors · Ecuador ·{' '}
+          <Link to="/privacidad" className="hover:underline">Privacidad</Link>
         </p>
       </div>
-
-      <style>{`
-        @keyframes spin {
-          from { transform: rotate(0deg); }
-          to   { transform: rotate(360deg); }
-        }
-      `}</style>
     </div>
   );
 }

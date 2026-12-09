@@ -14,7 +14,7 @@ import {
   CheckCircle, Pencil, X, Save,
   Gauge, Activity,
 } from 'lucide-react';
-import { carrosApi, usuariosApi, mantenimientosApi } from '../../lib/api';
+import { alertasApi, carrosApi, usuariosApi, type AlertaAceiteVehiculoAPI } from '../../lib/api';
 import { usePolling } from '../../hooks/usePolling';
 import { comprimirImagen, imagenCarro } from '../../lib/fotos';
 import { esNativo, tomarFotoNativa } from '../../lib/camara';
@@ -25,14 +25,17 @@ import { getErrorMsg } from '../../lib/utils';
 import Input from '../../components/ui/Input';
 import type { Carro } from '../../types';
 import { EstadoCarroLive } from '../../components/mantenimiento/EstadoMantenimiento';
-import { calcularEstadoLocal } from '../../lib/mantenimiento';
 
 /* ─── Tipos de carro usados en Ecuador (igual que CarrosPage) ─── */
 const TIPOS = VEHICLE_TYPES;
 
 const TIPO_COLOR: Record<string, string> = {
-  Calle: '#3B82F6', Deportiva: '#FF3B47', Trabajo: '#F59E0B',
-  Todoterreno: '#00E676', Touring: '#00C9FF', Otro: '#8A8A9E',
+  'Sedán': '#1D4ED8',
+  'Coupé': '#C81E2B',
+  Pickup: '#B45309',
+  SUV: '#15803D',
+  Van: '#0F766E',
+  Otro: '#64748B',
 };
 
 /* ─── Schema formulario carro ─── */
@@ -58,7 +61,7 @@ type PerfilForm = z.infer<typeof perfilSchema>;
 
 /* ══════════════════════════════════════════════════════════════ */
 export default function MiCarroPage() {
-  const { user }   = useAuth();
+  const { user, updateUser } = useAuth();
   const toast      = useToast();
   const [theme]    = useTheme();
   const isDark     = theme === 'dark';
@@ -89,7 +92,7 @@ export default function MiCarroPage() {
   const [kmCarro,       setKmCarro]       = useState<Record<number, string>>({});
   const [savingKm,     setSavingKm]     = useState<number | null>(null);
   const [uploadMsg,    setUploadMsg]    = useState<string | null>(null);
-  const [serviciosMap, setServiciosMap] = useState<Record<number, Record<string, number>>>({});
+  const [aceiteMap,    setAceiteMap]    = useState<Record<number, AlertaAceiteVehiculoAPI>>({});
 
   const desc = user?.descripcion ?? '';
   const parsedCedula   = user?.cedula || desc.match(/CEDULA:\s*([^\s|]+)/)?.[1]?.replace('N/A', '') || '';
@@ -133,18 +136,12 @@ export default function MiCarroPage() {
         });
         return next;
       });
-      const res = await Promise.allSettled(lista.map(m => mantenimientosApi.byCarro(m.id_vehiculo)));
-      const map: Record<number, Record<string, number>> = {};
-      res.forEach((r, i) => {
-        if (r.status === 'fulfilled') {
-          const sm: Record<string, number> = {};
-          (r.value.data as { tipo: string; kmServicio: number }[]).forEach(x => {
-            sm[x.tipo] = Math.max(sm[x.tipo] ?? 0, x.kmServicio);
-          });
-          map[lista[i].id_vehiculo] = sm;
-        }
+      const { data: alertasData } = await alertasApi.aceite().catch(() => ({ data: [] as AlertaAceiteVehiculoAPI[] }));
+      const map: Record<number, AlertaAceiteVehiculoAPI> = {};
+      (Array.isArray(alertasData) ? alertasData : []).forEach((a) => {
+        map[a.id_vehiculo] = a;
       });
-      setServiciosMap(map);
+      setAceiteMap(map);
     } catch { setCarros([]); }
     finally { if (!silent) setLoadingCarros(false); }
   }, [user?.id_usuario]);
@@ -159,7 +156,8 @@ export default function MiCarroPage() {
     try {
       await carrosApi.update(carro.id_vehiculo, { kilometraje: km });
       setCarros(prev => prev.map(m => m.id_vehiculo === carro.id_vehiculo ? { ...m, kilometraje: km } : m));
-      toast.success('Kilometraje actualizado · Recalculando mantenimiento…', 'Mis vehículos');
+      toast.success('Kilometraje actualizado · Control de aceite recalculado', 'Mis vehículos');
+      void cargarCarros(true);
     } catch (err) {
       toast.error(getErrorMsg(err), 'Error');
     } finally {
@@ -260,9 +258,16 @@ export default function MiCarroPage() {
       }
       await usuariosApi.update(user.id_usuario, payload);
       const descStr = `CEDULA: ${data.cedula.trim()} | TELEFONO: ${data.telefono.trim()}`;
-      toast.success('Datos personales guardados ✓', 'Perfil');
+      toast.success('Datos personales guardados', 'Perfil');
       setEditingPerfil(false);
       setPerfilLocal({ cedula: data.cedula.trim(), telefono: data.telefono.trim(), direccion: data.direccion ?? '' });
+      updateUser({
+        nombre_completo: data.nombre_completo.trim(),
+        cedula: data.cedula.trim(),
+        telefono: data.telefono.trim(),
+        direccion: data.direccion?.trim() || user.direccion,
+        descripcion: descStr,
+      });
       // Actualizar localStorage para que perfilOk sea true sin recargar
       const storedUser = JSON.parse(localStorage.getItem('gm_user') ?? '{}');
       storedUser.descripcion    = descStr;
@@ -460,9 +465,10 @@ export default function MiCarroPage() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {carros.map(carro => {
             const color   = TIPO_COLOR[carro.tipo_vehiculo ?? 'Otro'] ?? '#8A8A9E';
-            const estLocal = calcularEstadoLocal(carro.cilindraje, carro.kilometraje, serviciosMap[carro.id_vehiculo] ?? {});
-            const hasVenc = estLocal.some(s => s.estado === 'VENCIDO');
-            const hasPrx  = estLocal.some(s => s.estado === 'PROXIMO');
+            const aceiteSt = aceiteMap[carro.id_vehiculo];
+            const hasVenc = aceiteSt?.registrado && aceiteSt.estado === 'VENCIDO';
+            const hasPrx  = aceiteSt?.registrado && aceiteSt.estado === 'PROXIMO';
+            const hasReg  = Boolean(aceiteSt?.registrado);
             return (
               <div key={carro.id_vehiculo} style={{ ...card, borderLeft: `3px solid ${color}` }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap', marginBottom: 16 }}>
@@ -494,9 +500,10 @@ export default function MiCarroPage() {
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
                     <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color, padding: '3px 10px', background: `${color}15`, border: `1px solid ${color}25`, borderRadius: 99 }}>{carro.tipo_vehiculo}</span>
-                    {hasVenc && <span style={{ fontSize: 10, color: '#E11428', background: 'rgba(225,20,40,0.1)', border: '1px solid rgba(225,20,40,0.2)', borderRadius: 99, padding: '2px 8px', fontWeight: 700 }}>Mantenimiento vencido</span>}
-                    {!hasVenc && hasPrx && <span style={{ fontSize: 10, color: '#F59E0B', background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.2)', borderRadius: 99, padding: '2px 8px', fontWeight: 700 }}>Próximo mantenimiento</span>}
-                    {!hasVenc && !hasPrx && <span style={{ fontSize: 10, color: '#10B981', background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.2)', borderRadius: 99, padding: '2px 8px', fontWeight: 700 }}><CheckCircle size={9} style={{ verticalAlign: 'middle', marginRight: 3 }} />Todo en orden</span>}
+                    {hasVenc && <span style={{ fontSize: 10, color: '#E11428', background: 'rgba(225,20,40,0.1)', border: '1px solid rgba(225,20,40,0.2)', borderRadius: 99, padding: '2px 8px', fontWeight: 700 }}>Aceite vencido</span>}
+                    {!hasVenc && hasPrx && <span style={{ fontSize: 10, color: '#F59E0B', background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.2)', borderRadius: 99, padding: '2px 8px', fontWeight: 700 }}>Cambio de aceite próximo</span>}
+                    {!hasVenc && !hasPrx && hasReg && <span style={{ fontSize: 10, color: '#10B981', background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.2)', borderRadius: 99, padding: '2px 8px', fontWeight: 700 }}><CheckCircle size={9} style={{ verticalAlign: 'middle', marginRight: 3 }} />Aceite al día</span>}
+                    {!hasReg && <span style={{ fontSize: 10, color: '#64748B', background: 'rgba(100,116,139,0.1)', border: '1px solid rgba(100,116,139,0.2)', borderRadius: 99, padding: '2px 8px', fontWeight: 700 }}>Sin registro de aceite</span>}
                   </div>
                 </div>
 
@@ -522,9 +529,9 @@ export default function MiCarroPage() {
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
                   <Activity size={13} color={isDark ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.4)'} />
-                  <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: isDark ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.35)' }}>Estado de mantenimiento</span>
+                  <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: isDark ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.35)' }}>Cambio de aceite de motor</span>
                 </div>
-                <EstadoCarroLive carro={carro} />
+                <EstadoCarroLive carro={carro} onUpdated={() => void cargarCarros(true)} />
               </div>
             );
           })}

@@ -13,13 +13,14 @@ import { useToast } from '../ui/Toast';
 import { useTheme } from '../../lib/theme';
 import { registrosApi, mantenimientosApi } from '../../lib/api';
 import { fmtMoney, getErrorMsg } from '../../lib/utils';
+import { matchesSearch } from '../../lib/search';
 import {
   CATEGORIAS_REPUESTO, buildManoDescripcion, buildRepuestoDescripcion,
   buildDescuentoPuntosDescripcion, cleanDescripcion, detalleCategoria, detalleKind,
   detalleCostoManual, parseDescuentoPuntos,
 } from '../../lib/detalles';
 import { puntosPorDescuentoUsd } from '../../lib/puntos';
-import { tiposMantenimientoEnTexto } from '../../lib/mantenimiento';
+import { extraerNombreAceiteDeItems, tiposMantenimientoEnTexto } from '../../lib/mantenimiento';
 import type { Carro, RegistroDetalle, Producto, Usuario } from '../../types';
 
 interface LineItem {
@@ -146,9 +147,13 @@ export default function FacturaEditor({
     const base = productos.filter(p => p.activo !== false && ((p.stock_disponible ?? p.stock ?? 0) > 0 || q));
     if (!q) return base.slice(0, 30);
     return base.filter(p =>
-      (p.nombre ?? '').toLowerCase().includes(q) ||
-      (p.descripcion ?? '').toLowerCase().includes(q) ||
-      (p.codigo_personal ?? '').toLowerCase().includes(q),
+      matchesSearch(prodQuery, [
+        p.nombre,
+        p.descripcion,
+        p.codigo_personal,
+        p.codigo_barras,
+        p.codigo_distribuidor,
+      ]),
     ).slice(0, 30);
   }, [productos, prodQuery]);
 
@@ -206,28 +211,33 @@ export default function FacturaEditor({
     try {
       await registrosApi.guardarDetalles(registro.id_registro, dtos);
 
-      /* Auto-registro de mantenimiento al completar el trabajo.
-         Lee inventario, repuestos manuales y la descripción original de la
-         orden. La confirmación se espera para no cerrar con porcentajes viejos. */
+      /* Auto-registro de cambio de aceite al completar el trabajo si incluye aceite. */
       const idCarro = registro.id_vehiculo;
       const km = registro.kilometraje;
       const servicioQuedaCompletado = registro.estado >= 2;
       if (servicioQuedaCompletado && idCarro && km != null) {
-        const textoItems = items.map(item => {
+        const nombresItems = items.map(item => {
           const prod = item.idProducto == null
             ? null
             : productos.find(p => p.id_producto === item.idProducto);
-          return `${item.nombre} ${prod?.nombre ?? ''} ${prod?.descripcion ?? ''}`;
-        }).join(' ');
+          return `${item.nombre} ${prod?.nombre ?? ''}`.trim();
+        });
         const textoServicio = [
-          textoItems,
+          ...nombresItems,
           registro.descripcion,
           registro.observaciones,
           registro.tipo_servicio,
         ].filter(Boolean).join(' ');
         const tiposARegistrar = tiposMantenimientoEnTexto(textoServicio);
+        const aceiteUsado = extraerNombreAceiteDeItems(nombresItems);
         await Promise.all(tiposARegistrar.map(tipo =>
-          mantenimientosApi.registrar({ id_vehiculo: idCarro, tipo, km_servicio: km })
+          mantenimientosApi.registrar({
+            id_vehiculo: idCarro,
+            tipo,
+            km_servicio: km,
+            aceite_utilizado: aceiteUsado,
+            id_registro: registro.id_registro,
+          })
         ));
       }
 

@@ -16,6 +16,7 @@ import { useTheme } from "../../lib/theme";
 import { useToast } from "../../components/ui/Toast";
 import { useAuth } from "../../contexts/AuthContext";
 import { initials, extractCedula, extractPhone, getErrorMsg } from "../../lib/utils";
+import { matchesSearch } from "../../lib/search";
 import {
   evaluarContrasenaFuerte,
   filtrarCelularEc,
@@ -448,8 +449,6 @@ export default function ProfilesPage() {
     }).length, [usuarios]);
 
   const filtered = useMemo(() => {
-    const q  = search.toLowerCase().trim();
-    const qm = searchEmail.toLowerCase().trim();
     return usuarios.filter(u => {
       const rn = getRolName((u.roles ?? []) as unknown[]);
       const matchTab = activeTab === "SINROL" ? rn === "" : rn === activeTab;
@@ -457,15 +456,19 @@ export default function ProfilesPage() {
       const isActivo = u.activo !== false;
       if (estadoFiltro === "ACTIVOS" && !isActivo) return false;
       if (estadoFiltro === "SUSPENDIDOS" && isActivo) return false;
-      if (qm && !u.correo?.toLowerCase().includes(qm)) return false;
-      if (!q) return true;
-      const placas = (carrosByUser.get(u.id_usuario) ?? []).map(m => m.placa.toLowerCase());
-      return (
-        u.nombre_completo?.toLowerCase().includes(q) ||
-        u.nombre_usuario?.toLowerCase().includes(q) ||
-        (extractCedula(u.descripcion) ?? "").includes(q) ||
-        placas.some(p => p.includes(q))
-      );
+      if (searchEmail.trim() && !matchesSearch(searchEmail, [u.correo])) return false;
+      if (!search.trim()) return true;
+      const placas = (carrosByUser.get(u.id_usuario) ?? []).map(m => m.placa);
+      return matchesSearch(search, [
+        u.nombre_completo,
+        u.nombre_usuario,
+        u.correo,
+        u.cedula,
+        extractCedula(u.descripcion),
+        u.telefono,
+        extractPhone(u.descripcion),
+        ...placas,
+      ]);
     });
   }, [usuarios, activeTab, estadoFiltro, search, searchEmail, carrosByUser]);
 
@@ -751,26 +754,36 @@ export default function ProfilesPage() {
 
       {/* ── Búsqueda ── */}
       <div className="flex items-center gap-3 flex-wrap">
-        {/* Nombre / usuario / placa */}
-        <div className="search-d flex-1 min-w-[180px] max-w-xs">
+        {/* Nombre / usuario / cédula / placa */}
+        <div className="search-d flex-1 min-w-[220px] max-w-sm">
           <Search size={14} />
           <input
             className="gm-input-d w-full"
-            placeholder="Nombre, usuario o placa…"
+            placeholder="Nombre, usuario, cédula o placa…"
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
+          {search && (
+            <button type="button" onClick={() => setSearch("")} aria-label="Limpiar búsqueda">
+              <X size={14} />
+            </button>
+          )}
         </div>
         {/* Correo electrónico */}
-        <div className="search-d flex-1 min-w-[180px] max-w-xs">
+        <div className="search-d flex-1 min-w-[200px] max-w-xs">
           <Search size={14} />
           <input
             className="gm-input-d w-full"
             placeholder="Filtrar por correo…"
             value={searchEmail}
             onChange={e => setSearchEmail(e.target.value)}
-            type="email"
+            type="text"
           />
+          {searchEmail && (
+            <button type="button" onClick={() => setSearchEmail("")} aria-label="Limpiar correo">
+              <X size={14} />
+            </button>
+          )}
         </div>
         <select
           aria-label="Filtrar por estado"

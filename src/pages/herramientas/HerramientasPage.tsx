@@ -5,7 +5,10 @@ import { useToast } from '../../components/ui/Toast';
 import { getErrorMsg } from '../../lib/utils';
 import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
-import { Plus, Search } from 'lucide-react';
+import { Plus, Search, X } from 'lucide-react';
+import { matchesSearch } from '../../lib/search';
+import { paginateItems } from '../../lib/pagination';
+import Pagination from '../../components/ui/Pagination';
 
 const estados: Record<string, string> = {
   OPERATIVA: 'Operativa',
@@ -25,6 +28,8 @@ export default function HerramientasPage() {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [estado, setEstado] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [edit, setEdit] = useState<Herramienta | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -48,11 +53,9 @@ export default function HerramientasPage() {
   const filteredItems = items.filter(
     (h) =>
       (!estado || h.estado === estado) &&
-      [h.codigo, h.nombre, h.marca, h.numero_serie]
-        .join(' ')
-        .toLowerCase()
-        .includes(search.toLowerCase())
+      matchesSearch(search, [h.codigo, h.nombre, h.marca, h.numero_serie, h.categoria, h.ubicacion])
   );
+  const paginated = paginateItems(filteredItems, page, pageSize);
 
   return (
     <div className="space-y-6">
@@ -80,14 +83,19 @@ export default function HerramientasPage() {
       <div className="flex flex-wrap items-center gap-4 bg-white/40 dark:bg-slate-900/40 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800/80">
         <label className="flex flex-col gap-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
           <span>Buscar</span>
-          <div className="search-d w-64 sm:w-72">
+          <div className="search-d w-full sm:w-80">
             <Search size={14} />
             <input
               className="gm-input-d w-full"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Código, nombre, marca o serie"
+              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              placeholder="Código, nombre, marca, serie o ubicación..."
             />
+            {search && (
+              <button type="button" onClick={() => { setSearch(''); setPage(1); }} aria-label="Limpiar búsqueda">
+                <X size={14} />
+              </button>
+            )}
           </div>
         </label>
 
@@ -96,7 +104,7 @@ export default function HerramientasPage() {
           <select
             className="gm-select-d w-48"
             value={estado}
-            onChange={(e) => setEstado(e.target.value)}
+            onChange={(e) => { setEstado(e.target.value); setPage(1); }}
           >
             <option value="">Todos</option>
             {Object.entries(estados).map(([v, l]) => (
@@ -120,64 +128,75 @@ export default function HerramientasPage() {
           Cargando herramientas…
         </p>
       ) : (
-        <div className="gm-card-d rounded-xl overflow-x-auto border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <table className="gm-table-d w-full">
-            <thead>
-              <tr>
-                <th>Código</th>
-                <th>Herramienta</th>
-                <th>Categoría / Cant.</th>
-                <th>Serie / marca</th>
-                <th>Estado</th>
-                <th>Ubicación</th>
-                <th>Observaciones</th>
-                {isAdmin && <th className="text-right">Acción</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {filteredItems.map((h) => (
-                <tr key={h.id_herramienta}>
-                  <td className="font-mono text-xs font-semibold">{h.codigo}</td>
-                  <td className="font-semibold">{h.nombre}</td>
-                  <td>
-                    <span>{h.categoria || 'GENERAL'}</span>
-                    <small className="block text-xs text-slate-400">Cant.: {h.cantidad ?? 1}</small>
-                  </td>
-                  <td>
-                    {h.numero_serie || '—'}
-                    <small className="block text-xs text-slate-400">{h.marca}</small>
-                  </td>
-                  <td>
-                    <span className="inline-block px-2 py-0.5 rounded text-xs font-medium bg-slate-100 dark:bg-slate-800">
-                      {estados[h.estado] ?? h.estado}
-                    </span>
-                  </td>
-                  <td>{h.ubicacion || '—'}</td>
-                  <td>{h.observaciones || '—'}</td>
-                  {isAdmin && (
-                    <td className="text-right">
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          setEdit(h);
-                          setOpen(true);
-                        }}
-                      >
-                        Editar
-                      </Button>
-                    </td>
-                  )}
-                </tr>
-              ))}
-              {!filteredItems.length && (
+        <div className="space-y-4">
+          <div className="gm-card-d rounded-xl overflow-x-auto border border-slate-200/80 dark:border-slate-800 shadow-xs">
+            <table className="gm-table-d w-full">
+              <thead>
                 <tr>
-                  <td colSpan={isAdmin ? 7 : 6} className="text-center py-12 text-slate-400 text-sm">
-                    Todavía no hay herramientas registradas.
-                  </td>
+                  <th>Código</th>
+                  <th>Herramienta</th>
+                  <th>Categoría / Cant.</th>
+                  <th>Serie / marca</th>
+                  <th>Estado</th>
+                  <th>Ubicación</th>
+                  <th>Observaciones</th>
+                  {isAdmin && <th className="text-right">Acción</th>}
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {paginated.items.map((h) => (
+                  <tr key={h.id_herramienta}>
+                    <td className="font-mono text-xs font-semibold">{h.codigo}</td>
+                    <td className="font-semibold">{h.nombre}</td>
+                    <td>
+                      <span>{h.categoria || 'GENERAL'}</span>
+                      <small className="block text-xs text-slate-400">Cant.: {h.cantidad ?? 1}</small>
+                    </td>
+                    <td>
+                      {h.numero_serie || '—'}
+                      <small className="block text-xs text-slate-400">{h.marca}</small>
+                    </td>
+                    <td>
+                      <span className="inline-block px-2 py-0.5 rounded text-xs font-medium bg-slate-100 dark:bg-slate-800">
+                        {estados[h.estado] ?? h.estado}
+                      </span>
+                    </td>
+                    <td>{h.ubicacion || '—'}</td>
+                    <td>{h.observaciones || '—'}</td>
+                    {isAdmin && (
+                      <td className="text-right">
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setEdit(h);
+                            setOpen(true);
+                          }}
+                        >
+                          Editar
+                        </Button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+                {!filteredItems.length && (
+                  <tr>
+                    <td colSpan={isAdmin ? 8 : 7} className="text-center py-12 text-slate-400 text-sm">
+                      Todavía no hay herramientas registradas.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <Pagination
+            total={filteredItems.length}
+            page={paginated.page}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            pageSizeOptions={[10, 20, 50]}
+            itemLabel="herramientas"
+          />
         </div>
       )}
 

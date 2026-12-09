@@ -1,205 +1,194 @@
 /* ─────────────────────────────────────────────
-   OpenMotors — Alertas de Mantenimiento
-   Monitoreo de cambios de aceite por carro
-   Pequeñas (<300cc): cada 1000 km
-   Grandes (≥300cc): cada 5000 km
+   OpenMotors — Alertas de Cambio de Aceite
+   Monitoreo unificado del aceite de motor por vehículo
+   con el intervalo y aceite definidos por el mecánico.
    ───────────────────────────────────────────── */
 
 import { useEffect, useState, useCallback } from 'react';
-import { Bell, CheckCircle, Car, Search, RefreshCw } from 'lucide-react';
-import { carrosApi, registrosApi, usuariosApi } from '../../lib/api';
+import { Link } from 'react-router-dom';
+import {
+  Droplet,
+  CheckCircle2,
+  AlertTriangle,
+  Clock,
+  Search,
+  RefreshCw,
+  X,
+  Wrench,
+  ChevronRight,
+} from 'lucide-react';
+import { alertasApi, type AlertaAceiteVehiculoAPI } from '../../lib/api';
 import { usePolling } from '../../hooks/usePolling';
-import type { Carro, RegistroDetalle, Usuario, CarroAlerta } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { fmtDate } from '../../lib/utils';
+import { matchesSearch } from '../../lib/search';
+import { paginateItems } from '../../lib/pagination';
+import Pagination from '../../components/ui/Pagination';
+import { PageHeader } from '../../components/ui/WorkshopUI';
+import Badge from '../../components/ui/Badge';
+import Button from '../../components/ui/Button';
+import { ModalRegistroAceite } from '../../components/mantenimiento/EstadoMantenimiento';
 
-/* ── Lógica de alertas ─────────────────────── */
-const OIL_KEYWORDS = ['cambio de aceite', 'aceite', 'oil', 'mantenimiento preventivo'];
+type FiltroEstado = 'all' | 'VENCIDO' | 'PROXIMO' | 'OK' | 'SIN_REGISTRO';
 
-function getThreshold(cc: number) { return cc >= 300 ? 5000 : 1000; }
-
-function getUrgency(km: number | null, thr: number): CarroAlerta['urgency'] {
-  if (km === null) return 'ok';
-  if (km >= thr)        return 'overdue';
-  if (km >= thr * 0.8)  return 'due';
-  if (km >= thr * 0.6)  return 'soon';
-  return 'ok';
-}
-
-const URGENCY: Record<CarroAlerta['urgency'], { label: string; color: string; bg: string; border: string }> = {
-  overdue: { label: 'Vencido',   color: '#EF4444', bg: 'rgba(239,68,68,0.10)',  border: 'rgba(239,68,68,0.28)'  },
-  due:     { label: 'Urgente',   color: '#F59E0B', bg: 'rgba(245,158,11,0.10)', border: 'rgba(245,158,11,0.28)' },
-  soon:    { label: 'Próximo',   color: '#3B82F6', bg: 'rgba(59,130,246,0.10)', border: 'rgba(59,130,246,0.28)' },
-  ok:      { label: 'Al día',    color: '#10B981', bg: 'rgba(16,185,129,0.10)', border: 'rgba(16,185,129,0.28)' },
+const ESTADO_CFG: Record<
+  AlertaAceiteVehiculoAPI['estado'],
+  { label: string; color: string; bg: string; border: string }
+> = {
+  VENCIDO: { label: 'Vencido', color: '#C81E2B', bg: 'rgba(200,30,43,0.10)', border: 'rgba(200,30,43,0.28)' },
+  PROXIMO: { label: 'Próximo', color: '#D97706', bg: 'rgba(217,119,6,0.10)', border: 'rgba(217,119,6,0.28)' },
+  OK: { label: 'Al día', color: '#15803D', bg: 'rgba(21,128,61,0.10)', border: 'rgba(21,128,61,0.25)' },
+  SIN_REGISTRO: { label: 'Sin registro', color: '#64748B', bg: 'rgba(100,116,139,0.10)', border: 'rgba(100,116,139,0.24)' },
 };
 
-const ORDER: Record<CarroAlerta['urgency'], number> = { overdue: 0, due: 1, soon: 2, ok: 3 };
-
-/* ── Componente ─────────────────────────────── */
 export default function AlertasPage() {
   const { user, isAdmin, isMecanico } = useAuth();
   const canManage = isAdmin || isMecanico;
-  const uid = user?.id_usuario ?? 0;
 
-  const [alertas,     setAlertas]     = useState<CarroAlerta[]>([]);
-  const [loading,     setLoading]     = useState(true);
+  const [alertas, setAlertas] = useState<AlertaAceiteVehiculoAPI[]>([]);
+  const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
-  const [search,      setSearch]      = useState('');
-  const [filter,      setFilter]      = useState<'all' | CarroAlerta['urgency']>('all');
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<FiltroEstado>('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [modalTarget, setModalTarget] = useState<AlertaAceiteVehiculoAPI | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     if (!user) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
-      const carrosReq = !canManage ? carrosApi.byUser(uid) : carrosApi.list();
-      const [mr, rr, ur] = await Promise.allSettled([
-        carrosReq, registrosApi.list(), canManage ? usuariosApi.list() : Promise.reject(),
-      ]);
-      const carros: Carro[]               = mr.status === 'fulfilled' ? mr.value.data  : [];
-      const records: RegistroDetalle[]  = rr.status === 'fulfilled' ? rr.value.data  : [];
-      const users: Usuario[]            = ur.status === 'fulfilled' ? ur.value.data  : [];
-
-      const userMap = new Map(users.map(u => [u.id_usuario, u.nombre_completo]));
-
-      const list: CarroAlerta[] = carros.map(carro => {
-        const carroRecs = records.filter(r => r.placa === carro.placa);
-        const oilRecs  = carroRecs.filter(r =>
-          OIL_KEYWORDS.some(kw =>
-            r.tipo_servicio?.toLowerCase().includes(kw) ||
-            r.descripcion?.toLowerCase().includes(kw)
-          )
-        ).filter(r => r.kilometraje != null);
-
-        oilRecs.sort((a, b) => (b.kilometraje ?? 0) - (a.kilometraje ?? 0));
-        const last    = oilRecs[0] ?? null;
-        const thr     = getThreshold(carro.cilindraje);
-        const kmSince = last?.kilometraje != null ? carro.kilometraje - last.kilometraje : null;
-        const urgency = getUrgency(kmSince, thr);
-        const pct     = kmSince != null ? Math.min(Math.round((kmSince / thr) * 100), 130) : 0;
-
-        return {
-          carro,
-          ownerName:   userMap.get(carro.id_usuario) ?? '—',
-          lastOilKm:   last?.kilometraje ?? null,
-          lastOilDate: last?.fecha ?? null,
-          kmSinceOil:  kmSince,
-          threshold:   thr,
-          urgency,
-          pct,
-        };
-      });
-
-      list.sort((a, b) => ORDER[a.urgency] - ORDER[b.urgency]);
-      setAlertas(list);
+      const { data } = await alertasApi.aceite();
+      setAlertas(Array.isArray(data) ? data : []);
       setLastUpdated(new Date());
+    } catch {
+      if (!silent) setAlertas([]);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, [canManage, uid, user]);
+  }, [user]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    void load(false);
+  }, [load]);
 
-  /* Refresco en tiempo real: alertas reflejan servicios recién registrados */
-  usePolling(load, { intervalMs: 30_000 });
+  usePolling(() => void load(true), { intervalMs: 30_000 });
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, filter]);
 
   const counts = {
-    overdue: alertas.filter(a => a.urgency === 'overdue').length,
-    due:     alertas.filter(a => a.urgency === 'due').length,
-    soon:    alertas.filter(a => a.urgency === 'soon').length,
-    ok:      alertas.filter(a => a.urgency === 'ok').length,
+    VENCIDO: alertas.filter((a) => a.estado === 'VENCIDO').length,
+    PROXIMO: alertas.filter((a) => a.estado === 'PROXIMO').length,
+    OK: alertas.filter((a) => a.estado === 'OK').length,
+    SIN_REGISTRO: alertas.filter((a) => a.estado === 'SIN_REGISTRO').length,
   };
 
   const visible = alertas
-    .filter(a => filter === 'all' || a.urgency === filter)
-    .filter(a => {
-      if (!search) return true;
-      const q = search.toLowerCase();
-      return a.carro.placa.toLowerCase().includes(q)
-          || a.carro.marca.toLowerCase().includes(q)
-          || a.carro.modelo.toLowerCase().includes(q)
-          || a.ownerName.toLowerCase().includes(q);
-    });
+    .filter((a) => filter === 'all' || a.estado === filter)
+    .filter((a) =>
+      matchesSearch(search, [
+        a.placa,
+        a.marca,
+        a.modelo,
+        a.propietario,
+        a.aceiteUtilizado,
+      ]),
+    );
 
-  /* ── Skeleton ── */
-  if (loading) return (
-    <div className="space-y-4">
-      <div className="skeleton-d h-8 w-56 rounded-xl" />
-      {[1, 2, 3, 4].map(i => <div key={i} className="skeleton-d h-24 rounded-2xl" />)}
-    </div>
-  );
+  const pag = paginateItems(visible, page, pageSize);
+
+  if (loading) {
+    return (
+      <div className="space-y-4">
+        <div className="skeleton-d h-12 w-64 rounded-xl" />
+        {[1, 2, 3, 4].map((i) => (
+          <div key={i} className="skeleton-d h-24 rounded-2xl" />
+        ))}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 pb-8">
-
-      {/* ── Header ── */}
-      <div className="flex items-end justify-between gap-4 flex-wrap">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <Bell size={13} className="text-gm-red/60" />
-            <span className="text-[10px] tracking-[0.3em] uppercase dark:text-white/28 text-slate-900/28 font-bold">
-              OpenMotors · Alertas
-            </span>
-          </div>
-          <h1 className="text-[2rem] font-black dark:text-white text-slate-900 leading-tight tracking-tight">
-            Alertas de <span className="text-gradient-red">Mantenimiento</span>
-          </h1>
-          <p className="dark:text-white/35 text-slate-900/35 text-sm mt-1">
-            Cambios de aceite · {alertas.length} vehículos monitoreados
-          </p>
-        </div>
-
-        {/* Refresh + KPI */}
-        <div className="flex flex-col items-end gap-2">
-          <button
-            onClick={load}
-            disabled={loading}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all"
-            style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)', color: loading ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.55)' }}
+      <PageHeader
+        section="Mantenimiento · Aceite de motor"
+        title="Alertas de cambio de aceite"
+        description="Seguimiento del cambio de aceite según el kilometraje, tipo de aceite e intervalo configurado por el mecánico."
+        meta={<Badge variant="default">{alertas.length} vehículos</Badge>}
+        actions={
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void load(false)}
+            icon={<RefreshCw size={14} />}
           >
-            <RefreshCw size={11} className={loading ? 'animate-spin' : ''} />
-            {lastUpdated ? `Actualizado ${lastUpdated.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' })}` : 'Actualizar'}
-          </button>
-          <div className="flex items-center bg-white/[0.025] border border-white/[0.06] rounded-2xl overflow-hidden">
-          {([
-            ['overdue', 'Vencidos', counts.overdue, '#EF4444'],
-            ['due',     'Urgentes', counts.due,     '#F59E0B'],
-            ['soon',    'Próximos', counts.soon,    '#3B82F6'],
-            ['ok',      'Al día',   counts.ok,      '#10B981'],
-          ] as const).map(([key, lbl, cnt, col], i, arr) => (
-            <div key={key} className="flex items-center">
-              <div className="flex flex-col items-center gap-0.5 px-5 py-3">
-                <span className="text-xl font-black" style={{ color: col }}>{cnt}</span>
-                <span className="text-[9px] font-bold dark:text-white/28 text-slate-900/28 uppercase tracking-wider">{lbl}</span>
-              </div>
-              {i < arr.length - 1 && <div className="w-px h-8 bg-white/[0.07]" />}
-            </div>
-          ))}
-          </div>
-        </div>
+            {lastUpdated
+              ? `Actualizado ${lastUpdated.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' })}`
+              : 'Actualizar'}
+          </Button>
+        }
+      />
+
+      {/* Resumen por estado */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {(
+          [
+            ['VENCIDO', 'Vencidos', counts.VENCIDO, '#C81E2B'],
+            ['PROXIMO', 'Próximos', counts.PROXIMO, '#D97706'],
+            ['OK', 'Al día', counts.OK, '#15803D'],
+            ['SIN_REGISTRO', 'Sin registro', counts.SIN_REGISTRO, '#64748B'],
+          ] as const
+        ).map(([key, lbl, cnt, col]) => {
+          const active = filter === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setFilter(active ? 'all' : key)}
+              className={`om-surface p-4 text-left transition-colors ${
+                active ? 'ring-2 ring-[#C81E2B]/50' : 'hover:border-slate-300 dark:hover:border-white/20'
+              }`}
+            >
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">{lbl}</p>
+              <p className="text-2xl font-black mt-1 tabular-nums" style={{ color: col }}>
+                {cnt}
+              </p>
+            </button>
+          );
+        })}
       </div>
 
-      {/* ── Controles ── */}
+      {/* Búsqueda y filtros */}
       <div className="flex items-center gap-3 flex-wrap">
-        <div className="search-d">
+        <div className="search-d w-full sm:w-80">
           <Search size={14} />
           <input
-            className="gm-input-d gm-wfull-m"
-            style={{ width: 280 }}
-            placeholder="Placa, marca, propietario…"
+            className="gm-input-d w-full"
+            placeholder="Buscar placa, vehículo, cliente o aceite…"
             value={search}
-            onChange={e => setSearch(e.target.value)}
+            onChange={(e) => setSearch(e.target.value)}
           />
+          {search && (
+            <button type="button" onClick={() => setSearch('')} aria-label="Limpiar búsqueda">
+              <X size={14} />
+            </button>
+          )}
         </div>
         <div className="flex items-center gap-1.5 flex-wrap">
-          {([
-            ['all',     'Todas'],
-            ['overdue', 'Vencidas'],
-            ['due',     'Urgentes'],
-            ['soon',    'Próximas'],
-            ['ok',      'Al día'],
-          ] as const).map(([val, lbl]) => (
+          {(
+            [
+              ['all', 'Todos'],
+              ['VENCIDO', 'Vencidos'],
+              ['PROXIMO', 'Próximos'],
+              ['OK', 'Al día'],
+              ['SIN_REGISTRO', 'Sin registro'],
+            ] as const
+          ).map(([val, lbl]) => (
             <button
               key={val}
+              type="button"
               onClick={() => setFilter(val)}
               className={`filter-chip ${filter === val ? 'active' : ''}`}
             >
@@ -209,134 +198,155 @@ export default function AlertasPage() {
         </div>
       </div>
 
-      {/* ── Lista ── */}
+      {/* Lista paginada */}
       <div className="space-y-3">
-        {visible.length === 0 ? (
-          <div className="gm-card-d rounded-2xl py-16 text-center">
-            <CheckCircle size={32} className="mx-auto mb-3 text-emerald-400/30" />
-            <p className="dark:text-white/35 text-slate-900/35 font-semibold text-sm">Sin alertas en esta categoría</p>
+        {pag.items.length === 0 ? (
+          <div className="om-surface py-14 text-center">
+            <CheckCircle2 size={30} className="mx-auto mb-2 text-emerald-500/50" />
+            <p className="text-sm font-semibold text-slate-600 dark:text-slate-400">
+              No hay vehículos en esta categoría
+            </p>
           </div>
-        ) : visible.map(a => {
-          const cfg = URGENCY[a.urgency];
-          const kmLeft = a.urgency !== 'overdue' && a.kmSinceOil != null
-            ? a.threshold - a.kmSinceOil
-            : null;
-          const kmOver = a.urgency === 'overdue' && a.kmSinceOil != null
-            ? a.kmSinceOil - a.threshold
-            : null;
+        ) : (
+          pag.items.map((a) => {
+            const cfg = ESTADO_CFG[a.estado];
+            const pct = Math.max(0, Math.min(100, a.porcentajeDesgaste));
 
-          return (
-            <div
-              key={a.carro.id_vehiculo}
-              className="gm-card-d rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center gap-5"
-              style={{ borderColor: a.urgency !== 'ok' ? cfg.border : undefined }}
-            >
-              {/* Ícono + info carro */}
-              <div className="flex items-center gap-4 flex-1 min-w-0">
-                <div
-                  className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0"
-                  style={{ background: cfg.bg, border: `1px solid ${cfg.border}` }}
-                >
-                  <Car size={20} style={{ color: cfg.color }} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-1 flex-wrap">
-                    <span className="plate-tag">{a.carro.placa}</span>
-                    <span
-                      className="px-2 py-0.5 rounded-full text-[10px] font-black"
-                      style={{ background: cfg.bg, color: cfg.color, border: `1px solid ${cfg.border}` }}
-                    >
-                      {cfg.label}
-                    </span>
-                  </div>
-                  <p className="dark:text-white/85 text-slate-900/85 font-bold text-sm truncate">
-                    {a.carro.marca} {a.carro.modelo} {a.carro.anio}
-                  </p>
-                  <p className="dark:text-white/35 text-slate-900/35 text-xs truncate">
-                    {a.ownerName}
-                  </p>
-                </div>
-              </div>
-
-              {/* Barra de progreso */}
-              <div className="flex-1 min-w-0 sm:max-w-[280px]">
-                <div className="flex justify-between text-[12px] mb-1.5">
-                  <span className="dark:text-white/40 text-slate-900/40 truncate">
-                    {a.kmSinceOil != null
-                      ? `${a.kmSinceOil.toLocaleString()} km desde último cambio`
-                      : 'Sin registro de cambio de aceite'}
-                  </span>
-                  <span className="font-black ml-2 shrink-0" style={{ color: cfg.color }}>
-                    {a.pct}%
-                  </span>
-                </div>
-                <div className="prog-bar">
+            return (
+              <div
+                key={a.id_vehiculo}
+                className="om-surface p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center gap-4"
+                style={{ borderColor: a.estado === 'VENCIDO' || a.estado === 'PROXIMO' ? cfg.border : undefined }}
+              >
+                {/* Vehículo y cliente */}
+                <div className="flex items-center gap-3.5 flex-1 min-w-0">
                   <div
-                    className="prog-bar-fill"
-                    style={{
-                      width: `${Math.min(a.pct, 100)}%`,
-                      background: cfg.color,
-                      boxShadow: `0 0 8px ${cfg.color}55`,
-                    }}
-                  />
+                    className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+                    style={{ background: cfg.bg, border: `1px solid ${cfg.border}` }}
+                  >
+                    {a.estado === 'VENCIDO' ? (
+                      <AlertTriangle size={19} style={{ color: cfg.color }} />
+                    ) : a.estado === 'PROXIMO' ? (
+                      <Clock size={19} style={{ color: cfg.color }} />
+                    ) : (
+                      <Droplet size={19} style={{ color: cfg.color }} />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 mb-1 flex-wrap">
+                      <span className="plate-tag">{a.placa}</span>
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[11px] font-bold"
+                        style={{ background: cfg.bg, color: cfg.color, border: `1px solid ${cfg.border}` }}
+                      >
+                        {cfg.label}
+                      </span>
+                      {a.aceiteUtilizado && (
+                        <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate max-w-[220px]">
+                          · {a.aceiteUtilizado}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                      {a.marca} {a.modelo} {a.anio}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                      {a.propietario}
+                      {a.fechaUltimoCambio ? ` · Último cambio: ${fmtDate(a.fechaUltimoCambio)}` : ''}
+                    </p>
+                  </div>
                 </div>
-                <div className="flex justify-between text-[10px] dark:text-white/22 text-slate-900/22 mt-1.5">
-                  <span>0 km</span>
-                  <span>Límite: {a.threshold.toLocaleString()} km</span>
-                </div>
-                {a.lastOilDate && (
-                  <p className="text-[11px] dark:text-white/25 text-slate-900/25 mt-1.5">
-                    Último cambio: {fmtDate(a.lastOilDate)}
-                  </p>
-                )}
-              </div>
 
-              {/* Km info */}
-              <div className="shrink-0 text-right min-w-[100px]">
-                <p className="text-[11px] dark:text-white/28 text-slate-900/28 mb-0.5">Km actual</p>
-                <p className="text-2xl font-black dark:text-white text-slate-900 leading-none">
-                  {a.carro.kilometraje.toLocaleString()}
-                </p>
-                {kmOver != null && (
-                  <p className="text-[11px] font-black mt-1" style={{ color: cfg.color }}>
-                    +{kmOver.toLocaleString()} km de retraso
-                  </p>
-                )}
-                {kmLeft != null && a.urgency !== 'ok' && (
-                  <p className="text-[11px] font-bold mt-1" style={{ color: cfg.color }}>
-                    Faltan {kmLeft.toLocaleString()} km
-                  </p>
-                )}
+                {/* Progreso de aceite */}
+                <div className="flex-1 min-w-0 lg:max-w-[300px]">
+                  {a.registrado ? (
+                    <>
+                      <div className="flex justify-between text-xs mb-1.5 gap-2">
+                        <span className="text-slate-600 dark:text-slate-300 truncate tabular-nums">
+                          {a.estado === 'VENCIDO'
+                            ? a.kmExcedido > 0
+                              ? `Excedido por ${a.kmExcedido.toLocaleString('es-EC')} km`
+                              : 'Kilometraje cumplido'
+                            : `Faltan ${a.kmRestante.toLocaleString('es-EC')} km`}
+                        </span>
+                        <span className="font-bold shrink-0 tabular-nums" style={{ color: cfg.color }}>
+                          {pct}%
+                        </span>
+                      </div>
+                      <div className="prog-bar">
+                        <div
+                          className="prog-bar-fill"
+                          style={{ width: `${pct}%`, backgroundColor: cfg.color }}
+                        />
+                      </div>
+                      <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">
+                        <span>Último: {(a.ultimoCambioKm ?? 0).toLocaleString('es-EC')} km</span>
+                        <span>Próximo: {a.proximoCambioKm.toLocaleString('es-EC')} km (c/{a.intervaloKm.toLocaleString('es-EC')})</span>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Sin cambio de aceite registrado. Regístralo para activar el seguimiento cada {a.intervaloKm.toLocaleString('es-EC')} km.
+                    </p>
+                  )}
+                </div>
+
+                {/* Odómetro y acciones */}
+                <div className="flex items-center justify-between lg:justify-end gap-3 shrink-0">
+                  <div className="text-left lg:text-right">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Odómetro</p>
+                    <p className="text-base font-black text-slate-900 dark:text-white tabular-nums">
+                      {a.kilometraje.toLocaleString('es-EC')} km
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {canManage && (
+                      <Button
+                        size="sm"
+                        variant={a.estado === 'VENCIDO' || a.estado === 'PROXIMO' ? 'primary' : 'secondary'}
+                        icon={<Wrench size={13} />}
+                        onClick={() => setModalTarget(a)}
+                      >
+                        Registrar cambio
+                      </Button>
+                    )}
+                    <Link
+                      to={canManage ? `/carros/${a.id_vehiculo}` : '/mi-carro'}
+                      className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
+                    >
+                      Ver <ChevronRight size={13} />
+                    </Link>
+                  </div>
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })
+        )}
       </div>
 
-      {/* ── Leyenda ── */}
-      <div className="gm-card-d rounded-2xl p-5">
-        <p className="text-[10px] tracking-[0.3em] uppercase dark:text-white/28 text-slate-900/28 font-bold mb-4">
-          Reglas de mantenimiento
-        </p>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          {[
-            { range: '≤ 125 cc',    km: '1.000 km',  color: '#E11428' },
-            { range: '126–200 cc',  km: '1.000 km',  color: '#F59E0B' },
-            { range: '201–299 cc',  km: '1.000 km',  color: '#3B82F6' },
-            { range: '≥ 300 cc',    km: '5.000 km',  color: '#10B981' },
-          ].map(r => (
-            <div key={r.range}
-                 className="flex items-center gap-3 px-4 py-3 rounded-xl"
-                 style={{ background: `${r.color}0A`, border: `1px solid ${r.color}20` }}>
-              <div className="w-2 h-2 rounded-full shrink-0" style={{ background: r.color }} />
-              <div>
-                <p className="text-[12px] font-bold dark:text-white/80 text-slate-900/80">{r.range}</p>
-                <p className="text-[11px] dark:text-white/35 text-slate-900/35">Cambio cada {r.km}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+      <Pagination
+        total={visible.length}
+        page={pag.page}
+        pageSize={pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        pageSizeOptions={[10, 20, 50]}
+        itemLabel="vehículos"
+      />
+
+      {canManage && modalTarget && (
+        <ModalRegistroAceite
+          open={Boolean(modalTarget)}
+          onClose={() => setModalTarget(null)}
+          idVehiculo={modalTarget.id_vehiculo}
+          placa={modalTarget.placa}
+          kmActual={modalTarget.kilometraje}
+          intervaloInicial={modalTarget.intervaloKm}
+          aceiteInicial={modalTarget.aceiteUtilizado}
+          observacionesInicial={modalTarget.observaciones}
+          onSaved={() => void load(true)}
+        />
+      )}
     </div>
   );
 }

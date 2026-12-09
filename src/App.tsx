@@ -47,6 +47,7 @@ const ContabilidadPage      = lazy(() => import('./pages/contabilidad/Contabilid
 const ProveedoresPage       = lazy(() => import('./pages/proveedores/ProveedoresPage'));
 const PersonalPage          = lazy(() => import('./pages/personal/PersonalPage'));
 const AjustesPage           = lazy(() => import('./pages/settings/AjustesPage'));
+const NotFoundPage          = lazy(() => import('./pages/NotFoundPage'));
 
 function PageLoader() {
   return (
@@ -126,7 +127,6 @@ export default function App() {
                         <Route path="/registros" element={<RecordsPage />} />
                       </Route>
                       <Route element={<RequireModule modulo="inventario" />}>
-                        <Route path="/inventario/escaneo" element={<EscaneoPage />} />
                         <Route path="/inventario" element={<InventoryPage />} />
                       </Route>
                       <Route element={<RequireModule modulo="alertas" />}>
@@ -152,6 +152,7 @@ export default function App() {
 
                     {/* Solo ADMIN */}
                     <Route element={<RequireRole roles={['admin']} />}>
+                      <Route path="/inventario/escaneo" element={<EscaneoPage />} />
                       <Route path="/usuarios" element={<ProfilesPage />} />
                       <Route path="/perfiles" element={<Navigate to="/usuarios" replace />} />
                       <Route path="/perfiles/:id" element={<EmpleadoDetailPage />} />
@@ -161,9 +162,9 @@ export default function App() {
                   </Route>
                 </Route>
 
-                {/* ── Redirecciones ────────────────────────────────────────── */}
+                {/* ── Redirecciones y 404 ──────────────────────────────────── */}
                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
-                <Route path="*" element={<Navigate to="/login" replace />} />
+                <Route path="*" element={<NotFoundPage />} />
               </Routes>
             </Suspense>
           </ErrorBoundary>

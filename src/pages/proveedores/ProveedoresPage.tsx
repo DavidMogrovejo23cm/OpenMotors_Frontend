@@ -9,9 +9,11 @@ import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import { productosApi, proveedorContactosApi } from '../../lib/api';
 import { fmtMoney, getErrorMsg } from '../../lib/utils';
+import { matchesSearch } from '../../lib/search';
 import { filtrarCelularEc, validarCelular, validarCorreo } from '../../lib/validaciones';
 import { useToast } from '../../components/ui/Toast';
 import { useTheme } from '../../lib/theme';
+import { useAuth } from '../../contexts/AuthContext';
 import type { Producto } from '../../types';
 
 interface Contacto {
@@ -321,6 +323,7 @@ function ContactoModal({ codigo, contacto, isNew = false, onSave, onClose, onDel
 /* ── Página principal ──────────────────────────────────────────────────────── */
 export default function ProveedoresPage() {
   const toast = useToast();
+  const { isAdmin } = useAuth();
 
   const [productos,   setProductos]   = useState<Producto[]>([]);
   const [loading,     setLoading]     = useState(true);
@@ -379,14 +382,16 @@ export default function ProveedoresPage() {
   const gruposFiltrados = useMemo(() => {
     return grupos.filter(([codigo, ps]) => {
       if (filterAlert && !ps.some(p => isLowStockProduct(p))) return false;
-      if (!search) return true;
-      const q = search.toLowerCase();
+      if (!search.trim()) return true;
       const contacto = contactos[codigo];
-      return (
-        codigo.toLowerCase().includes(q) ||
-        (contacto?.nombre ?? '').toLowerCase().includes(q) ||
-        ps.some(p => p.nombre.toLowerCase().includes(q) || p.codigo_personal.toLowerCase().includes(q))
-      );
+      return matchesSearch(search, [
+        codigo,
+        contacto?.nombre,
+        contacto?.telefono,
+        contacto?.email,
+        contacto?.producto,
+        ...ps.flatMap(p => [p.nombre, p.codigo_personal, p.codigo_distribuidor, p.codigo_barras]),
+      ]);
     });
   }, [grupos, search, filterAlert, contactos]);
 
@@ -486,17 +491,17 @@ export default function ProveedoresPage() {
 
       {/* ─── Búsqueda ─── */}
       <div className="flex items-center gap-3 flex-wrap">
-        <div className="search-d flex-1" style={{ maxWidth: 360 }}>
+        <div className="search-d w-full sm:flex-1 sm:max-w-md">
           <Search size={14} />
           <input
-            className="gm-input-d"
-            placeholder="Buscar proveedor, producto…"
+            className="gm-input-d w-full"
+            placeholder="Buscar proveedor, código o producto…"
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
           {search && (
-            <button onClick={() => setSearch('')} className="text-white/30 hover:text-white/60 transition-colors">
-              <X size={12} />
+            <button type="button" onClick={() => setSearch('')} aria-label="Limpiar búsqueda">
+              <X size={14} />
             </button>
           )}
         </div>
@@ -580,7 +585,7 @@ export default function ProveedoresPage() {
           contacto={contactos[editCodigo] ?? null}
           onSave={handleSave}
           onClose={() => setEditCodigo(null)}
-          onDelete={() => handleDelete(editCodigo)}
+          onDelete={isAdmin ? () => handleDelete(editCodigo) : undefined}
         />
       )}
 
@@ -605,7 +610,7 @@ export default function ProveedoresPage() {
           size="3xl"
         >
           <div className="space-y-4">
-            <div className="search-d">
+            <div className="search-d w-full">
               <Search size={14} />
               <input
                 className="gm-input-d w-full"
@@ -613,18 +618,22 @@ export default function ProveedoresPage() {
                 value={productSearch}
                 onChange={e => setProductSearch(e.target.value)}
               />
+              {productSearch && (
+                <button type="button" onClick={() => setProductSearch('')} aria-label="Limpiar búsqueda">
+                  <X size={14} />
+                </button>
+              )}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {productos.filter(p => {
                 if (p.codigo_proveedor !== viewCodigo) return false;
-                const q = productSearch.toLowerCase().trim();
-                if (!q) return true;
-                return (
-                  p.nombre.toLowerCase().includes(q) ||
-                  (p.descripcion ?? '').toLowerCase().includes(q) ||
-                  (p.codigo_personal ?? '').toLowerCase().includes(q) ||
-                  (p.codigo_distribuidor ?? '').toLowerCase().includes(q)
-                );
+                return matchesSearch(productSearch, [
+                  p.nombre,
+                  p.descripcion,
+                  p.codigo_personal,
+                  p.codigo_distribuidor,
+                  p.codigo_barras,
+                ]);
               }).map(p => {
                 const lvl = stockLevel(p);
                 const st  = LEVEL_STYLE[lvl];

@@ -18,6 +18,7 @@ import {
   ArrowLeft,
   BookmarkCheck,
   Search,
+  X,
 } from 'lucide-react';
 import { kardexApi, tallerApi, type Movimiento, type Reserva } from '../../lib/tallerApi';
 import { productosApi, registrosApi, usuariosApi } from '../../lib/api';
@@ -25,12 +26,14 @@ import type { Producto, RegistroDetalle, Usuario } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../components/ui/Toast';
 import { getErrorMsg, fmtDate, fmtMoney } from '../../lib/utils';
+import { matchesSearch } from '../../lib/search';
 import {
   filtrarCelularEc,
   prepararDocumentoIdentidad,
   prepararNombrePersona,
 } from '../../lib/validaciones';
 import Button from '../../components/ui/Button';
+import Pagination from '../../components/ui/Pagination';
 import BarcodeCamera from '../../components/inventory/BarcodeCamera';
 import { limpiarCodigoEscaneado, validarFormatoCodigoBarras } from '../../lib/barcodeScanner';
 import {
@@ -46,7 +49,7 @@ import {
   type VentaItemLinea,
 } from '../../lib/inventarioHelpers';
 
-const PAGE_SIZE = 50;
+const DEFAULT_MOV_PAGE_SIZE = 10;
 
 type ModoEscaneo = 'entrada' | 'venta' | 'salida' | 'devolucion' | 'ajuste';
 type TipoEntrada = 'COMPRA_PROVEEDOR' | 'SALDO_INICIAL' | 'DEVOLUCION_PROVEEDOR';
@@ -158,6 +161,7 @@ export default function EscaneoPage() {
   const [movimientos, setMovimientos] = useState<Movimiento[]>([]);
   const [totalMovs, setTotalMovs] = useState(0);
   const [offset, setOffset] = useState(0);
+  const [movPageSize, setMovPageSize] = useState(DEFAULT_MOV_PAGE_SIZE);
   const [filtroTipo, setFiltroTipo] = useState('');
   const [filtroCodigo, setFiltroCodigo] = useState('');
   const [fechaInicio, setFechaInicio] = useState('');
@@ -194,30 +198,38 @@ export default function EscaneoPage() {
     }
   }, [busy, producto, cameraOpen, tipo]);
 
+  const loadSeq = useRef(0);
   const load = useCallback(async (pageOffset = offset) => {
+    const seq = ++loadSeq.current;
     try {
       const [regs, movs] = await Promise.all([
         registrosApi.list(),
         (puedeEntrada || puedeSalida)
           ? kardexApi.movimientosPaginado({
-              limit: PAGE_SIZE,
+              limit: movPageSize,
               offset: pageOffset,
               tipo_movimiento: filtroTipo || undefined,
               codigo: filtroCodigo.trim() || undefined,
               fecha_inicio: fechaInicio || undefined,
               fecha_fin: fechaFin || undefined,
             })
-          : Promise.resolve({ data: { items: [], total: 0, offset: 0, limit: PAGE_SIZE } }),
+          : Promise.resolve({ data: { items: [], total: 0, offset: 0, limit: movPageSize } }),
       ]);
+      if (seq !== loadSeq.current) return;
       setOrdenes(regs.data);
       setMovimientos(movs.data.items ?? []);
       setTotalMovs(movs.data.total ?? 0);
     } catch (e) {
+      if (seq !== loadSeq.current) return;
       setError(getErrorMsg(e));
     }
-  }, [puedeEntrada, puedeSalida, offset, filtroTipo, filtroCodigo, fechaInicio, fechaFin]);
+  }, [puedeEntrada, puedeSalida, offset, movPageSize, filtroTipo, filtroCodigo, fechaInicio, fechaFin]);
 
-  useEffect(() => { void load(offset); }, [load, offset]);
+  useEffect(() => {
+    const delay = filtroCodigo.trim() ? 220 : 0;
+    const tid = window.setTimeout(() => { void load(offset); }, delay);
+    return () => window.clearTimeout(tid);
+  }, [load, offset, filtroCodigo]);
 
   const cargarReservasOrden = useCallback(async (idOrden: string) => {
     const num = Number(idOrden);
@@ -725,196 +737,257 @@ export default function EscaneoPage() {
   };
 
   const clientesFiltrados = useMemo(() => {
-    const q = busquedaCliente.trim().toLowerCase();
     return usuarios
-      .filter(u => !q || u.nombre_completo.toLowerCase().includes(q) || u.correo.toLowerCase().includes(q))
+      .filter(u => matchesSearch(busquedaCliente, [
+        u.nombre_completo,
+        u.correo,
+        u.nombre_usuario,
+        u.cedula,
+        u.telefono,
+      ]))
       .slice(0, 12);
   }, [usuarios, busquedaCliente]);
 
+  const descripcionOperacion: Record<typeof tipo, string> = {
+    entrada: 'Suma compras o mercadería nueva a la bodega.',
+    venta: 'Venta directa en mostrador sin crear orden de taller.',
+    salida: 'Aparta, retira reserva o registra consumo en una orden.',
+    devolucion: 'Regresa a bodega un repuesto que no se usó en una orden.',
+    ajuste: 'Ajusta existencias tras conteo físico dejando motivo registrado.',
+  };
+
+  const compactCardClass = (active: boolean, accent: string) =>
+    `group rounded-xl border px-3 py-2.5 text-left transition-all flex items-start gap-2.5 ${
+      active
+        ? `${accent} shadow-sm`
+        : 'bg-white dark:bg-[#161B24] border-slate-200/90 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20'
+    }`;
+
   return (
-    <div className="space-y-6 pb-10 max-w-5xl mx-auto">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Link to="/inventario" className="inline-flex items-center gap-1.5 text-sm font-semibold text-gm-red hover:underline">
-            <ArrowLeft size={15} /> Volver al inventario
-          </Link>
-          <h1 className="text-2xl sm:text-3xl font-black mt-1">Movimientos y ventas por código</h1>
-          <p className="text-sm opacity-70 mt-1">
-            Elige qué quieres hacer y escanea o escribe el código del producto. Leer el código solo identifica el producto y no cambia las existencias.
-          </p>
-        </div>
+    <div className="space-y-6 pb-12 max-w-6xl mx-auto">
+      {/* Cabecera despejada */}
+      <div className="space-y-1">
+        <Link to="/inventario" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#C81E2B] hover:underline">
+          <ArrowLeft size={14} /> Volver al inventario
+        </Link>
+        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+          Movimientos y ventas por código
+        </h1>
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Elige la operación y escanea o escribe el código. Leer el código solo identifica el producto sin alterar existencias.
+        </p>
       </div>
 
       {/* Banner visible si llegó desde una orden de trabajo */}
       {bloqueoOrden && (
-        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-3" role="status">
+        <div className="rounded-xl border border-amber-300 dark:border-amber-500/40 bg-amber-50/80 dark:bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-3" role="status">
           <div className="space-y-0.5">
-            <p className="text-sm font-bold flex items-center gap-2">
-              <Wrench size={16} className="text-amber-500" />
+            <p className="text-sm font-bold flex items-center gap-2 text-amber-900 dark:text-amber-200">
+              <Wrench size={16} className="text-amber-600 dark:text-amber-400" />
               Trabajando en la orden #{orden}
               {ordenSeleccionada ? ` · Placa ${ordenSeleccionada.placa} · ${ordenSeleccionada.nombre_cliente}` : ''}
             </p>
-            <p className="text-xs opacity-80">
-              Para evitar errores, esta pantalla abrió en modo de uso/devolución para esta orden y bloquea entradas accidentales.
+            <p className="text-xs text-amber-800/80 dark:text-amber-200/80">
+              Esta pantalla abrió en modo uso/devolución para esta orden y bloquea entradas accidentales.
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <Link to={`/ordenes/${orden}`} className="text-xs font-bold underline">Volver a la orden</Link>
-            <Button type="button" variant="secondary" onClick={() => setBloqueoOrden(false)}>
-              Cambiar a otra operación
+          <div className="flex items-center gap-3">
+            <Link to={`/ordenes/${orden}`} className="text-xs font-bold text-amber-900 dark:text-amber-200 underline">Volver a la orden</Link>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setBloqueoOrden(false)}>
+              Cambiar operación
             </Button>
           </div>
         </div>
       )}
 
-      {/* Paso 1: Elegir tarea principal */}
-      <section aria-label="Elegir qué operación realizar">
-        <p className="text-xs font-bold uppercase tracking-wider opacity-60 mb-2">1. ¿Qué deseas hacer?</p>
-        <nav className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" aria-label="Operaciones de inventario">
-          {puedeEntrada && !bloqueoOrden && (
-            <button
-              type="button"
-              disabled={busy || cameraOpen}
-              aria-pressed={tipo === 'entrada'}
-              onClick={() => cambiarTipo('entrada')}
-              className={`rounded-2xl border p-4 text-left transition-all min-h-[76px] ${
-                tipo === 'entrada' ? 'border-emerald-500 bg-emerald-500/15 ring-2 ring-emerald-500/30' : 'gm-card-d hover:border-emerald-500/40'
-              }`}
-            >
-              <strong className="flex items-center gap-2 text-base">
-                <PackagePlus size={18} className="text-emerald-500 shrink-0" />
+      {/* Cards compactas de operación (una sola fila en escritorio) */}
+      <nav
+        aria-label="Operaciones de inventario"
+        className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5"
+      >
+        {puedeEntrada && !bloqueoOrden && (
+          <button
+            type="button"
+            disabled={busy || cameraOpen}
+            aria-pressed={tipo === 'entrada'}
+            onClick={() => cambiarTipo('entrada')}
+            className={compactCardClass(
+              tipo === 'entrada',
+              'border-emerald-500 bg-emerald-50/80 dark:bg-emerald-500/15 ring-1 ring-emerald-500/30',
+            )}
+          >
+            <span className="w-7 h-7 rounded-lg bg-emerald-100/80 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0 mt-0.5">
+              <PackagePlus size={15} aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <strong className="block text-xs font-bold text-slate-900 dark:text-white leading-snug">
                 Recibir productos
               </strong>
-              <span className="text-xs opacity-75 mt-1 block">Sumar compras o mercadería nueva a la bodega.</span>
-            </button>
-          )}
-          {puedeVenta && !bloqueoOrden && (
-            <button
-              type="button"
-              disabled={busy || cameraOpen}
-              aria-pressed={tipo === 'venta'}
-              onClick={() => cambiarTipo('venta')}
-              className={`rounded-2xl border p-4 text-left transition-all min-h-[76px] ${
-                tipo === 'venta' ? 'border-gm-red bg-red-500/15 ring-2 ring-red-500/30' : 'gm-card-d hover:border-red-500/40'
-              }`}
-            >
-              <strong className="flex items-center gap-2 text-base">
-                <ShoppingCart size={18} className="text-gm-red shrink-0" />
+              <span className="block text-[11px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                Entradas a bodega
+              </span>
+            </span>
+          </button>
+        )}
+        {puedeVenta && !bloqueoOrden && (
+          <button
+            type="button"
+            disabled={busy || cameraOpen}
+            aria-pressed={tipo === 'venta'}
+            onClick={() => cambiarTipo('venta')}
+            className={compactCardClass(
+              tipo === 'venta',
+              'border-[#C81E2B] bg-red-50/80 dark:bg-red-500/15 ring-1 ring-[#C81E2B]/30',
+            )}
+          >
+            <span className="w-7 h-7 rounded-lg bg-red-100/80 dark:bg-red-500/20 text-[#C81E2B] dark:text-red-300 flex items-center justify-center shrink-0 mt-0.5">
+              <ShoppingCart size={15} aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <strong className="block text-xs font-bold text-slate-900 dark:text-white leading-snug">
                 Vender productos
               </strong>
-              <span className="text-xs opacity-75 mt-1 block">Venta directa en mostrador sin crear orden de taller.</span>
-            </button>
-          )}
-          {puedeSalida && (
-            <button
-              type="button"
-              disabled={busy || cameraOpen}
-              aria-pressed={tipo === 'salida'}
-              onClick={() => cambiarTipo('salida')}
-              className={`rounded-2xl border p-4 text-left transition-all min-h-[76px] ${
-                tipo === 'salida' ? 'border-orange-500 bg-orange-500/15 ring-2 ring-orange-500/30' : 'gm-card-d hover:border-orange-500/40'
-              }`}
-            >
-              <strong className="flex items-center gap-2 text-base">
-                <Wrench size={18} className="text-orange-500 shrink-0" />
+              <span className="block text-[11px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                Venta mostrador
+              </span>
+            </span>
+          </button>
+        )}
+        {puedeSalida && (
+          <button
+            type="button"
+            disabled={busy || cameraOpen}
+            aria-pressed={tipo === 'salida'}
+            onClick={() => cambiarTipo('salida')}
+            className={compactCardClass(
+              tipo === 'salida',
+              'border-amber-500 bg-amber-50/80 dark:bg-amber-500/15 ring-1 ring-amber-500/30',
+            )}
+          >
+            <span className="w-7 h-7 rounded-lg bg-amber-100/80 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0 mt-0.5">
+              <Wrench size={15} aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <strong className="block text-xs font-bold text-slate-900 dark:text-white leading-snug">
                 Usar en una orden
               </strong>
-              <span className="text-xs opacity-75 mt-1 block">Apartar, retirar reserva o registrar consumo en un vehículo.</span>
-            </button>
-          )}
-          {isAdmin && (
-            <button
-              type="button"
-              disabled={busy || cameraOpen}
-              aria-pressed={tipo === 'devolucion'}
-              onClick={() => cambiarTipo('devolucion')}
-              className={`rounded-2xl border p-4 text-left transition-all min-h-[76px] ${
-                tipo === 'devolucion' ? 'border-sky-500 bg-sky-500/15 ring-2 ring-sky-500/30' : 'gm-card-d hover:border-sky-500/40'
-              }`}
-            >
-              <strong className="flex items-center gap-2 text-base">
-                <RotateCcw size={18} className="text-sky-500 shrink-0" />
+              <span className="block text-[11px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                Apartar o consumir
+              </span>
+            </span>
+          </button>
+        )}
+        {isAdmin && (
+          <button
+            type="button"
+            disabled={busy || cameraOpen}
+            aria-pressed={tipo === 'devolucion'}
+            onClick={() => cambiarTipo('devolucion')}
+            className={compactCardClass(
+              tipo === 'devolucion',
+              'border-sky-500 bg-sky-50/80 dark:bg-sky-500/15 ring-1 ring-sky-500/30',
+            )}
+          >
+            <span className="w-7 h-7 rounded-lg bg-sky-100/80 dark:bg-sky-500/20 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0 mt-0.5">
+              <RotateCcw size={15} aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <strong className="block text-xs font-bold text-slate-900 dark:text-white leading-snug">
                 Devolver productos
               </strong>
-              <span className="text-xs opacity-75 mt-1 block">Regresar a bodega un repuesto que no se usó en una orden.</span>
-            </button>
-          )}
-          {isAdmin && !bloqueoOrden && (
-            <button
-              type="button"
-              disabled={busy || cameraOpen}
-              aria-pressed={tipo === 'ajuste'}
-              onClick={() => cambiarTipo('ajuste')}
-              className={`rounded-2xl border p-4 text-left transition-all min-h-[76px] ${
-                tipo === 'ajuste' ? 'border-violet-500 bg-violet-500/15 ring-2 ring-violet-500/30' : 'gm-card-d hover:border-violet-500/40'
-              }`}
-            >
-              <strong className="flex items-center gap-2 text-base">
-                <SlidersHorizontal size={18} className="text-violet-500 shrink-0" />
+              <span className="block text-[11px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                Retorno de orden
+              </span>
+            </span>
+          </button>
+        )}
+        {isAdmin && !bloqueoOrden && (
+          <button
+            type="button"
+            disabled={busy || cameraOpen}
+            aria-pressed={tipo === 'ajuste'}
+            onClick={() => cambiarTipo('ajuste')}
+            className={compactCardClass(
+              tipo === 'ajuste',
+              'border-violet-500 bg-violet-50/80 dark:bg-violet-500/15 ring-1 ring-violet-500/30',
+            )}
+          >
+            <span className="w-7 h-7 rounded-lg bg-violet-100/80 dark:bg-violet-500/20 text-violet-700 dark:text-violet-300 flex items-center justify-center shrink-0 mt-0.5">
+              <SlidersHorizontal size={15} aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <strong className="block text-xs font-bold text-slate-900 dark:text-white leading-snug">
                 Corregir conteo físico
               </strong>
-              <span className="text-xs opacity-75 mt-1 block">Ajustar existencias tras contar la bodega con motivo registrado.</span>
-            </button>
-          )}
-        </nav>
-      </section>
+              <span className="block text-[11px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                Ajuste con motivo
+              </span>
+            </span>
+          </button>
+        )}
+      </nav>
 
-      {/* Resultado visible después de guardar */}
-      {resultado && (
-        <section
-          role="status"
-          aria-live="polite"
-          className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-5 space-y-2"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <h2 className="text-base font-black flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
-              <CheckCircle2 size={20} /> {resultado.titulo}
-            </h2>
-            <button
-              type="button"
-              className="text-xs underline opacity-75"
-              onClick={() => setResultado(null)}
+      {/* Panel de escaneo */}
+      <section className="bg-white dark:bg-[#161B24] border border-slate-200/90 dark:border-white/10 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <div className="p-5 sm:p-6 space-y-5">
+          {/* Resultado visible después de guardar */}
+          {resultado && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-xl border border-emerald-200 dark:border-emerald-500/35 bg-emerald-50/70 dark:bg-emerald-500/10 p-4 space-y-1.5"
             >
-              Ocultar aviso
-            </button>
-          </div>
-          {resultado.producto && <p className="text-sm"><strong>Producto:</strong> {resultado.producto}</p>}
-          {resultado.cantidad && <p className="text-sm"><strong>Cantidad / total:</strong> {resultado.cantidad}</p>}
-          {resultado.destino && <p className="text-sm"><strong>Destino:</strong> {resultado.destino}</p>}
-          {resultado.existencias && <p className="text-sm"><strong>Existencias:</strong> {resultado.existencias}</p>}
-          <p className="text-xs opacity-80">{resultado.detalle}</p>
-          <div className="flex flex-wrap gap-2 pt-2">
-            {resultado.facturaId && (
-              <Link
-                to={`/invoice/f_${resultado.facturaId}`}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gm-red text-white text-sm font-bold hover:opacity-90"
-              >
-                Ver e imprimir comprobante
-              </Link>
-            )}
-            {resultado.correoEnviado === false && resultado.comprobantePayload && (
-              <Button type="button" variant="secondary" loading={reenviandoCorreo} icon={<Mail size={15} />} onClick={reenviarComprobante}>
-                Reenviar comprobante
-              </Button>
-            )}
-          </div>
-        </section>
-      )}
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <h2 className="text-sm font-bold flex items-center gap-2 text-emerald-700 dark:text-emerald-300">
+                  <CheckCircle2 size={18} /> {resultado.titulo}
+                </h2>
+                <button
+                  type="button"
+                  className="text-xs font-medium text-emerald-700/80 dark:text-emerald-300/80 hover:underline"
+                  onClick={() => setResultado(null)}
+                >
+                  Ocultar
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-700 dark:text-slate-200">
+                {resultado.producto && <span><strong>Producto:</strong> {resultado.producto}</span>}
+                {resultado.cantidad && <span><strong>Cantidad / total:</strong> {resultado.cantidad}</span>}
+                {resultado.destino && <span><strong>Destino:</strong> {resultado.destino}</span>}
+                {resultado.existencias && <span><strong>Existencias:</strong> {resultado.existencias}</span>}
+              </div>
+              {resultado.detalle && <p className="text-xs text-slate-600 dark:text-slate-300">{resultado.detalle}</p>}
+              {(resultado.facturaId || (resultado.correoEnviado === false && resultado.comprobantePayload)) && (
+                <div className="flex flex-wrap gap-2 pt-1.5">
+                  {resultado.facturaId && (
+                    <Link
+                      to={`/invoice/f_${resultado.facturaId}`}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#C81E2B] text-white text-xs font-semibold hover:bg-[#A61722]"
+                    >
+                      Ver e imprimir comprobante
+                    </Link>
+                  )}
+                  {resultado.correoEnviado === false && resultado.comprobantePayload && (
+                    <Button type="button" variant="secondary" size="sm" loading={reenviandoCorreo} icon={<Mail size={14} />} onClick={reenviarComprobante}>
+                      Reenviar comprobante
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
-      {/* Paso 2: Identificar producto por código de barras */}
-      <section className="gm-card-d rounded-2xl p-5 space-y-4">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-wider opacity-60">
-            2. {tipo === 'venta' ? 'Escanea los productos a vender' : 'Identifica el producto'}
-          </p>
-          <h2 className="text-lg font-black mt-0.5">
-            {tipo === 'entrada' && 'Recibir productos en bodega'}
-            {tipo === 'venta' && 'Vender productos por código de barras'}
-            {tipo === 'salida' && 'Usar producto en una orden de trabajo'}
-            {tipo === 'devolucion' && 'Devolver producto de una orden a bodega'}
-            {tipo === 'ajuste' && 'Corregir conteo físico en bodega'}
-          </h2>
-        </div>
+          <div>
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              {tipo === 'entrada' && 'Recibir productos en bodega'}
+              {tipo === 'venta' && 'Vender productos por código de barras'}
+              {tipo === 'salida' && 'Usar producto en una orden de trabajo'}
+              {tipo === 'devolucion' && 'Devolver producto de una orden a bodega'}
+              {tipo === 'ajuste' && 'Corregir conteo físico en bodega'}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {descripcionOperacion[tipo]}
+            </p>
+          </div>
 
         {/* Selector de orden visible antes de escanear en salida/devolución */}
         {(tipo === 'salida' || tipo === 'devolucion') && (
@@ -1537,12 +1610,20 @@ export default function EscaneoPage() {
 
               {clienteTipo === 'registrado' && (
                 <div className="space-y-2">
-                  <input
-                    className="gm-input-d w-full"
-                    placeholder="Buscar cliente registrado por nombre o correo..."
-                    value={busquedaCliente}
-                    onChange={e => setBusquedaCliente(e.target.value)}
-                  />
+                  <div className="search-d w-full">
+                    <Search size={14} />
+                    <input
+                      className="gm-input-d w-full"
+                      placeholder="Buscar cliente por nombre, cédula, teléfono o correo..."
+                      value={busquedaCliente}
+                      onChange={e => setBusquedaCliente(e.target.value)}
+                    />
+                    {busquedaCliente && (
+                      <button type="button" onClick={() => setBusquedaCliente('')} aria-label="Limpiar búsqueda">
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
                   <div className="max-h-36 overflow-y-auto rounded-xl border divide-y">
                     {clientesFiltrados.map(u => (
                       <button
@@ -1632,85 +1713,153 @@ export default function EscaneoPage() {
             </div>
           </form>
         )}
+        </div>
       </section>
 
-      {/* Paso 3: Ver movimientos recientes */}
+      {/* Historial de movimientos */}
       {(puedeEntrada || puedeSalida) && (
-        <section className="space-y-3" aria-label="Ver movimientos recientes">
+        <section className="space-y-4" aria-label="Ver movimientos recientes">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-black">Ver movimientos ({totalMovs})</h2>
-              <p className="text-xs opacity-70">Historial completo de entradas, salidas, ventas, devoluciones y correcciones.</p>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">Ver movimientos ({totalMovs})</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Historial de entradas, salidas, ventas, devoluciones y correcciones.</p>
             </div>
-            <Button variant="secondary" icon={<Download size={14} />} onClick={exportarCsv}>Descargar CSV</Button>
-          </div>
-          <div className="flex flex-wrap gap-3 items-end">
-            <label className="text-xs font-semibold">
-              Buscar producto o código
-              <input className="gm-input-d block mt-1" value={filtroCodigo} onChange={e => { setFiltroCodigo(e.target.value); setOffset(0); }} placeholder="Código o nombre" />
-            </label>
-            <label className="text-xs font-semibold">
-              Tipo
-              <select className="gm-input-d block mt-1" value={filtroTipo} onChange={e => { setFiltroTipo(e.target.value); setOffset(0); }}>
-                <option value="">Todos</option>
-                <option value="ENTRADA">Entradas</option>
-                <option value="SALIDA">Salidas</option>
-                <option value="AJUSTE">Correcciones</option>
-              </select>
-            </label>
-            <label className="text-xs font-semibold">
-              Desde
-              <input type="date" className="gm-input-d block mt-1" value={fechaInicio} onChange={e => { setFechaInicio(e.target.value); setOffset(0); }} />
-            </label>
-            <label className="text-xs font-semibold">
-              Hasta
-              <input type="date" className="gm-input-d block mt-1" value={fechaFin} onChange={e => { setFechaFin(e.target.value); setOffset(0); }} />
-            </label>
+            <Button variant="secondary" size="sm" icon={<Download size={14} />} onClick={exportarCsv}>Descargar CSV</Button>
           </div>
 
-          <div className="gm-card-d rounded-2xl overflow-x-auto">
-            <table className="gm-table-d">
-              <thead>
-                <tr>
-                  <th>Fecha</th>
-                  <th>Producto</th>
-                  <th>Tipo</th>
-                  <th>Concepto</th>
-                  <th>Cantidad</th>
-                  <th>Antes → después</th>
-                  <th>Orden / responsable</th>
-                  <th>Motivo</th>
-                </tr>
-              </thead>
-              <tbody>
-                {movimientos.map(m => (
-                  <tr key={m.id_movimiento}>
-                    <td>{fmtDate(m.fecha)}</td>
-                    <td className="font-semibold">{m.producto_nombre}</td>
-                    <td>{TIPO_LABEL[m.tipo_movimiento] ?? m.tipo_movimiento}</td>
-                    <td className="text-xs opacity-80">{(m.origen && ORIGEN_LABEL[m.origen]) || m.origen || '—'}</td>
-                    <td className="font-bold">{m.cantidad}</td>
-                    <td>{m.stock_anterior} → {m.stock_nuevo}</td>
-                    <td>{m.id_registro ? `Orden #${m.id_registro}` : '—'} · {m.nombre_usuario ?? '—'}</td>
-                    <td>{m.motivo}</td>
-                  </tr>
-                ))}
-                {!movimientos.length && (
-                  <tr><td colSpan={8} className="text-center py-6 opacity-65">No hay movimientos para los filtros seleccionados.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          {totalMovs > PAGE_SIZE && (
-            <div className="flex items-center justify-between text-sm">
-              <span>Mostrando {offset + 1}–{Math.min(offset + PAGE_SIZE, totalMovs)} de {totalMovs}</span>
-              <div className="flex gap-2">
-                <Button variant="secondary" disabled={offset === 0} onClick={() => setOffset(o => Math.max(0, o - PAGE_SIZE))}>Anterior</Button>
-                <Button variant="secondary" disabled={offset + PAGE_SIZE >= totalMovs} onClick={() => setOffset(o => o + PAGE_SIZE)}>Siguiente</Button>
+          <div className="bg-white dark:bg-[#161B24] border border-slate-200/90 dark:border-white/10 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <div className="p-3.5 border-b border-slate-200/80 dark:border-white/10 bg-slate-50/60 dark:bg-white/[0.02] flex flex-wrap gap-3 items-end">
+              <div className="flex flex-col gap-1 flex-1 min-w-[220px] max-w-md">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Buscar producto o código</span>
+                <div className="search-d w-full">
+                  <Search size={14} />
+                  <input
+                    className="gm-input-d w-full"
+                    value={filtroCodigo}
+                    onChange={e => { setFiltroCodigo(e.target.value); setOffset(0); }}
+                    placeholder="Nombre, código o motivo..."
+                  />
+                  {filtroCodigo && (
+                    <button
+                      type="button"
+                      onClick={() => { setFiltroCodigo(''); setOffset(0); }}
+                      aria-label="Limpiar búsqueda de movimientos"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
               </div>
+              <label className="flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                <span>Tipo</span>
+                <select className="gm-select-d w-36" value={filtroTipo} onChange={e => { setFiltroTipo(e.target.value); setOffset(0); }}>
+                  <option value="">Todos</option>
+                  <option value="ENTRADA">Entradas</option>
+                  <option value="SALIDA">Salidas</option>
+                  <option value="AJUSTE">Correcciones</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                <span>Desde</span>
+                <input type="date" className="gm-input-d w-40" value={fechaInicio} onChange={e => { setFechaInicio(e.target.value); setOffset(0); }} />
+              </label>
+              <label className="flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                <span>Hasta</span>
+                <input type="date" className="gm-input-d w-40" value={fechaFin} onChange={e => { setFechaFin(e.target.value); setOffset(0); }} />
+              </label>
+              {(filtroCodigo || filtroTipo || fechaInicio || fechaFin) && (
+                <button
+                  type="button"
+                  onClick={() => { setFiltroCodigo(''); setFiltroTipo(''); setFechaInicio(''); setFechaFin(''); setOffset(0); }}
+                  className="h-10 px-3 text-xs font-semibold text-[#C81E2B] hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg transition-colors"
+                >
+                  Limpiar
+                </button>
+              )}
             </div>
-          )}
+
+            <div className="overflow-x-auto">
+              <table className="gm-table-d">
+                <thead>
+                  <tr>
+                    <th>Fecha</th>
+                    <th>Producto</th>
+                    <th>Tipo</th>
+                    <th>Concepto</th>
+                    <th>Cant.</th>
+                    <th>Existencias</th>
+                    <th>Responsable</th>
+                    <th>Motivo</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {movimientos.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="text-center py-10 text-sm text-slate-500 dark:text-slate-400">
+                        {filtroCodigo || filtroTipo || fechaInicio || fechaFin ? (
+                          <div className="space-y-2">
+                            <p>No se encontraron movimientos para este filtro.</p>
+                            <button
+                              type="button"
+                              onClick={() => { setFiltroCodigo(''); setFiltroTipo(''); setFechaInicio(''); setFechaFin(''); setOffset(0); }}
+                              className="text-xs font-semibold text-[#C81E2B] hover:underline"
+                            >
+                              Limpiar filtros
+                            </button>
+                          </div>
+                        ) : (
+                          'Sin movimientos registrados todavía.'
+                        )}
+                      </td>
+                    </tr>
+                  ) : movimientos.map(m => {
+                    const tipoStyle =
+                      m.tipo_movimiento === 'ENTRADA'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/25'
+                        : m.tipo_movimiento === 'SALIDA'
+                          ? 'bg-red-50 text-[#C81E2B] border-red-200/80 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/25'
+                          : 'bg-violet-50 text-violet-700 border-violet-200/80 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/25';
+                    return (
+                      <tr key={m.id_movimiento}>
+                        <td className="whitespace-nowrap text-xs text-slate-600 dark:text-slate-400">{fmtDate(m.fecha)}</td>
+                        <td>
+                          <p className="font-semibold text-slate-900 dark:text-white">{m.producto_nombre}</p>
+                          {(m.codigo_personal || m.codigo_barras) && (
+                            <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                              {m.codigo_personal || m.codigo_barras}
+                            </p>
+                          )}
+                        </td>
+                        <td>
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${tipoStyle}`}>
+                            {TIPO_LABEL[m.tipo_movimiento] ?? m.tipo_movimiento}
+                          </span>
+                        </td>
+                        <td className="text-xs text-slate-600 dark:text-slate-300">{(m.origen && ORIGEN_LABEL[m.origen]) || m.origen || '—'}</td>
+                        <td className="font-bold tabular-nums">{m.cantidad}</td>
+                        <td className="tabular-nums whitespace-nowrap text-xs text-slate-700 dark:text-slate-300">{m.stock_anterior} → <strong>{m.stock_nuevo}</strong></td>
+                        <td className="text-xs text-slate-600 dark:text-slate-300">{m.id_registro ? `Orden #${m.id_registro}` : 'Mostrador'} · {m.nombre_usuario ?? '—'}</td>
+                        <td className="text-xs text-slate-600 dark:text-slate-400 max-w-[240px]">{m.motivo || '—'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <Pagination
+            total={totalMovs}
+            page={Math.floor(offset / movPageSize) + 1}
+            pageSize={movPageSize}
+            onPageChange={(nextPage) => setOffset((nextPage - 1) * movPageSize)}
+            onPageSizeChange={(nextSize) => {
+              setMovPageSize(nextSize);
+              setOffset(0);
+            }}
+            pageSizeOptions={[10, 20, 50]}
+            itemLabel="movimientos"
+          />
         </section>
       )}
     </div>

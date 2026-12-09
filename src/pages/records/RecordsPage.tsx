@@ -1,22 +1,23 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { VEHICLE_TYPES } from '../../lib/constants';
 /* ─────────────────────────────────────────────
-   OpenMotors — Registros de Servicio
-   5 estados · Nueva Orden · Historial cliente
-   Impresión · Teléfono admin · Km auto-llenado
+   OpenMotors — Órdenes de trabajo
+   Estados reales · Nueva Orden · Historial cliente · Reportes
    ───────────────────────────────────────────── */
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import XLSX from 'xlsx-js-style';
 import { sanitizarFilaObjeto } from '../../lib/excelSafe';
+import { matchesSearch } from '../../lib/search';
+import { paginateItems } from '../../lib/pagination';
+import Pagination from '../../components/ui/Pagination';
 import {
-  Search, Wrench, CheckCircle, Clock, Loader, ChevronRight,
+  Search, Wrench, ChevronRight,
   Plus, Printer, Phone, Package, History, X, Gauge,
   UserPlus, Zap, AlertTriangle, CreditCard, MapPin,
-  Download, MessageCircle, Calendar,
+  Download, MessageCircle, Calendar, Car, User,
 } from 'lucide-react';
-import gsap from 'gsap';
-import { registrosApi, usuariosApi, carrosApi, tiposApi, mantenimientosApi, productosApi, type ReporteTrabajosResp } from '../../lib/api';
+import { registrosApi, usuariosApi, carrosApi, tiposApi, alertasApi, productosApi, type ReporteTrabajosResp, type EstadoAceiteAPI } from '../../lib/api';
 import { buildOrderWhatsappUrl } from '../../lib/whatsapp';
 import { useToast } from '../../components/ui/Toast';
 import { useAuth } from '../../contexts/AuthContext';
@@ -38,7 +39,6 @@ import {
   validarPlacaVehiculo,
 } from '../../lib/validaciones';
 import PasswordStrengthMeter from '../../components/ui/PasswordStrengthMeter';
-import { calcularEstadoLocal } from '../../lib/mantenimiento';
 import { WORKSHOP_CONTACT } from '../../lib/constants';
 import { usePolling } from '../../hooks/usePolling';
 import { cleanDescripcion, detalleKind } from '../../lib/detalles';
@@ -47,15 +47,16 @@ import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
 import FacturaEditor from '../../components/registros/FacturaEditor';
+import {
+  PageHeader,
+  StateBlock,
+  OrderStatusBadge,
+  OrderProgressBar,
+  ORDER_STATES,
+  getOrderStateMeta,
+} from '../../components/ui/WorkshopUI';
 
-/* ─── Estados disponibles ─── */
-const ESTADOS = [
-  { value: -1, label: 'Todos',      icon: null         },
-  { value: 0,  label: 'Pendiente',  icon: Clock        },
-  { value: 1,  label: 'En proceso', icon: Loader       },
-  { value: 2,  label: 'Finalizada', icon: CheckCircle  },
-  { value: 3,  label: 'Entregado',  icon: Package      },
-];
+/* ─── Variantes para modal de historial ─── */
 
 type BadgeVar = 'warning' | 'info' | 'success' | 'purple' | 'teal' | 'default';
 const VARIANT_MAP: Record<number, BadgeVar> = {
@@ -98,8 +99,7 @@ function SearchDropdown<T>({
   const [open, setOpen] = useState(false);
 
   const filtered = items.filter((it) =>
-    getLabel(it).toLowerCase().includes(q.toLowerCase()) ||
-    (getSubLabel && getSubLabel(it).toLowerCase().includes(q.toLowerCase()))
+    matchesSearch(q, [getLabel(it), getSubLabel ? getSubLabel(it) : undefined])
   );
 
   return (
@@ -113,7 +113,7 @@ function SearchDropdown<T>({
             <p className="text-sm font-bold dark:text-white/90 text-slate-900/90">{getLabel(selected)}</p>
             {getSubLabel && <p className="text-xs dark:text-white/40 text-slate-900/40">{getSubLabel(selected)}</p>}
           </div>
-          <button onClick={() => { onSelect(null as unknown as T); setQ(''); }} className="text-white/30 hover:text-gm-red">
+          <button type="button" onClick={() => { onSelect(null as unknown as T); setQ(''); }} aria-label="Quitar selección" className="text-slate-500 dark:text-white/40 hover:text-[#C81E2B] transition-colors">
             <X size={14} />
           </button>
         </div>
@@ -159,6 +159,7 @@ export default function RecordsPage() {
   const toast   = useToast();
   const { user: me, isAdmin } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [theme] = useTheme();
   const isDark  = theme === 'dark';
 
@@ -166,7 +167,11 @@ export default function RecordsPage() {
   const [registros,  setRegistros]  = useState<RegistroDetalle[]>([]);
   const [loading,    setLoading]    = useState(true);
   const [search,     setSearch]     = useState('');
-  const [estadoFlt,  setEstadoFlt]  = useState(-1);
+  const [estadoFlt,  setEstadoFlt]  = useState(() => {
+    const param = searchParams.get('estado');
+    if (param !== null && ['0', '1', '2', '3'].includes(param)) return Number(param);
+    return -1;
+  });
   const [updating,   setUpdating]   = useState<number | null>(null);
 
   /* ─── Datos auxiliares ─── */
@@ -214,7 +219,7 @@ export default function RecordsPage() {
   const [qMarca,        setQMarca]        = useState('');
   const [qModelo,       setQModelo]       = useState('');
   const [qTipoCarro,     setQTipoCarro]     = useState('Otro');
-  const [nCarroServicios, setNCarroServicios] = useState<Record<string, number>>({});
+  const [nCarroAceite,   setNCarroAceite]   = useState<EstadoAceiteAPI | null>(null);
 
   /* ─── Editor de factura (mano de obra + repuestos) ─── */
   const [facturaTarget,  setFacturaTarget]  = useState<RegistroDetalle | null>(null);
@@ -275,34 +280,32 @@ export default function RecordsPage() {
   /* Refresco silencioso: actualiza datos sin re-animar la UI */
   usePolling(() => fetchData(true), { intervalMs: 120_000 });
 
-  /* Mantenimientos (nube) del carro seleccionado → para las recomendaciones por km */
+  /* Estado de aceite (nube) del vehículo seleccionado → sugerencia de cambio de aceite */
   const idCarroSeleccionado = nCarro?.id_vehiculo;
   useEffect(() => {
-    if (!idCarroSeleccionado) { setNCarroServicios({}); return; }
-    mantenimientosApi.byCarro(idCarroSeleccionado)
+    if (!idCarroSeleccionado) { setNCarroAceite(null); return; }
+    alertasApi.estadoCarro(idCarroSeleccionado)
       .then(({ data }) => {
-        const sm: Record<string, number> = {};
-        (data as { tipo: string; kmServicio: number }[]).forEach(x => {
-          sm[x.tipo] = Math.max(sm[x.tipo] ?? 0, x.kmServicio);
-        });
-        setNCarroServicios(sm);
+        const st = Array.isArray(data) && data.length > 0 ? data[0] : null;
+        setNCarroAceite(st);
       })
-      .catch(() => setNCarroServicios({}));
+      .catch(() => setNCarroAceite(null));
   }, [idCarroSeleccionado]);
 
-  /* ─── Animación ─── */
+  /* Abrir modal de nueva orden o aplicar filtro de estado cuando llega desde accesos del panel */
   useEffect(() => {
-    if (loading) return;
-    const ctx = gsap.context(() => {
-      const headers  = gsap.utils.toArray<HTMLElement>('.header-enter');
-      const cards    = gsap.utils.toArray<HTMLElement>('.card-enter');
-      const sections = gsap.utils.toArray<HTMLElement>('.section-enter');
-      if (headers.length)  gsap.fromTo(headers,  { y: -16, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, stagger: 0.05, ease: 'power3.out', overwrite: 'auto' });
-      if (cards.length)    gsap.fromTo(cards,    { y: 32, opacity: 0, scale: 0.96 }, { y: 0, opacity: 1, scale: 1, stagger: 0.08, duration: 0.6, ease: 'power3.out', clearProps: 'transform', overwrite: 'auto', delay: 0.1 });
-      if (sections.length) gsap.fromTo(sections, { y: 22, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: 'power3.out', overwrite: 'auto', delay: 0.2 });
-    }, pageRef);
-    return () => ctx.revert();
-  }, [loading]);
+    const nueva = searchParams.get('nueva');
+    const estParam = searchParams.get('estado');
+    if (estParam !== null && ['0', '1', '2', '3'].includes(estParam)) {
+      setEstadoFlt(Number(estParam));
+    }
+    if (nueva === '1' && isAdmin) {
+      setNewOrderOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('nueva');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams, isAdmin]);
 
   /* ─── Avanzar estado ─── */
   const cambiarEstado = async (id: number, nuevoEstado: number) => {
@@ -500,9 +503,11 @@ export default function RecordsPage() {
     const correoCli = r.cliente_correo || cli?.correo || null;
     const direccionCli = r.cliente_direccion || cli?.direccion || cli?.ciudad || null;
 
-    // Cargar detalles para desglose mano/repuesto
+    // Cargar detalles para desglose mano/repuesto solo cuando existe factura asociada
     let detalles: Array<{descripcion:string|null;subtotal:number;idProducto?:number|null;cantidad?:number}> = [];
-    try { const res = await registrosApi.detalles(r.id_factura); detalles = (res.data as typeof detalles) ?? []; } catch { /* sin desglose */ }
+    if (r.id_factura != null) {
+      try { const res = await registrosApi.detalles(r.id_factura); detalles = (res.data as typeof detalles) ?? []; } catch { /* sin desglose */ }
+    }
 
     let manoRows = '', repRows = '', descRows = '', manoTotal = 0, repTotal = 0, descTotal = 0;
     for (const d of detalles) {
@@ -854,8 +859,10 @@ export default function RecordsPage() {
     toast.success('Reporte Excel descargado');
   };
 
-  /* ─── Filtro de fecha rápido ─── */
+  /* ─── Filtro de fecha rápido y paginación ─── */
   const [dateFlt, setDateFlt] = useState<'todo' | 'hoy' | 'semana' | 'mes'>('todo');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const dateRange = (() => {
     const hoy = new Date();
@@ -869,10 +876,17 @@ export default function RecordsPage() {
 
   /* ─── Filtro ─── */
   const filtered = registros.filter((r) => {
-    const q = search.toLowerCase();
-    const matchText = (r.nombre_cliente ?? '').toLowerCase().includes(q) ||
-      (r.placa ?? '').toLowerCase().includes(q) ||
-      (r.tipo_servicio ?? '').toLowerCase().includes(q);
+    const matchText = matchesSearch(search, [
+      r.nombre_cliente,
+      r.placa,
+      r.tipo_servicio,
+      r.marca_vehiculo,
+      r.modelo_vehiculo,
+      r.nombre_encargado,
+      r.cliente_cedula,
+      r.id_registro,
+      `ORD-${String(r.id_registro).padStart(6, '0')}`,
+    ]);
     const matchEstado = estadoFlt === -1 || r.estado === estadoFlt;
     const fecha = toIsoStr(r.fecha);
     const matchDate =
@@ -882,6 +896,7 @@ export default function RecordsPage() {
       dateFlt === 'mes' ? fecha.startsWith(dateRange.mes) : true;
     return matchText && matchEstado && matchDate;
   });
+  const paginated = paginateItems(filtered, page, pageSize);
 
   /* ─── Conteos ─── */
   const counts = {
@@ -898,60 +913,60 @@ export default function RecordsPage() {
     ? todasCarros.filter(m => m.placa.toLowerCase().includes(plateQuery.trim().toLowerCase())).slice(0, 6)
     : [];
 
-  /* Mantenimientos recomendados (vencidos/próximos) paral carro seleccionado */
-  const recomendaciones = nCarro
-    ? calcularEstadoLocal(nCarro.cilindraje, nCarro.kilometraje, nCarroServicios)
-        .filter(e => e.estado !== 'OK')
-        .sort((a, b) => b.porcentajeDesgaste - a.porcentajeDesgaste)
-    : [];
+  /* Recomendación de cambio de aceite (solo si está vencido o próximo) */
+  const recomendaciones =
+    nCarro && nCarroAceite && nCarroAceite.registrado && (nCarroAceite.estado === 'VENCIDO' || nCarroAceite.estado === 'PROXIMO')
+      ? [{
+          tipo: nCarroAceite.tipo,
+          label: 'Cambio de aceite de motor',
+          estado: nCarroAceite.estado,
+          porcentajeDesgaste: nCarroAceite.porcentajeDesgaste,
+          detalle: nCarroAceite.estado === 'VENCIDO'
+            ? (nCarroAceite.kmExcedido > 0 ? `vencido por ${nCarroAceite.kmExcedido.toLocaleString('es-EC')} km` : 'toca cambio ahora')
+            : `faltan ${nCarroAceite.kmRestante.toLocaleString('es-EC')} km`,
+        }]
+      : [];
 
-  /* ─── Status cards config ─── */
-  const STATUS_CARDS = [
-    { estado: 0, label: 'Pendientes',  icon: Clock,       color: 'text-amber-400',   glow: 'rgba(245,158,11,0.12)', border: 'rgba(245,158,11,0.35)' },
-    { estado: 1, label: 'En proceso',  icon: Loader,      color: 'text-blue-400',    glow: 'rgba(59,130,246,0.12)', border: 'rgba(59,130,246,0.35)' },
-    { estado: 2, label: 'Finalizadas', icon: CheckCircle, color: 'text-emerald-400', glow: 'rgba(16,185,129,0.12)', border: 'rgba(16,185,129,0.35)' },
-    { estado: 3, label: 'Entregados',  icon: Package,     color: 'text-purple-400',  glow: 'rgba(168,85,247,0.12)', border: 'rgba(168,85,247,0.35)' },
-  ];
+  /* Resumen por estado servido desde ORDER_STATES */
 
   return (
-    <div ref={pageRef} className="space-y-7 pb-8">
+    <div ref={pageRef} className="space-y-6 pb-8">
 
-      {/* ─── Header ─── */}
-      <div className="header-enter flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-2">
-        <div>
-          <p className="text-[10px] tracking-[0.35em] uppercase dark:text-white/25 text-slate-900/25 font-semibold mb-2 flex items-center gap-2">
-            <Wrench size={10} className="text-gm-red" />
-            Taller · Servicios
-          </p>
-          <h1 className="text-[1.75rem] sm:text-[1.9rem] font-black dark:text-white text-slate-900 leading-tight tracking-tight">
-            Órdenes de trabajo
-          </h1>
-          <p className="dark:text-white/40 text-slate-600 text-sm mt-0.5">{registros.length} órdenes</p>
-        </div>
-        {isAdmin && (
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex rounded-xl overflow-hidden border border-slate-200 dark:border-white/10">
-              <button
-                type="button"
-                onClick={() => setVista('ordenes')}
-                className={`px-3.5 py-2 text-xs font-bold transition-colors ${vista === 'ordenes' ? 'bg-gm-red text-white' : 'dark:text-white/60 text-slate-600'}`}
-              >
-                Órdenes
-              </button>
-              <button
-                type="button"
-                onClick={() => { setVista('reporte'); if (!repData) void consultarReporte(); }}
-                className={`px-3.5 py-2 text-xs font-bold transition-colors ${vista === 'reporte' ? 'bg-gm-red text-white' : 'dark:text-white/60 text-slate-600'}`}
-              >
-                Reporte por período
-              </button>
-            </div>
-            <Button icon={<Plus size={15} />} onClick={() => setNewOrderOpen(true)}>
-              Nueva orden
-            </Button>
-          </div>
-        )}
-      </div>
+      {/* ─── Cabecera ─── */}
+      <PageHeader
+        section="Trabajo diario · Órdenes"
+        title="Órdenes de trabajo"
+        description="Identifica vehículo, cliente, responsable, estado actual y el siguiente paso de cada servicio."
+        meta={<Badge variant="default">{registros.length} total</Badge>}
+        actions={
+          isAdmin ? (
+            <>
+              <div className="tab-nav">
+                <button
+                  type="button"
+                  onClick={() => setVista('ordenes')}
+                  className={`tab-btn ${vista === 'ordenes' ? 'active' : ''}`}
+                >
+                  Órdenes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVista('reporte');
+                    if (!repData) void consultarReporte();
+                  }}
+                  className={`tab-btn ${vista === 'reporte' ? 'active' : ''}`}
+                >
+                  Reporte por período
+                </button>
+              </div>
+              <Button icon={<Plus size={16} />} onClick={() => setNewOrderOpen(true)}>
+                Crear orden
+              </Button>
+            </>
+          ) : undefined
+        }
+      />
 
       {vista === 'reporte' && isAdmin ? (
         <div className="space-y-5">
@@ -1049,119 +1064,177 @@ export default function RecordsPage() {
       ) : (
         <>
 
-      {/* ─── Status cards (5 estados) ─── */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4">
-        {STATUS_CARDS.map(({ estado: e, label, icon: Icon, color, glow, border }) => {
-          const isActive = estadoFlt === e;
+      {/* ─── Resumen y filtro por los 4 estados reales ─── */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" role="group" aria-label="Filtrar por estado">
+        {ORDER_STATES.map((st) => {
+          const Icon = st.icon;
+          const isActive = estadoFlt === st.value;
+          const totalSt = counts[st.value as keyof typeof counts] ?? 0;
           return (
             <button
-              key={e}
-              onClick={() => setEstadoFlt(isActive ? -1 : e)}
-              className="card-enter gm-card-d rounded-2xl p-4 text-left transition-all duration-200 group"
-              style={isActive ? { borderColor: border, boxShadow: `0 0 0 1px ${border}40, 0 0 40px ${glow}` } : {}}
+              key={st.value}
+              type="button"
+              onClick={() => setEstadoFlt(isActive ? -1 : st.value)}
+              aria-pressed={isActive}
+              className={`om-surface p-4 text-left transition-colors ${
+                isActive
+                  ? '!border-[#C81E2B] bg-[#FDF2F2]/60 dark:bg-[#C81E2B]/15'
+                  : 'hover:border-slate-300 dark:hover:border-white/20'
+              }`}
             >
-              <div className="flex items-center justify-between mb-2">
-                <Icon size={16} className={isActive ? color : 'dark:text-white/25 text-slate-900/25 group-hover:dark:text-white/50 text-slate-900/50'} />
-                {isActive && <span className="text-[9px] tracking-[0.2em] uppercase font-bold" style={{ color: border }}>Activo</span>}
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  <Icon size={15} className={isActive ? 'text-[#C81E2B] dark:text-red-400' : 'text-slate-500'} aria-hidden="true" />
+                  {st.label}
+                </span>
+                {isActive && (
+                  <span className="text-[11px] font-bold text-[#C81E2B] dark:text-red-400">Filtro activo</span>
+                )}
               </div>
-              <p className={`text-2xl font-black mb-0.5 ${isActive ? color : 'dark:text-white text-slate-900'}`}>{counts[e as keyof typeof counts]}</p>
-              <p className="text-[11px] dark:text-white/40 text-slate-900/40 font-medium">{label}</p>
+              <p className="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums mt-2">{totalSt}</p>
+              <p className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">{st.nextStep}</p>
             </button>
           );
         })}
       </div>
 
-      {/* ─── Búsqueda + filtros ─── */}
-      <div className="section-enter flex flex-wrap gap-2.5 items-center">
-        <div className="search-d w-full sm:w-auto">
-          <Search size={14} />
-          <input
-            className="gm-input-d w-full sm:w-64"
-            placeholder="Buscar cliente, placa o servicio..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-        {/* Filtro rápido de fecha */}
-        <div className="flex rounded-xl overflow-hidden shrink-0"
-             style={{ border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : '#E4E7EC'}` }}>
-          {([
-            { key: 'hoy',    label: 'Hoy'     },
-            { key: 'semana', label: 'Semana'  },
-            { key: 'mes',    label: 'Mes'     },
-            { key: 'todo',   label: 'Todos'   },
-          ] as const).map(({ key, label }) => (
-            <button key={key} onClick={() => setDateFlt(key)}
-              className="px-3 py-1.5 text-[11px] font-bold transition-all"
-              style={{
-                background: dateFlt === key
-                  ? isDark ? 'rgba(225,20,40,0.2)' : 'rgba(225,20,40,0.12)'
-                  : 'transparent',
-                color: dateFlt === key
-                  ? isDark ? '#FF6470' : '#C8001A'
-                  : isDark ? 'rgba(255,255,255,0.3)' : 'rgba(21,21,27,0.4)',
-                borderRight: key !== 'todo'
-                  ? `1px solid ${isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)'}` : undefined,
-              }}>
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="flex gap-2 flex-wrap">
-          {ESTADOS.map(({ value, label }) => (
+      {/* ─── Búsqueda + filtros claros ─── */}
+      <div className="om-surface p-3.5 flex flex-wrap gap-3 items-center justify-between">
+        <div className="flex flex-wrap gap-2.5 items-center flex-1 min-w-0">
+          <div className="search-d w-full sm:flex-1 sm:max-w-md">
+            <Search size={15} />
+            <input
+              className="gm-input-d w-full"
+              placeholder="Buscar cliente, placa, servicio, cédula o #orden..."
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            />
+            {search && (
+              <button type="button" onClick={() => { setSearch(''); setPage(1); }} aria-label="Limpiar búsqueda">
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          <div className="tab-nav">
+            {([
+              { key: 'hoy',    label: 'Hoy'    },
+              { key: 'semana', label: 'Semana' },
+              { key: 'mes',    label: 'Mes'    },
+              { key: 'todo',   label: 'Todas'  },
+            ] as const).map(({ key, label }) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setDateFlt(key)}
+                className={`tab-btn !px-3 !min-h-[34px] text-xs ${dateFlt === key ? 'active' : ''}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {estadoFlt !== -1 && (
             <button
-              key={value}
-              onClick={() => setEstadoFlt(value)}
-              className={`filter-chip ${estadoFlt === value ? 'active' : ''}`}
+              type="button"
+              onClick={() => setEstadoFlt(-1)}
+              className="filter-chip active"
             >
-              {label}
+              Estado: {getOrderStateMeta(estadoFlt).label} <X size={13} />
             </button>
-          ))}
+          )}
         </div>
-        <span className="text-[11px] dark:text-white/25 text-slate-900/25">{filtered.length} resultado(s)</span>
+
+        <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+          {filtered.length} {filtered.length === 1 ? 'orden' : 'órdenes'}
+        </span>
       </div>
 
-      {/* ─── Vista móvil en tarjetas ─── */}
-      <div className="section-enter space-y-3 md:hidden">
+      {/* ─── Vista móvil en tarjetas (sin tablas anchas) ─── */}
+      <div className="space-y-3 md:hidden">
         {loading ? (
-          <div className="gm-card-d rounded-2xl p-6 text-center text-sm opacity-60">Cargando órdenes…</div>
+          <StateBlock kind="loading" title="Cargando órdenes del taller…" />
         ) : filtered.length === 0 ? (
-          <div className="gm-card-d rounded-2xl py-12 text-center flex flex-col items-center gap-2">
-            <Wrench size={28} className="dark:text-white/15 text-slate-900/15" />
-            <p className="text-sm dark:text-white/35 text-slate-500">Sin órdenes</p>
-          </div>
+          <StateBlock
+            kind="empty"
+            icon={Wrench}
+            title={search || estadoFlt !== -1 || dateFlt !== 'todo' ? 'Sin órdenes con estos filtros' : 'Aún no hay órdenes registradas'}
+            description={
+              search || estadoFlt !== -1 || dateFlt !== 'todo'
+                ? 'Prueba quitando algún filtro o busca por otra placa o cliente.'
+                : 'Cuando ingrese un vehículo al taller, crea su orden para llevar el control completo.'
+            }
+            actionLabel={search || estadoFlt !== -1 || dateFlt !== 'todo' ? 'Limpiar filtros' : isAdmin ? 'Crear orden' : undefined}
+            onAction={
+              search || estadoFlt !== -1 || dateFlt !== 'todo'
+                ? () => {
+                    setSearch('');
+                    setEstadoFlt(-1);
+                    setDateFlt('todo');
+                  }
+                : isAdmin
+                  ? () => setNewOrderOpen(true)
+                  : undefined
+            }
+          />
         ) : (
-          filtered.map((r) => {
-            const est = ESTADO_REGISTRO[r.estado] ?? ESTADO_REGISTRO[0];
-            const variant = VARIANT_MAP[r.estado] ?? 'default';
+          paginated.items.map((r) => {
+            const meta = getOrderStateMeta(r.estado);
             const canPrint = r.estado >= 2;
-            const cli = usuarios.find(u => u.nombre_completo === r.nombre_cliente);
-            const tel = cli?.telefono || (cli ? extractPhone(cli.descripcion) : null);
+            const cli = usuarios.find((u) => u.nombre_completo === r.nombre_cliente);
+            const tel = r.cliente_telefono || cli?.telefono || (cli ? extractPhone(cli.descripcion) : null);
             const wa = buildOrderWhatsappUrl(r, tel);
 
             return (
-              <article key={r.id_registro} className="gm-card-d rounded-2xl p-4 space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="plate-tag text-xs">{r.placa}</span>
-                      <span className="text-xs opacity-60">#{r.id_registro}</span>
+              <article key={r.id_registro} className="om-surface p-4 space-y-3">
+                <div className="flex items-start gap-3">
+                  {r.ruta_imagen_vehiculo ? (
+                    <img
+                      src={r.ruta_imagen_vehiculo}
+                      alt={`${r.marca_vehiculo} ${r.modelo_vehiculo}`}
+                      className="w-12 h-12 rounded-lg object-cover border border-slate-200 dark:border-white/10 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 shrink-0">
+                      <Car size={18} aria-hidden="true" />
                     </div>
-                    <p className="font-bold text-sm mt-1 truncate">{r.nombre_cliente}</p>
-                    <p className="text-xs opacity-65 truncate">{r.tipo_servicio}</p>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2">
+                        <span className="plate-tag">{r.placa}</span>
+                        <span className="text-xs text-slate-500">#{r.id_registro}</span>
+                      </div>
+                      <OrderStatusBadge estado={r.estado} />
+                    </div>
+                    <p className="font-bold text-sm text-slate-900 dark:text-white mt-1 truncate">
+                      {r.marca_vehiculo} {r.modelo_vehiculo} · {r.nombre_cliente}
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
+                      {r.tipo_servicio || 'Servicio general'}
+                      {r.nombre_encargado ? ` · Resp: ${r.nombre_encargado}` : ''}
+                    </p>
                   </div>
-                  <Badge variant={variant} dot>{est.label}</Badge>
                 </div>
 
-                <div className="flex items-center justify-between text-xs opacity-75 pt-2 border-t border-slate-200/70 dark:border-white/10">
-                  <span>{fmtDate(r.fecha)}</span>
-                  <strong className="text-sm opacity-100 tabular-nums">{fmtMoney(r.costo_total ?? 0)}</strong>
+                <OrderProgressBar estado={r.estado} />
+
+                <p className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-white/[0.03] px-3 py-2 rounded-lg border border-slate-200/80 dark:border-white/10">
+                  <span className="text-slate-500 dark:text-slate-400">Siguiente paso: </span>
+                  <strong className="font-semibold">{meta.nextStep}</strong>
+                </p>
+
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 pt-1">
+                  <span>Ingreso: {fmtDate(r.fecha)}</span>
+                  <strong className="text-sm text-slate-900 dark:text-white tabular-nums">
+                    {fmtMoney(r.costo_total ?? 0)}
+                  </strong>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 pt-1">
                   <Link
                     to={`/ordenes/${r.id_registro}`}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3 py-2 rounded-xl bg-gm-red text-white text-xs font-bold hover:bg-gm-red-lt"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3 py-2 rounded-lg bg-[#C81E2B] !text-white text-xs font-semibold hover:bg-[#A11520]"
                   >
                     Abrir orden <ChevronRight size={14} />
                   </Link>
@@ -1170,10 +1243,10 @@ export default function RecordsPage() {
                       href={wa}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center justify-center min-h-[42px] min-w-[42px] rounded-xl bg-emerald-600/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
+                      className="inline-flex items-center justify-center min-h-[42px] min-w-[42px] rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30"
                       aria-label="Avisar por WhatsApp"
                     >
-                      <MessageCircle size={16} />
+                      <MessageCircle size={17} />
                     </a>
                   )}
                   {canPrint && (
@@ -1181,7 +1254,7 @@ export default function RecordsPage() {
                       type="button"
                       onClick={() => printOrder(r)}
                       disabled={printingId !== null}
-                      className="inline-flex items-center justify-center min-h-[42px] min-w-[42px] rounded-xl border border-slate-300 dark:border-white/15"
+                      className="inline-flex items-center justify-center min-h-[42px] min-w-[42px] rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-700 dark:text-slate-200"
                       aria-label="Imprimir orden"
                     >
                       <Printer size={16} />
@@ -1195,109 +1268,191 @@ export default function RecordsPage() {
       </div>
 
       {/* ─── Tabla (escritorio) ─── */}
-      <div className="section-enter hidden md:block gm-card-d rounded-2xl overflow-hidden">
+      <div className="hidden md:block om-surface overflow-hidden">
         <div className="overflow-x-auto dark-scroll">
           <table className="gm-table-d">
             <thead>
               <tr>
-                {['Fecha','Cliente','Placa','Servicio','Km','Total','Estado','Acciones'].map((h) => (
+                {['Vehículo', 'Cliente', 'Responsable', 'Servicio y avance', 'Total', 'Acciones'].map((h) => (
                   <th key={h}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {loading
-                ? Array.from({ length: 7 }).map((_, i) => <SkeletonRow key={i} />)
+                ? Array.from({ length: 6 }).map((_, i) => <SkeletonRow key={i} />)
                 : filtered.length === 0
                   ? (
                     <tr>
-                      <td colSpan={8}>
-                        <div className="py-16 text-center flex flex-col items-center gap-3">
-                          <Wrench size={32} className="dark:text-white/12 text-slate-900/12" />
-                          <p className="text-sm dark:text-white/25 text-slate-900/25">Sin registros que mostrar</p>
-                        </div>
+                      <td colSpan={6} className="!p-6">
+                        <StateBlock
+                          kind="empty"
+                          icon={Wrench}
+                          title={search || estadoFlt !== -1 || dateFlt !== 'todo' ? 'Sin órdenes con estos filtros' : 'No hay órdenes registradas'}
+                          description={
+                            search || estadoFlt !== -1 || dateFlt !== 'todo'
+                              ? 'Limpia los filtros para ver todas las órdenes del taller.'
+                              : 'Crea la primera orden de trabajo cuando recibas un vehículo.'
+                          }
+                          actionLabel={search || estadoFlt !== -1 || dateFlt !== 'todo' ? 'Limpiar filtros' : isAdmin ? 'Crear orden' : undefined}
+                          onAction={
+                            search || estadoFlt !== -1 || dateFlt !== 'todo'
+                              ? () => {
+                                  setSearch('');
+                                  setEstadoFlt(-1);
+                                  setDateFlt('todo');
+                                }
+                              : isAdmin
+                                ? () => setNewOrderOpen(true)
+                                : undefined
+                          }
+                        />
                       </td>
                     </tr>
                   )
-                  : filtered.map((r) => {
-                    const est     = ESTADO_REGISTRO[r.estado] ?? ESTADO_REGISTRO[0];
-                    const variant = VARIANT_MAP[r.estado] ?? 'default';
+                  : paginated.items.map((r) => {
+                    const meta = getOrderStateMeta(r.estado);
                     const nextEst = r.estado < 3 ? r.estado + 1 : null;
                     const canPrint = r.estado >= 2;
 
                     return (
                       <tr key={r.id_registro}>
-                        <td className="dark:text-white/35 text-slate-900/35 text-xs whitespace-nowrap">{fmtDate(r.fecha)}</td>
+                        <td>
+                          <div className="flex items-center gap-3 min-w-[200px]">
+                            {r.ruta_imagen_vehiculo ? (
+                              <img
+                                src={r.ruta_imagen_vehiculo}
+                                alt={`${r.marca_vehiculo} ${r.modelo_vehiculo}`}
+                                className="w-11 h-11 rounded-lg object-cover border border-slate-200 dark:border-white/10 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-11 h-11 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 shrink-0">
+                                <Car size={16} aria-hidden="true" />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="plate-tag">{r.placa}</span>
+                                <span className="text-xs text-slate-500">#{r.id_registro}</span>
+                              </div>
+                              <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 truncate mt-1">
+                                {r.marca_vehiculo} {r.modelo_vehiculo}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                {fmtDate(r.fecha)}
+                                {r.kilometraje ? ` · ${r.kilometraje.toLocaleString('es-EC')} km` : ''}
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+
                         <td>
                           <button
+                            type="button"
                             onClick={() => {
-                              setExpandedRecords(prev => 
-                                prev.includes(r.id_registro) ? prev.filter(id => id !== r.id_registro) : [...prev, r.id_registro]
+                              setExpandedRecords((prev) =>
+                                prev.includes(r.id_registro)
+                                  ? prev.filter((id) => id !== r.id_registro)
+                                  : [...prev, r.id_registro],
                               );
                             }}
-                            className="group flex items-center gap-1.5 font-semibold dark:text-white/90 text-slate-900/90 hover:dark:text-white text-slate-900 transition-colors outline-none max-w-[150px] truncate"
-                            title="Desplegar información"
+                            className="group flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white hover:text-[#C81E2B] transition-colors max-w-[180px] text-left"
+                            title="Ver datos de contacto e historial"
                           >
-                            {r.nombre_cliente}
-                            <ChevronRight size={11} className={`dark:text-white/40 text-slate-900/40 transition-transform ${expandedRecords.includes(r.id_registro) ? 'rotate-90' : ''}`} />
+                            <span className="truncate">{r.nombre_cliente}</span>
+                            <ChevronRight
+                              size={13}
+                              className={`text-slate-400 shrink-0 transition-transform ${
+                                expandedRecords.includes(r.id_registro) ? 'rotate-90' : ''
+                              }`}
+                            />
                           </button>
                           {expandedRecords.includes(r.id_registro) && (() => {
-                            const cli = usuarios.find(u => u.nombre_completo === r.nombre_cliente);
-                            const tel = cli?.telefono || (cli ? extractPhone(cli.descripcion) : null);
-                            const cedId = cli ? extractCedula(cli.descripcion) : null;
+                            const cli = usuarios.find((u) => u.nombre_completo === r.nombre_cliente);
+                            const tel = r.cliente_telefono || cli?.telefono || (cli ? extractPhone(cli.descripcion) : null);
+                            const cedId = r.cliente_cedula || cli?.cedula || (cli ? extractCedula(cli.descripcion) : null);
                             return (
-                              <div className="flex flex-col gap-0.5 mt-1 bg-white/[0.02] p-1.5 rounded border border-white/[0.05]">
+                              <div className="flex flex-col gap-1 mt-1.5 p-2 rounded-lg bg-slate-50 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-[11px]">
                                 {tel && (
-                                  <div className="flex items-center gap-2">
-                                    <a href={`tel:${tel}`}
-                                      className="flex items-center gap-1 text-[10px] text-emerald-400/80 hover:text-emerald-400"
-                                      onClick={e => e.stopPropagation()}>
-                                      <Phone size={9}/> {tel}
+                                  <div className="flex items-center gap-2.5 flex-wrap">
+                                    <a
+                                      href={`tel:${tel}`}
+                                      className="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-200 hover:underline"
+                                      onClick={(e) => e.stopPropagation()}
+                                    >
+                                      <Phone size={11} /> {tel}
                                     </a>
                                     {buildOrderWhatsappUrl(r, tel) && (
                                       <a
                                         href={buildOrderWhatsappUrl(r, tel)!}
                                         target="_blank"
                                         rel="noreferrer"
-                                        onClick={e => e.stopPropagation()}
-                                        className="flex items-center gap-1 text-[10px] font-bold text-emerald-400 hover:underline"
-                                        title="Enviar actualización manual por WhatsApp"
+                                        onClick={(e) => e.stopPropagation()}
+                                        className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
                                       >
-                                        <MessageCircle size={9} /> WhatsApp
+                                        <MessageCircle size={11} /> WhatsApp
                                       </a>
                                     )}
                                   </div>
                                 )}
                                 {cedId && (
-                                  <span className="flex items-center gap-1 text-[10px] dark:text-white/40 text-slate-900/40">
-                                    <CreditCard size={9}/> {cedId}
+                                  <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-400">
+                                    <CreditCard size={11} /> {cedId}
                                   </span>
                                 )}
-                                {cli?.direccion && (
-                                  <span className="flex items-center gap-1 text-[10px] dark:text-white/40 text-slate-900/40">
-                                    <MapPin size={9}/> {cli.direccion}
+                                {(r.cliente_direccion || cli?.direccion) && (
+                                  <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-400">
+                                    <MapPin size={11} /> {r.cliente_direccion || cli?.direccion}
                                   </span>
                                 )}
                                 <button
-                                  onClick={(e) => { e.stopPropagation(); openHistory(r.nombre_cliente!); }}
-                                  className="flex items-center gap-1 text-[10px] text-gm-red/80 hover:text-gm-red mt-1"
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openHistory(r.nombre_cliente!);
+                                  }}
+                                  className="inline-flex items-center gap-1 font-semibold text-[#C81E2B] dark:text-red-400 hover:underline mt-0.5 w-fit"
                                 >
-                                  <History size={9}/> Ver historial
+                                  <History size={11} /> Ver historial del cliente
                                 </button>
                               </div>
                             );
                           })()}
                         </td>
-                        <td><span className="plate-tag">{r.placa}</span></td>
-                        <td className="dark:text-white/45 text-slate-900/45 max-w-[140px] truncate">{r.tipo_servicio}</td>
-                        <td className="dark:text-white/40 text-slate-900/40 text-xs tabular-nums whitespace-nowrap">
-                          {r.kilometraje ? `${r.kilometraje.toLocaleString('es-EC')} km` : '—'}
+
+                        <td>
+                          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">
+                            <User size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
+                            <span className="truncate max-w-[130px]">{r.nombre_encargado || 'Sin asignar'}</span>
+                          </span>
                         </td>
-                        <td className="font-bold dark:text-white/85 text-slate-900/85 tabular-nums">{fmtMoney(r.costo_total ?? 0)}</td>
-                        <td><Badge variant={variant} dot>{est.label}</Badge></td>
+
+                        <td>
+                          <div className="space-y-1 max-w-[260px]">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <OrderStatusBadge estado={r.estado} />
+                              <span className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate">
+                                {r.tipo_servicio || 'Servicio general'}
+                              </span>
+                            </div>
+                            <p className="text-[11.5px] text-slate-500 dark:text-slate-400 truncate">
+                              {meta.nextStep}
+                            </p>
+                          </div>
+                        </td>
+
+                        <td className="font-bold text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
+                          {fmtMoney(r.costo_total ?? 0)}
+                        </td>
+
                         <td>
                           <div className="flex items-center gap-1.5">
-                            <Link className="font-bold text-red-500 text-sm" to={`/ordenes/${r.id_registro}`}>Gestionar orden</Link>
+                            <Link
+                              className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-lg text-xs font-semibold bg-[#FDF2F2] text-[#A11520] border border-[#F5C2C7] hover:bg-[#C81E2B] hover:!text-white hover:border-[#C81E2B] dark:bg-[#C81E2B]/15 dark:text-red-300 dark:border-[#C81E2B]/35 transition-colors whitespace-nowrap"
+                              to={`/ordenes/${r.id_registro}`}
+                            >
+                              Abrir orden <ChevronRight size={13} />
+                            </Link>
                             {!r.flujo_integrado && nextEst !== null && (isAdmin || nextEst !== 3) && (
                               <Button
                                 size="sm"
@@ -1311,24 +1466,25 @@ export default function RecordsPage() {
                             )}
                             {isAdmin && !r.flujo_integrado && r.estado >= 1 && (
                               <button
+                                type="button"
                                 onClick={() => abrirFactura(r, false)}
                                 className="icon-btn"
                                 title="Mano de obra y repuestos"
+                                aria-label="Editar mano de obra y repuestos"
                               >
-                                <Package size={13} />
+                                <Package size={14} />
                               </button>
                             )}
                             {canPrint && (
                               <button
+                                type="button"
                                 onClick={() => printOrder(r)}
                                 className="icon-btn"
                                 title={printingId === r.id_registro ? 'Generando…' : 'Imprimir orden'}
+                                aria-label="Imprimir nota de venta"
                                 disabled={printingId !== null}
-                                style={{ opacity: printingId === r.id_registro ? 0.5 : undefined }}
                               >
-                                {printingId === r.id_registro
-                                  ? <span style={{ width: 13, height: 13, border: '2px solid rgba(255,255,255,0.3)', borderTopColor: '#fff', borderRadius: '50%', display: 'inline-block', animation: 'spin .7s linear infinite' }} />
-                                  : <Printer size={13} />}
+                                <Printer size={14} />
                               </button>
                             )}
                           </div>
@@ -1341,6 +1497,18 @@ export default function RecordsPage() {
           </table>
         </div>
       </div>
+
+      {!loading && filtered.length > 0 && (
+        <Pagination
+          total={filtered.length}
+          page={paginated.page}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          pageSizeOptions={[10, 20, 50]}
+          itemLabel="órdenes"
+        />
+      )}
         </>
       )}
 
@@ -1457,12 +1625,15 @@ export default function RecordsPage() {
                       style={{ background: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)', color: isDark ? 'rgba(255,255,255,0.5)' : 'rgba(21,21,27,0.5)' }}>
                       Cancelar
                     </button>
-                    <button type="button" onClick={crearRapido} disabled={creatingQuick}
-                      className="flex items-center gap-2 text-[12px] font-bold px-4 py-2 rounded-lg dark:text-white text-slate-900"
-                      style={{ background: creatingQuick ? 'rgba(59,130,246,0.4)' : '#3B82F6' }}>
+                    <button
+                      type="button"
+                      onClick={crearRapido}
+                      disabled={creatingQuick}
+                      className="inline-flex items-center gap-2 text-xs font-semibold px-4 py-2 rounded-lg bg-[#C81E2B] !text-white hover:bg-[#A11520] disabled:opacity-60"
+                    >
                       {creatingQuick
-                        ? <><span style={{ width: 13, height: 13, border: '2px solid rgba(255,255,255,0.3)', borderTopColor: '#fff', borderRadius: '50%', animation: 'spin .7s linear infinite', display: 'inline-block' }} /> Creando…</>
-                        : <><Plus size={13} /> Crear y continuar</>}
+                        ? 'Creando…'
+                        : <><Plus size={14} /> Crear y continuar</>}
                     </button>
                   </div>
                 </div>
@@ -1501,7 +1672,7 @@ export default function RecordsPage() {
                       style={active
                         ? { background: 'rgba(245,158,11,0.2)', borderColor: 'rgba(245,158,11,0.5)', color: '#FBBF24' }
                         : { background: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.03)', borderColor: 'rgba(245,158,11,0.25)', color: 'rgba(251,191,36,0.75)' }}>
-                      {r.label} · {r.estado === 'VENCIDO' ? 'vencido' : `${r.porcentajeDesgaste}%`}
+                      {r.label} · {r.detalle}
                     </button>
                   );
                 })}

@@ -4,14 +4,16 @@ import { VEHICLE_TYPES } from '../../lib/constants';
    ───────────────────────────────────────────── */
 
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Search, Pencil, Trash2, Car, Gauge, User, Calendar, Zap, Shield, SlidersHorizontal, ClipboardList, ImageIcon, Camera } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Plus, Search, Pencil, Trash2, Car, Gauge, User, Calendar, ClipboardList, ImageIcon, Camera, X } from 'lucide-react';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import gsap from 'gsap';
 import { carrosApi, usuariosApi } from '../../lib/api';
 import { comprimirImagen, imagenCarro } from '../../lib/fotos';
+import { matchesSearch } from '../../lib/search';
+import { paginateItems } from '../../lib/pagination';
+import Pagination from '../../components/ui/Pagination';
 import { useToast } from '../../components/ui/Toast';
 import { useAuth } from '../../contexts/AuthContext';
 import { getErrorMsg } from '../../lib/utils';
@@ -26,24 +28,14 @@ import type { Carro, Usuario } from '../../types';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import Modal from '../../components/ui/Modal';
+import Badge from '../../components/ui/Badge';
+import { PageHeader, StateBlock } from '../../components/ui/WorkshopUI';
 
 /* Tipos de carro disponibles en el taller. */
 const TIPOS = VEHICLE_TYPES;
 
 /* Marcas comunes en Ecuador (datalist, no restringe texto libre) */
 const MARCAS_EC = ['Chevrolet', 'Toyota', 'Kia', 'Hyundai', 'Suzuki', 'Nissan', 'Ford', 'Renault', 'Mazda', 'Volkswagen', 'Honda'];
-
-/* Color accent por tipo */
-const TIPO_CONFIG: Record<string, { color: string; bg: string; dot: string }> = {
-  'Sedán': { color: '#3B82F6', bg: 'rgba(59,130,246,0.12)', dot: '#3B82F6' },
-  'Coupé': { color: '#FF3B47', bg: 'rgba(255,59,71,0.12)', dot: '#FF3B47' },
-  Pickup: { color: '#F59E0B', bg: 'rgba(245,158,11,0.12)', dot: '#F59E0B' },
-  SUV: { color: '#00E676', bg: 'rgba(0,230,118,0.12)', dot: '#00E676' },
-  Van: { color: '#00C9FF', bg: 'rgba(0,201,255,0.12)', dot: '#00C9FF' },
-  Otro: { color: '#8A8A9E', bg: 'rgba(138,138,158,0.12)', dot: '#8A8A9E' },
-};
-const getTipoConfig = (tipo: string) =>
-  TIPO_CONFIG[tipo] ?? TIPO_CONFIG['Otro'];
 
 const schema = z.object({
   placa: z
@@ -117,7 +109,7 @@ function SkeletonCard() {
   );
 }
 
-/* ─── Carro Card Premium ─── */
+/* ─── Ficha limpia de vehículo ─── */
 function CarroCard({
   carro, ownerName, onEdit, onDelete, canManage = false, canDelete = false,
 }: {
@@ -126,148 +118,129 @@ function CarroCard({
   canManage?: boolean; canDelete?: boolean;
 }) {
   const navigate = useNavigate();
-  const cardRef = useRef<HTMLDivElement>(null);
-  const glowRef = useRef<HTMLDivElement>(null);
-  const tc = getTipoConfig(carro.tipo_vehiculo);
-
-  /* Mouse parallax glow */
-  const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!cardRef.current || !glowRef.current) return;
-    const rect = cardRef.current.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * 100;
-    const y = ((e.clientY - rect.top) / rect.height) * 100;
-    glowRef.current.style.background =
-      `radial-gradient(circle at ${x}% ${y}%, ${tc.color}18 0%, transparent 60%)`;
-  };
-
-  const handleEnter = () => {
-    gsap.to(cardRef.current, { y: -6, scale: 1.018, duration: 0.35, ease: 'power2.out' });
-    gsap.to(glowRef.current, { opacity: 1, duration: 0.3 });
-  };
-  const handleLeave = () => {
-    gsap.to(cardRef.current, { y: 0, scale: 1, duration: 0.45, ease: 'power3.out' });
-    gsap.to(glowRef.current, { opacity: 0, duration: 0.4 });
-    if (glowRef.current) glowRef.current.style.background = 'none';
-  };
-
-  const km = (carro.kilometraje ?? 0).toLocaleString('es-CO');
-  const anioActual = new Date().getFullYear();
-  const antiguedad = carro.anio ? anioActual - carro.anio : 0;
+  const foto = imagenCarro(carro);
+  const km = (carro.kilometraje ?? 0).toLocaleString('es-EC');
 
   return (
-    <div
-      ref={cardRef}
-      className="carro-card card-enter"
-      style={{ '--tc': tc.color, '--tc-bg': tc.bg, cursor: 'pointer' } as React.CSSProperties}
-      onMouseEnter={handleEnter}
-      onMouseLeave={handleLeave}
-      onMouseMove={handleMove}
+    <article
+      className="carro-card flex flex-col cursor-pointer"
       onClick={() => navigate(`/carros/${carro.id_vehiculo}`)}
     >
-      {/* Glow layer */}
-      <div ref={glowRef} className="carro-card-glow" />
-
-      {/* Top accent bar */}
-      <div className="carro-card-accent" style={{ background: `linear-gradient(90deg, ${tc.color}, transparent)` }} />
-
-      {/* Header */}
-      <div className="carro-card-header">
-        {/* Tipo badge */}
-        <div className="carro-tipo-badge" style={{ background: tc.bg, borderColor: `${tc.color}35` }}>
-          <span className="carro-tipo-dot" style={{ background: tc.color }} />
-          <span style={{ color: tc.color }}>{carro.tipo_vehiculo}</span>
+      {/* Foto real del vehículo cuando existe; si no, cabecera compacta sin relleno */}
+      {foto ? (
+        <div className="relative h-36 w-full bg-slate-100 dark:bg-white/[0.04] border-b border-slate-200 dark:border-white/10">
+          <img
+            src={foto}
+            alt={`${carro.marca} ${carro.modelo} (${carro.placa})`}
+            className="w-full h-full object-cover block"
+          />
+          <div className="absolute top-2.5 left-2.5">
+            <Badge variant="default" className="bg-white/95 dark:bg-[#161B24]/95">
+              {carro.tipo_vehiculo || 'Vehículo'}
+            </Badge>
+          </div>
+          {canManage && (
+            <div className="absolute top-2.5 right-2.5 flex items-center gap-1">
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onEdit(carro); }}
+                className="w-8 h-8 rounded-lg bg-white/95 dark:bg-[#161B24]/95 border border-slate-200 dark:border-white/15 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:text-[#C81E2B]"
+                aria-label={`Editar ${carro.placa}`}
+                title="Editar vehículo"
+              >
+                <Pencil size={13} />
+              </button>
+              {canDelete && (
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); onDelete(carro); }}
+                  className="w-8 h-8 rounded-lg bg-white/95 dark:bg-[#161B24]/95 border border-slate-200 dark:border-white/15 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:text-red-700"
+                  aria-label={`Eliminar ${carro.placa}`}
+                  title="Eliminar vehículo"
+                >
+                  <Trash2 size={13} />
+                </button>
+              )}
+            </div>
+          )}
         </div>
+      ) : (
+        <div className="px-4 pt-3.5 flex items-center justify-between gap-2">
+          <Badge variant="default">{carro.tipo_vehiculo || 'Vehículo'}</Badge>
+          {canManage && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onEdit(carro); }}
+                className="icon-btn"
+                aria-label={`Editar ${carro.placa}`}
+                title="Editar vehículo"
+              >
+                <Pencil size={13} />
+              </button>
+              {canDelete && (
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); onDelete(carro); }}
+                  className="icon-btn danger"
+                  aria-label={`Eliminar ${carro.placa}`}
+                  title="Eliminar vehículo"
+                >
+                  <Trash2 size={13} />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
-        {/* Acciones — solo para admin/mecánico */}
-        {canManage && (
-          <div className="carro-card-actions">
-            <button onClick={e => { e.stopPropagation(); onEdit(carro); }} className="carro-action-btn" title="Editar">
-              <Pencil size={12} />
-            </button>
-            {canDelete && (<button onClick={e => { e.stopPropagation(); onDelete(carro); }} className="carro-action-btn danger" title="Eliminar">
-              <Trash2 size={12} />
-            </button>)}
-          </div>
-        )}
-      </div>
-
-      {/* Photo + Plate + Main info */}
-      <div className="carro-card-body">
-        {imagenCarro(carro) ? (
-          <div style={{ width: '100%', height: 110, borderRadius: 10, overflow: 'hidden', marginBottom: 10, border: `1px solid ${tc.color}20` }}>
-            <img src={imagenCarro(carro)!} alt={`${carro.marca} ${carro.modelo}`} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
-          </div>
-        ) : null}
-        <div className="carro-plate-wrap">
+      {/* Identificación principal */}
+      <div className="p-4 flex-1 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
           <span className="plate-tag">{carro.placa}</span>
+          {carro.color && (
+            <span className="text-xs text-slate-500 dark:text-slate-400 truncate">{carro.color}</span>
+          )}
         </div>
-        <h3 className="carro-name">
-          {carro.marca} <span className="carro-modelo">{carro.modelo}</span>
-        </h3>
-        {carro.nombre_vehiculo && (
-          <p className="carro-alias">
-            <span className="carro-alias-quote">"</span>{carro.nombre_vehiculo}<span className="carro-alias-quote">"</span>
-          </p>
-        )}
-      </div>
-
-      {/* Stats row */}
-      <div className="carro-stats">
-        <div className="carro-stat-item">
-          <div className="carro-stat-icon" style={{ background: tc.bg }}>
-            <Gauge size={13} style={{ color: tc.color }} />
-          </div>
-          <div>
-            <p className="carro-stat-val">{carro.modelo}</p>
-            <p className="carro-stat-lbl">Modelo</p>
-          </div>
+        <div>
+          <h3 className="text-base font-bold text-slate-900 dark:text-white leading-snug">
+            {carro.marca} <span className="font-semibold text-slate-600 dark:text-slate-300">{carro.modelo}</span>
+          </h3>
+          {carro.nombre_vehiculo && (
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">“{carro.nombre_vehiculo}”</p>
+          )}
         </div>
 
-        <div className="carro-stat-divider" />
-
-        <div className="carro-stat-item">
-          <div className="carro-stat-icon" style={{ background: 'rgba(255,255,255,0.05)' }}>
-            <Zap size={13} className="dark:text-white/40 text-slate-900/40" />
+        {/* Datos clave sin duplicados */}
+        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 dark:border-white/10 text-xs">
+          <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
+            <Gauge size={14} className="text-slate-400 shrink-0" aria-hidden="true" />
+            <span className="font-semibold tabular-nums">{km} km</span>
           </div>
-          <div>
-            <p className="carro-stat-val">{km}</p>
-            <p className="carro-stat-lbl">km</p>
-          </div>
-        </div>
-
-        <div className="carro-stat-divider" />
-
-        <div className="carro-stat-item">
-          <div className="carro-stat-icon" style={{ background: 'rgba(255,255,255,0.05)' }}>
-            <Calendar size={13} className="dark:text-white/40 text-slate-900/40" />
-          </div>
-          <div>
-            <p className="carro-stat-val">{carro.anio}</p>
-            <p className="carro-stat-lbl">{antiguedad === 0 ? 'nuevo' : `${antiguedad}a`}</p>
+          <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
+            <Calendar size={14} className="text-slate-400 shrink-0" aria-hidden="true" />
+            <span className="font-semibold tabular-nums">Año {carro.anio}</span>
           </div>
         </div>
       </div>
 
-      {/* Footer owner + diagnostic */}
-      <div className="carro-card-footer">
-        <div className="carro-owner">
-          <div className="carro-owner-avatar">
-            <User size={9} />
-          </div>
-          <span className="carro-owner-name">{ownerName}</span>
+      {/* Pie: propietario + acceso directo a diagnóstico */}
+      <div className="px-4 py-2.5 bg-slate-50 dark:bg-white/[0.02] border-t border-slate-200 dark:border-white/10 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <User size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
+          <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 truncate">
+            {ownerName}
+          </span>
         </div>
         <Link
           to={`/diagnostico?carro_id=${carro.id_vehiculo}`}
-          title="Ver / crear diagnóstico"
-          onClick={e => e.stopPropagation()}
-          style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 700, color: 'rgba(59,130,246,0.7)', textDecoration: 'none' }}
-          onMouseEnter={e => (e.currentTarget as HTMLElement).style.color = '#3B82F6'}
-          onMouseLeave={e => (e.currentTarget as HTMLElement).style.color = 'rgba(59,130,246,0.7)'}
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex items-center gap-1 text-xs font-semibold text-[#C81E2B] dark:text-red-400 hover:underline shrink-0"
         >
-          <ClipboardList size={11} /> Diagnóstico
+          <ClipboardList size={13} /> Diagnóstico
         </Link>
       </div>
-    </div>
+    </article>
   );
 }
 
@@ -277,6 +250,7 @@ export default function CarrosPage() {
   const imgInput = useRef<HTMLInputElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
   const toast = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user: me, isAdmin, isMecanico, isCliente } = useAuth();
 
   /** Admin y mecánico tienen acceso completo (crear/editar/eliminar, ver todo) */
@@ -288,6 +262,8 @@ export default function CarrosPage() {
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
   const [filterTipo, setFilterTipo] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(9);
   const [modalOpen, setModalOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Carro | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Carro | null>(null);
@@ -322,19 +298,7 @@ export default function CarrosPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  useEffect(() => {
-    if (loading) return;
-    const ctx = gsap.context(() => {
-      const headers = gsap.utils.toArray<HTMLElement>('.mp-header-el');
-      const cards = gsap.utils.toArray<HTMLElement>('.card-enter');
-      const tl = gsap.timeline({ defaults: { ease: 'power3.out' } });
-      if (headers.length) tl.fromTo(headers, { y: -20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.55, stagger: 0.06 });
-      if (cards.length) tl.fromTo(cards, { y: 40, opacity: 0, scale: 0.96 }, { y: 0, opacity: 1, scale: 1, stagger: 0.08, duration: 0.65, clearProps: 'transform' }, '-=0.3');
-    }, pageRef);
-    return () => ctx.revert();
-  }, [loading]);
-
-  const openCreate = () => {
+  const openCreate = useCallback(() => {
     setEditTarget(null);
     setImageFile(null); setImagePreview(null);
     setOwnerQuery('');
@@ -353,7 +317,16 @@ export default function CarrosPage() {
       motivo_retroceso_km: '',
     });
     setModalOpen(true);
-  };
+  }, [canManage, me?.id_usuario, reset]);
+
+  useEffect(() => {
+    if (searchParams.get('nuevo') === '1' && canManage) {
+      openCreate();
+      const next = new URLSearchParams(searchParams);
+      next.delete('nuevo');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams, canManage, openCreate]);
 
   const openEdit = (m: Carro) => {
     setEditTarget(m);
@@ -432,92 +405,75 @@ export default function CarrosPage() {
     usuarios.find((u) => u.id_usuario === id)?.nombre_completo ?? '—';
 
   const filtered = carros.filter((m) => {
-    const q = search.toLowerCase();
-    const owner = ownerName(m.id_usuario).toLowerCase();
-    const matchQ =
-      m.placa.toLowerCase().includes(q) ||
-      m.marca.toLowerCase().includes(q) ||
-      m.modelo.toLowerCase().includes(q) ||
-      owner.includes(q);
+    const matchQ = matchesSearch(search, [
+      m.placa,
+      m.marca,
+      m.modelo,
+      m.tipo_vehiculo,
+      m.anio,
+      ownerName(m.id_usuario),
+    ]);
     const matchTipo = filterTipo === '' || m.tipo_vehiculo === filterTipo;
     return matchQ && matchTipo;
   });
+  const paginated = paginateItems(filtered, page, pageSize);
 
   /* Stats summary */
   const tiposUnicos = [...new Set(carros.map((m) => m.tipo_vehiculo))];
 
   return (
     <div ref={pageRef} className="mp-root">
+      {/* ─── Cabecera ─── */}
+      <PageHeader
+        section="Trabajo diario · Vehículos"
+        title={canManage ? 'Vehículos registrados' : 'Mis vehículos'}
+        description="Encuentra rápidamente placas, propietarios, kilometraje, historial de órdenes y diagnósticos."
+        meta={<Badge variant="default">{carros.length} registrados</Badge>}
+        actions={
+          canManage ? (
+            <Button icon={<Plus size={16} />} onClick={openCreate}>
+              Registrar vehículo
+            </Button>
+          ) : undefined
+        }
+      />
 
-      {/* ─── Page Header ─── */}
-      <div className="mp-header mp-header-el">
-        <div className="mp-header-left">
-          <div className="mp-breadcrumb">
-            <Shield size={10} className="mp-bc-icon" />
-            <span>{canManage ? 'Inventario' : 'Mi cuenta'}</span>
-            <span className="mp-bc-sep">›</span>
-            <span className="mp-bc-active">{canManage ? 'Vehículos' : 'Mis vehículos'}</span>
+      {/* ─── Buscador + filtros por tipo ─── */}
+      <div className="om-surface p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="search-d w-full sm:flex-1 sm:max-w-lg">
+            <Search size={15} />
+            <input
+              className="gm-input-d w-full"
+              placeholder="Buscar por placa, marca, modelo o propietario..."
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            />
+            {search && (
+              <button type="button" onClick={() => { setSearch(''); setPage(1); }} aria-label="Limpiar búsqueda">
+                <X size={14} />
+              </button>
+            )}
           </div>
-          <h1 className="mp-title">
-            {canManage
-              ? <>Flota de <span className="mp-title-accent">Vehículos</span></>
-              : <>Mis <span className="mp-title-accent">Vehículos</span></>
-            }
-          </h1>
-        </div>
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto mt-3 sm:mt-0">
-          {canManage && <Button icon={<Plus size={14} />} onClick={openCreate}>Nuevo vehículo</Button>}
-        </div>
-      </div>
-
-      {/* ─── KPI Strip ─── */}
-      <div className="mp-kpi-strip mp-header-el">
-        <div className="mp-kpi">
-          <span className="mp-kpi-num">{carros.length}</span>
-          <span className="mp-kpi-lbl">Vehículos totales</span>
-        </div>
-        <div className="mp-kpi-sep" />
-        <div className="mp-kpi">
-          <span className="mp-kpi-num">{tiposUnicos.length}</span>
-          <span className="mp-kpi-lbl">Tipos diferentes</span>
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+            {filtered.length} de {carros.length} vehículo{carros.length === 1 ? '' : 's'} · {tiposUnicos.length} tipos
+          </span>
         </div>
 
-
-        <div className="mp-kpi-sep" />
-        <div className="mp-kpi">
-          <span className="mp-kpi-num">{usuarios.length}</span>
-          <span className="mp-kpi-lbl">Propietarios</span>
-        </div>
-      </div>
-
-      {/* ─── Search + Filters ─── */}
-      <div className="mp-controls mp-header-el">
-        <div className="search-d">
-          <Search size={14} />
-          <input
-            className="gm-input-d mp-search-input"
-            placeholder="Buscar por placa, marca, modelo, dueño o cc..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-
-        <div className="mp-filters">
-          <SlidersHorizontal size={12} className="mp-filter-icon" />
+        <div className="flex flex-wrap items-center gap-2">
           <button
+            type="button"
             className={`filter-chip ${filterTipo === '' ? 'active' : ''}`}
-            onClick={() => setFilterTipo('')}
+            onClick={() => { setFilterTipo(''); setPage(1); }}
           >
             Todos
           </button>
           {TIPOS.map((t) => (
             <button
               key={t}
+              type="button"
               className={`filter-chip ${filterTipo === t ? 'active' : ''}`}
-              onClick={() => setFilterTipo(filterTipo === t ? '' : t)}
-              style={filterTipo === t
-                ? { '--chip-color': getTipoConfig(t).color } as React.CSSProperties
-                : {}}
+              onClick={() => { setFilterTipo(filterTipo === t ? '' : t); setPage(1); }}
             >
               {t}
             </button>
@@ -525,28 +481,34 @@ export default function CarrosPage() {
         </div>
       </div>
 
-      {/* ─── Grid ─── */}
-      <div className="mp-grid">
-        {loading
-          ? Array.from({ length: 6 }).map((_, i) => <SkeletonCard key={i} />)
-          : filtered.length === 0
-            ? (
-              <div className="mp-empty">
-                <div className="mp-empty-icon">
-                  <Car size={32} />
-                </div>
-                <p className="mp-empty-title">Sin vehículos registrados</p>
-                <p className="mp-empty-sub">
-                  {search || filterTipo ? 'Intenta con otro filtro' : 'Agrega el primer vehículo de la flota'}
-                </p>
-                {canManage && !search && !filterTipo && (
-                  <button onClick={openCreate} className="mp-empty-cta">
-                    <Plus size={14} /> Registrar primer vehículo
-                  </button>
-                )}
-              </div>
-            )
-            : filtered.map((m, i) => (
+      {/* ─── Grid de fichas ─── */}
+      {loading ? (
+        <div className="mp-grid">
+          {Array.from({ length: 6 }).map((_, i) => <SkeletonCard key={i} />)}
+        </div>
+      ) : filtered.length === 0 ? (
+        <StateBlock
+          kind="empty"
+          icon={Car}
+          title={search || filterTipo ? 'No encontramos vehículos con ese filtro' : 'Aún no hay vehículos registrados'}
+          description={
+            search || filterTipo
+              ? 'Prueba buscando por otra placa o limpia los filtros activos.'
+              : 'Registra el primer vehículo para crear órdenes y llevar su historial.'
+          }
+          actionLabel={search || filterTipo ? 'Limpiar filtros' : canManage ? 'Registrar vehículo' : undefined}
+          onAction={
+            search || filterTipo
+              ? () => { setSearch(''); setFilterTipo(''); }
+              : canManage
+                ? openCreate
+                : undefined
+          }
+        />
+      ) : (
+        <div className="space-y-4">
+          <div className="mp-grid">
+            {paginated.items.map((m, i) => (
               <CarroCard
                 key={m.id_vehiculo}
                 carro={m}
@@ -557,9 +519,19 @@ export default function CarrosPage() {
                 canManage={canManage}
                 canDelete={isAdmin}
               />
-            ))
-        }
-      </div>
+            ))}
+          </div>
+          <Pagination
+            total={filtered.length}
+            page={paginated.page}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            pageSizeOptions={[9, 18, 36]}
+            itemLabel="vehículos"
+          />
+        </div>
+      )}
 
       {/* ─── Modal crear/editar ─── */}
       <Modal
@@ -584,25 +556,18 @@ export default function CarrosPage() {
       >
         <form id="carro-form" onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
 
-          {/* Aviso de privacidad — solo al crear, no al editar */}
+          {/* Aviso de privacidad legible en ambos temas */}
           {!editTarget && (
-            <div style={{
-              display: 'flex', gap: 10, alignItems: 'flex-start',
-              background: 'rgba(59,130,246,0.06)',
-              border: '1px solid rgba(59,130,246,0.18)',
-              borderLeft: '3px solid #3B82F6',
-              borderRadius: 9, padding: '11px 14px',
-            }}>
-              <span style={{ fontSize: 15, flexShrink: 0, marginTop: 1 }}>🔒</span>
-              <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.52)', margin: 0, lineHeight: 1.65 }}>
-                <strong style={{ color: 'rgba(255,255,255,0.75)', fontWeight: 700 }}>Aviso de privacidad:</strong>{' '}
+            <div className="flex gap-2.5 items-start rounded-lg p-3.5 bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/25 border-l-4 border-l-blue-600 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+              <p className="m-0">
+                <strong className="font-bold text-slate-900 dark:text-white">Aviso de privacidad:</strong>{' '}
                 Los datos que ingreses (placa, marca, modelo, kilometraje y propietario) serán visibles para el
-                administrador y el personal autorizado del taller, conforme a la{' '}
+                personal autorizado del taller, conforme a la{' '}
                 <a
                   href="/privacidad"
                   target="_blank"
                   rel="noopener noreferrer"
-                  style={{ color: '#3B82F6', textDecoration: 'none', fontWeight: 600 }}
+                  className="text-blue-700 dark:text-blue-400 font-semibold underline"
                 >
                   política de privacidad
                 </a>.
@@ -610,60 +575,56 @@ export default function CarrosPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="Placa"
-              placeholder="ABC-1234"
+              required
+              placeholder="Ej. ABC-1234"
               maxLength={10}
               error={errors.placa?.message}
               {...register('placa', {
                 onChange: (e) => { e.target.value = filtrarPlaca(e.target.value); },
               })}
             />
-            <Input label="Año" type="number" placeholder={String(new Date().getFullYear())} error={errors.anio?.message} {...register('anio')} />
+            <Input label="Año" required type="number" placeholder={String(new Date().getFullYear())} error={errors.anio?.message} {...register('anio')} />
           </div>
-          <div className="grid grid-cols-2 gap-4">
-            <Input label="Marca" placeholder="Honda" list="marcas-ec" error={errors.marca?.message} {...register('marca')} />
-            <Input label="Modelo" placeholder="Corolla" error={errors.modelo?.message} {...register('modelo')} />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Input label="Marca" required placeholder="Ej. Toyota" list="marcas-ec" error={errors.marca?.message} {...register('marca')} />
+            <Input label="Modelo" required placeholder="Ej. Corolla" error={errors.modelo?.message} {...register('modelo')} />
           </div>
           <datalist id="marcas-ec">
             {MARCAS_EC.map((m) => <option key={m} value={m} />)}
           </datalist>
-          <Input label='Nombre del vehículo (opcional)' placeholder='"La Bestia"' {...register('nombre_vehiculo')} />
+          <Input label="Apodo o referencia (opcional)" placeholder="Ej. Camioneta de reparto" {...register('nombre_vehiculo')} />
 
           {/* Foto del carro */}
           <div>
-            <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">
-              Foto del vehículo <span className="dark:text-white/25 text-slate-900/25 text-xs font-normal">(opcional)</span>
+            <label className="text-[13px] font-semibold text-slate-800 dark:text-slate-200 block mb-1.5">
+              Foto del vehículo <span className="text-slate-500 text-xs font-normal">(opcional)</span>
             </label>
             <div
               role="button"
               tabIndex={0}
               onClick={() => imgInput.current?.click()}
-              onKeyDown={e => e.key === 'Enter' && imgInput.current?.click()}
-              className="relative border-2 border-dashed rounded-xl overflow-hidden cursor-pointer transition-all duration-200 focus:outline-none"
-              style={{
-                borderColor: imagePreview || (editTarget && imagenCarro(editTarget)) ? 'rgba(59,130,246,0.5)' : 'rgba(255,255,255,0.1)',
-                background: 'rgba(255,255,255,0.02)',
-              }}
+              onKeyDown={(e) => e.key === 'Enter' && imgInput.current?.click()}
+              className="relative border-2 border-dashed border-slate-300 dark:border-white/15 rounded-xl overflow-hidden cursor-pointer bg-slate-50 dark:bg-white/[0.02] hover:border-slate-400 transition-colors"
             >
               {imagePreview || (editTarget && imagenCarro(editTarget)) ? (
                 <div className="relative">
                   <img
                     src={imagePreview ?? (editTarget ? imagenCarro(editTarget) ?? '' : '')}
-                    alt="Preview"
+                    alt="Vista previa del vehículo"
                     className="w-full h-40 object-cover block"
                   />
-                  <div className="absolute inset-0 flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity duration-200"
-                    style={{ background: 'rgba(0,0,0,0.55)' }}>
-                    <p className="dark:text-white text-slate-900 text-xs font-bold tracking-wider uppercase">Cambiar foto</p>
+                  <div className="absolute inset-0 flex items-center justify-center bg-black/55 opacity-0 hover:opacity-100 transition-opacity">
+                    <p className="text-white text-xs font-bold uppercase tracking-wider">Cambiar foto</p>
                   </div>
                 </div>
               ) : (
-                <div className="flex flex-col items-center justify-center py-8 gap-2">
-                  <ImageIcon size={28} className="dark:text-white/40 text-slate-900/40" />
-                  <p className="text-[12px] font-semibold dark:text-white/55 text-slate-900/55">Toca para subir foto</p>
-                  <p className="text-[10px] dark:text-white/40 text-slate-900/40">JPG · PNG · WebP · máx 10 MB</p>
+                <div className="flex flex-col items-center justify-center py-7 gap-1.5">
+                  <ImageIcon size={26} className="text-slate-400" />
+                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">Toca para subir una foto</p>
+                  <p className="text-[11px] text-slate-500">JPG, PNG o WebP · máx. 10 MB</p>
                 </div>
               )}
               <input
@@ -758,25 +719,30 @@ export default function CarrosPage() {
             {canManage ? (
               /* Admin / Recepción — busca y asocia el vehículo a cualquier cliente activo */
               <>
-                <input
-                  type="text"
-                  className="gm-input-d w-full text-xs"
-                  placeholder="Filtrar cliente por nombre, cédula o correo..."
-                  value={ownerQuery}
-                  onChange={e => setOwnerQuery(e.target.value)}
-                />
+                <div className="search-d w-full">
+                  <Search size={14} />
+                  <input
+                    type="text"
+                    className="gm-input-d w-full text-xs"
+                    placeholder="Filtrar cliente por nombre, cédula, teléfono o correo..."
+                    value={ownerQuery}
+                    onChange={e => setOwnerQuery(e.target.value)}
+                  />
+                  {ownerQuery && (
+                    <button type="button" onClick={() => setOwnerQuery('')} aria-label="Limpiar filtro de cliente">
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
                 <select className="gm-input-d w-full" {...register('id_usuario')}>
                   <option value="0">Seleccionar propietario</option>
                   {[...usuarios]
                     .filter(u => {
                       if (u.activo === false && u.id_usuario !== editTarget?.id_usuario) return false;
-                      const q = ownerQuery.trim().toLowerCase();
-                      if (!q) return true;
+                      if (!ownerQuery.trim()) return true;
                       return (
-                        (u.nombre_completo ?? '').toLowerCase().includes(q) ||
-                        (u.correo ?? '').toLowerCase().includes(q) ||
-                        (u.cedula ?? '').toLowerCase().includes(q) ||
-                        u.id_usuario === editTarget?.id_usuario
+                        u.id_usuario === editTarget?.id_usuario ||
+                        matchesSearch(ownerQuery, [u.nombre_completo, u.correo, u.nombre_usuario, u.cedula, u.telefono])
                       );
                     })
                     .sort((a, b) => {

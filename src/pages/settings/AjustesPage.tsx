@@ -4,7 +4,7 @@
    ───────────────────────────────────────────── */
 
 import { useState, useEffect } from 'react';
-import { Phone, Bell, BellOff, MessageCircle, Lock, Shield, Info, ChevronRight, Check, Save, ExternalLink, RefreshCw, LogOut, HelpCircle, Eye, EyeOff } from 'lucide-react';
+import { Phone, Bell, BellOff, MessageCircle, Lock, Shield, Info, ChevronRight, Check, Save, ExternalLink, LogOut, HelpCircle, Eye, EyeOff, Sun, Moon } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../lib/theme';
 import { usuariosApi, authApi } from '../../lib/api';
@@ -45,32 +45,28 @@ function useNotifPref() {
   return [on, toggle] as const;
 }
 
-/* ── Toggle visual ── */
-function Toggle({ on, onToggle }: { on: boolean; onToggle: () => void }) {
-  const [theme] = useTheme();
-  const isDark = theme === 'dark';
+/* ── Toggle visual (sin botón anidado) ── */
+function Toggle({ on, onToggle, label }: { on: boolean; onToggle: () => void; label: string }) {
   return (
     <button
-      onClick={onToggle}
-      className="relative shrink-0 transition-all duration-300"
-      style={{
-        width: 46, height: 26,
-        background: on ? '#E11428' : (isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.12)'),
-        borderRadius: 99,
-        border: on ? '1px solid rgba(225,20,40,0.6)' : (isDark ? '1px solid rgba(255,255,255,0.15)' : '1px solid rgba(0,0,0,0.12)'),
-        boxShadow: on ? '0 0 16px rgba(225,20,40,0.4)' : 'none',
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
       }}
+      aria-label={label}
+      className={`relative shrink-0 w-12 h-7 rounded-full transition-colors border ${
+        on
+          ? 'bg-[#C81E2B] border-[#C81E2B]'
+          : 'bg-slate-200 dark:bg-white/15 border-slate-300 dark:border-white/20'
+      }`}
       aria-checked={on}
       role="switch"
     >
       <span
-        className="absolute top-0.5 transition-all duration-300"
-        style={{
-          width: 20, height: 20, borderRadius: '50%',
-          background: '#fff',
-          boxShadow: '0 1px 4px rgba(0,0,0,0.35)',
-          left: on ? 22 : 2,
-        }}
+        className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-all ${
+          on ? 'left-6' : 'left-0.5'
+        }`}
       />
     </button>
   );
@@ -78,53 +74,66 @@ function Toggle({ on, onToggle }: { on: boolean; onToggle: () => void }) {
 
 /* ── Sección con título ── */
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  const [theme] = useTheme();
-  const isDark = theme === 'dark';
   return (
     <div className="space-y-2">
-      <p className="text-[10px] font-black uppercase tracking-[0.22em] px-1"
-         style={{ color: isDark ? 'rgba(255,255,255,0.28)' : 'rgba(21,21,27,0.42)' }}>
+      <p className="text-[11px] font-bold uppercase tracking-wider px-1 text-slate-500 dark:text-slate-400">
         {title}
       </p>
-      <div className="rounded-2xl overflow-hidden" style={{ background: isDark ? 'rgba(255,255,255,0.035)' : '#FFFFFF', border: isDark ? '1px solid rgba(255,255,255,0.07)' : '1px solid #E4E7EC' }}>
+      <div className="om-surface overflow-hidden divide-y divide-slate-200 dark:divide-white/10">
         {children}
       </div>
     </div>
   );
 }
 
-/* ── Fila de ajuste ── */
+/* ── Fila de ajuste (usa div cuando tiene control interactivo en right) ── */
 function Row({
-  icon, label, sub, right, onClick, color = '#E11428', last = false,
+  icon, label, sub, right, onClick, color = '#C81E2B',
 }: {
   icon: React.ReactNode; label: string; sub?: string;
   right?: React.ReactNode; onClick?: () => void; color?: string; last?: boolean;
 }) {
-  const [theme] = useTheme();
-  const isDark = theme === 'dark';
-  return (
-    <button
-      className="w-full flex items-center gap-3 px-4 py-3.5 text-left transition-all duration-150"
-      style={{ borderBottom: last ? 'none' : (isDark ? '1px solid rgba(255,255,255,0.04)' : '1px solid #E4E7EC') }}
-      onClick={onClick}
-      disabled={!onClick}
-    >
-      <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-           style={{ background: `${color}18`, border: `1px solid ${color}28` }}>
+  const interactive = Boolean(onClick && !right);
+  const content = (
+    <>
+      <div
+        className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10"
+      >
         <span style={{ color }}>{icon}</span>
       </div>
-      <div className="flex-1 min-w-0">
-        <p className="text-[14px] font-bold" style={{ color: isDark ? 'rgba(255,255,255,0.88)' : '#15151B' }}>{label}</p>
-        {sub && <p className="text-[11.5px] mt-0.5 truncate" style={{ color: isDark ? 'rgba(255,255,255,0.38)' : 'rgba(21,21,27,0.6)' }}>{sub}</p>}
+      <div className="flex-1 min-w-0 text-left">
+        <p className="text-sm font-semibold text-slate-900 dark:text-white">{label}</p>
+        {sub && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">{sub}</p>}
       </div>
-      {right ?? (onClick ? <ChevronRight size={15} style={{ color: isDark ? 'rgba(255,255,255,0.2)' : 'rgba(21,21,27,0.42)', flexShrink: 0 }} /> : null)}
-    </button>
+      {right ?? (onClick ? <ChevronRight size={16} className="text-slate-400 shrink-0" /> : null)}
+    </>
+  );
+
+  if (interactive) {
+    return (
+      <button
+        type="button"
+        className="w-full flex items-center gap-3 px-4 py-3.5 text-left hover:bg-slate-50 dark:hover:bg-white/[0.03] transition-colors"
+        onClick={onClick}
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return (
+    <div
+      className={`w-full flex items-center gap-3 px-4 py-3.5 ${onClick ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-white/[0.03]' : ''}`}
+      onClick={onClick}
+    >
+      {content}
+    </div>
   );
 }
 
 export default function AjustesPage() {
   const { user, logout, login, updateUser } = useAuth();
-  const [theme] = useTheme();
+  const [theme, , toggleTheme] = useTheme();
   const isDark = theme === 'dark';
   const [notif, toggleNotif] = useNotifPref();
   const toast   = useToast();
@@ -312,14 +321,22 @@ export default function AjustesPage() {
       </div>
 
 
-      {/* ─── Notificaciones ─── */}
-      <Section title="Notificaciones">
+      {/* ─── Apariencia y Notificaciones ─── */}
+      <Section title="Apariencia y notificaciones">
+        <Row
+          icon={isDark ? <Moon size={18} /> : <Sun size={18} />}
+          color="#C81E2B"
+          label="Tema oscuro"
+          sub={isDark ? 'Modo oscuro activado' : 'Modo claro activado'}
+          right={<Toggle on={isDark} onToggle={toggleTheme} label="Alternar tema oscuro" />}
+          onClick={toggleTheme}
+        />
         <Row
           icon={notif ? <Bell size={18} /> : <BellOff size={18} />}
-          color='#8B5CF6'
+          color="#6D28D9"
           label="Notificaciones de la app"
-          sub={notif ? 'Recibirás alertas de mantenimiento' : 'Notificaciones desactivadas'}
-          right={<Toggle on={notif} onToggle={toggleNotif} />}
+          sub={notif ? 'Recibirás alertas de órdenes y mantenimiento' : 'Notificaciones desactivadas'}
+          right={<Toggle on={notif} onToggle={toggleNotif} label="Alternar notificaciones" />}
           onClick={toggleNotif}
           last
         />
@@ -357,26 +374,19 @@ export default function AjustesPage() {
       </Section>
 
       {/* ─── Seguridad / Cuenta ─── */}
-      <Section title="Cuenta y Seguridad">
+      <Section title="Cuenta y seguridad">
         <Row
           icon={<Lock size={18} />}
-          color='#3B82F6'
+          color="#1D4ED8"
           label="Cambiar contraseña"
           sub="Actualiza tu contraseña de acceso"
           onClick={() => setPwOpen(true)}
         />
         <Row
-          icon={<RefreshCw size={18} />}
-          color='#10B981'
-          label="Recuperar cuenta con Google"
-          sub="Vincular o recuperar con tu cuenta de Google"
-          onClick={() => toast.info('Usa el botón "Continuar con Google" en la pantalla de inicio de sesión')}
-        />
-        <Row
           icon={<HelpCircle size={18} />}
-          color='#F59E0B'
+          color="#B45309"
           label="¿Olvidaste tu contraseña?"
-          sub="Recuperar acceso por correo"
+          sub="Recuperar acceso por correo electrónico"
           onClick={() => navigate('/recuperar')}
           last
         />
@@ -386,7 +396,7 @@ export default function AjustesPage() {
       <Section title="Acerca de">
         <Row
           icon={<Info size={18} />}
-          color='#8B8FA8'
+          color="#64748B"
           label="OpenMotors"
           sub={`Versión ${APP_VERSION} · ${WORKSHOP_CONTACT.ciudadCompleta}`}
           last
@@ -395,15 +405,11 @@ export default function AjustesPage() {
 
       {/* ─── Cerrar sesión ─── */}
       <button
+        type="button"
         onClick={handleLogout}
-        className="w-full py-3.5 rounded-2xl font-bold text-sm transition-all"
-        style={{
-          background: 'rgba(225,20,40,0.08)',
-          border: '1px solid rgba(225,20,40,0.22)',
-          color: '#FF6470',
-        }}
+        className="w-full min-h-[44px] py-3 rounded-xl font-semibold text-sm transition-colors bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 dark:bg-red-500/15 dark:hover:bg-red-500/25 dark:border-red-500/30 dark:text-red-300"
       >
-        <LogOut size={15} className="inline mr-2" />
+        <LogOut size={16} className="inline mr-2" />
         Cerrar sesión
       </button>
 
