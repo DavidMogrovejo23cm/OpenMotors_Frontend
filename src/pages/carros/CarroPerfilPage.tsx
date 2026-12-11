@@ -4,7 +4,8 @@
    ───────────────────────────────────────────── */
 
 import { useEffect, useState, useCallback } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
+import { consumeNavBack, getPreviousNavTarget, getRouteTitle } from '../../lib/navigation';
 import {
   ArrowLeft, Car, Gauge, Calendar, User, Phone, Mail,
   ClipboardList, Plus, Clock, CheckCircle, AlertTriangle,
@@ -139,9 +140,13 @@ function DiagCard({ d, usuarios }: { d: DiagnosticoCarro; usuarios: Usuario[] })
 export default function CarroPerfilPage() {
   const { id }                     = useParams<{ id: string }>();
   const navigate                   = useNavigate();
+  const location                   = useLocation();
   const [theme]                    = useTheme();
   const isDark                     = theme === 'dark';
   const { isAdmin, isMecanico, isCliente, user: me } = useAuth();
+  const prevTarget                 = getPreviousNavTarget(location.pathname, location.search, isCliente);
+  const prevTitle                  = getRouteTitle(prevTarget);
+  const handleBack                 = () => navigate(consumeNavBack(location.pathname, location.search, isCliente));
   const toast                      = useToast();
   const canManage                  = isAdmin || (isMecanico && (me?.permisos?.includes("recepcion") ?? false));
 
@@ -326,8 +331,8 @@ export default function CarroPerfilPage() {
     return (
       <div style={{ maxWidth: 800, margin: '0 auto', textAlign: 'center', padding: '60px 20px' }}>
         <p style={{ color: isDark ? 'rgba(255,255,255,0.4)' : 'rgba(21,21,27,0.6)', fontSize: 15 }}>{error || 'Vehículo no encontrado'}</p>
-        <button onClick={() => navigate('/carros')} style={{ marginTop: 18, fontSize: 13, color: '#3B82F6', background: 'none', border: 'none', cursor: 'pointer' }}>
-          Volver a vehículos
+        <button onClick={handleBack} style={{ marginTop: 18, fontSize: 13, color: '#3B82F6', background: 'none', border: 'none', cursor: 'pointer' }}>
+          Volver a {prevTitle}
         </button>
       </div>
     );
@@ -353,12 +358,13 @@ export default function CarroPerfilPage() {
 
       {/* ── Back ── */}
       <button
-        onClick={() => navigate('/carros')}
+        type="button"
+        onClick={handleBack}
         style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 700, color: isDark ? 'rgba(255,255,255,0.4)' : 'rgba(21,21,27,0.6)', background: 'none', border: 'none', cursor: 'pointer', marginBottom: 22, padding: 0 }}
         onMouseEnter={e => (e.currentTarget.style.color = isDark ? '#EBEBEB' : '#15151B')}
         onMouseLeave={e => (e.currentTarget.style.color = isDark ? 'rgba(255,255,255,0.4)' : 'rgba(21,21,27,0.6)')}
       >
-        <ArrowLeft size={14} /> Volver a vehículos
+        <ArrowLeft size={14} /> Volver a {prevTitle}
       </button>
 
       {/* ── Hero: foto + info principal ── */}

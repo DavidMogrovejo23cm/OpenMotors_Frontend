@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronLeft, Edit2, Check, X } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { consumeNavBack } from '../../lib/navigation';
 import { useIntervalosStore, type ParametroMantenimiento } from '../../lib/intervalosStore';
 import { useTheme } from '../../lib/theme';
 import { useToast } from '../../components/ui/Toast';
@@ -8,6 +9,7 @@ import { RANGOS_CC, esTipoAceite } from '../../lib/mantenimiento';
 
 export default function IntervalosMantenimientoPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [theme] = useTheme();
   const isDark = theme === 'dark';
   const toast = useToast();
@@ -63,7 +65,8 @@ export default function IntervalosMantenimientoPage() {
       {/* Header */}
       <div className="flex items-center gap-4 pt-2">
         <button
-          onClick={() => navigate('/ajustes')}
+          type="button"
+          onClick={() => navigate(consumeNavBack(location.pathname, location.search, false))}
           className="w-10 h-10 rounded-full flex items-center justify-center transition-colors"
           style={{ background: isDark ? 'rgba(255,255,255,0.05)' : '#fff', color: isDark ? '#fff' : '#000' }}
         >

@@ -4,7 +4,8 @@
    ───────────────────────────────────────────── */
 
 import { useEffect, useState, type SyntheticEvent } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { consumeNavBack, getPreviousNavTarget, getRouteTitle } from '../../lib/navigation';
 import { Printer, ArrowLeft, AlertCircle, CheckCircle, Clock, Package, FileText, Mail } from 'lucide-react';
 import { registrosApi, detallesFacturaApi, facturasApi, productosApi } from '../../lib/api';
 import { fmtDate, fmtMoney, extractCedula, extractPhone, ordenNumero, getErrorMsg } from '../../lib/utils';
@@ -38,9 +39,10 @@ const genNumero = ordenNumero;
 export default function InvoicePage() {
   const { id }   = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const [theme]  = useTheme();
   const isDark   = theme === 'dark';
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, isCliente } = useAuth();
   const toast = useToast();
 
   const [reg,       setReg]       = useState<RegistroDetalle | null>(null);
@@ -49,12 +51,14 @@ export default function InvoicePage() {
   const [error,     setError]     = useState<string | null>(null);
   const [resending, setResending] = useState(false);
   const [resendEmail, setResendEmail] = useState('');
-  const returnPath = id?.startsWith('f_') ? '/inventario' : `/ordenes/${id}`;
+  const prevTarget = getPreviousNavTarget(location.pathname, location.search, isCliente);
+  const prevTitle = getRouteTitle(prevTarget);
 
   const handleBack = (event?: SyntheticEvent<HTMLElement>) => {
     event?.preventDefault();
     event?.stopPropagation();
-    navigate(returnPath, { replace: true });
+    const target = consumeNavBack(location.pathname, location.search, isCliente);
+    navigate(target);
   };
 
   useEffect(() => {
@@ -189,7 +193,7 @@ export default function InvoicePage() {
     <div className="space-y-6 pb-8" style={{ background: sc.pageBg }}>
       <button
         type="button"
-        aria-label="Volver a registros"
+        aria-label={`Volver a ${prevTitle}`}
         className="invoice-apk-back no-print"
         onClick={handleBack}
       >

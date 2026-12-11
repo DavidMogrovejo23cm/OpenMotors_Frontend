@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { consumeNavBack, getPreviousNavTarget, getRouteTitle } from '../../lib/navigation';
 import {
   Camera,
   CheckCircle2,
@@ -85,9 +86,13 @@ const ORIGEN_LABEL = ORIGEN_MOVIMIENTO_LABEL;
 const TIPO_LABEL = TIPO_MOVIMIENTO_LABEL;
 
 export default function EscaneoPage() {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, isCliente } = useAuth();
   const toast = useToast();
   const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const prevTarget = getPreviousNavTarget(location.pathname, location.search, isCliente);
+  const prevTitle = getRouteTitle(prevTarget);
 
   const puedeEntrada = isAdmin || !!user?.permisos?.includes('inventario_entradas');
   const puedeSalida = isAdmin || !!user?.permisos?.includes('inventario_consumos');
@@ -767,9 +772,13 @@ export default function EscaneoPage() {
     <div className="space-y-6 pb-12 max-w-6xl mx-auto">
       {/* Cabecera despejada */}
       <div className="space-y-1">
-        <Link to="/inventario" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#C81E2B] hover:underline">
-          <ArrowLeft size={14} /> Volver al inventario
-        </Link>
+        <button
+          type="button"
+          onClick={() => navigate(consumeNavBack(location.pathname, location.search, isCliente))}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#C81E2B] hover:underline"
+        >
+          <ArrowLeft size={14} /> Volver a {prevTitle}
+        </button>
         <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
           Movimientos y ventas por código
         </h1>

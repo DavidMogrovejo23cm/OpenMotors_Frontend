@@ -17,9 +17,11 @@ import {
 import { useState, useRef, useEffect } from 'react';
 import { getErrorMsg } from '../../lib/utils';
 import {
-  getFallbackBackPath,
+  clearNavHistory,
+  consumeNavBack,
+  getPreviousNavTarget,
   getRouteTitle,
-  hasRouterHistory,
+  recordNavVisit,
   shouldShowGlobalBack,
 } from '../../lib/navigation';
 import { NotificationBell, NotificationPanel } from '../ui/NotificationCenter';
@@ -121,12 +123,16 @@ export default function AppLayout() {
   const showBack = shouldShowGlobalBack(location.pathname, isCliente);
   const routeTitle = getRouteTitle(location.pathname);
 
+  useEffect(() => {
+    recordNavVisit(location.pathname, location.search, isCliente);
+  }, [location.pathname, location.search, isCliente]);
+
+  const prevTarget = getPreviousNavTarget(location.pathname, location.search, isCliente);
+  const prevTitle = getRouteTitle(prevTarget);
+
   const handleGoBack = () => {
-    if (hasRouterHistory()) {
-      navigate(-1);
-    } else {
-      navigate(getFallbackBackPath(location.pathname, isCliente));
-    }
+    const target = consumeNavBack(location.pathname, location.search, isCliente);
+    navigate(target);
   };
 
   const resetPw = () => {
@@ -172,6 +178,7 @@ export default function AppLayout() {
 
   const handleLogout = () => {
     setMobileMenuOpen(false);
+    clearNavHistory();
     logout();
     navigate('/login');
   };
@@ -242,7 +249,8 @@ export default function AppLayout() {
               <button
                 type="button"
                 onClick={handleGoBack}
-                aria-label="Volver a la sección anterior"
+                title={`Volver a ${prevTitle}`}
+                aria-label={`Volver a ${prevTitle}`}
                 className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#242D3D] transition-colors shrink-0"
               >
                 <ArrowLeft size={14} aria-hidden="true" />

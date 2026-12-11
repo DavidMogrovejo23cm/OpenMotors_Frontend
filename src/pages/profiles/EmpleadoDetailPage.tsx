@@ -4,7 +4,8 @@
    ───────────────────────────────────────────── */
 
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { consumeNavBack, getPreviousNavTarget, getRouteTitle } from '../../lib/navigation';
 import gsap from 'gsap';
 import {
   ChevronLeft, Wrench, DollarSign, ShieldCheck, Plus, Trash2,
@@ -749,6 +750,7 @@ function TabLaboral({ idEmpleado }: { idEmpleado: number }) {
 export default function EmpleadoDetailPage() {
   const { id }   = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const toast    = useToast();
   const pageRef  = useRef<HTMLDivElement>(null);
 
@@ -798,12 +800,13 @@ export default function EmpleadoDetailPage() {
 
       {/* ─── Back + Header ─── */}
       <div className="header-enter">
-        <Link
-          to="/usuarios"
-          className="inline-flex items-center gap-1.5 text-[11px] dark:text-white/30 text-slate-900/30 hover:dark:text-white/60 text-slate-900/60 transition-colors font-semibold tracking-wide mb-4"
+        <button
+          type="button"
+          onClick={() => navigate(consumeNavBack(location.pathname, location.search, false))}
+          className="inline-flex items-center gap-1.5 text-[11px] dark:text-white/30 text-slate-900/30 hover:dark:text-white/60 hover:text-slate-900/60 transition-colors font-semibold tracking-wide mb-4"
         >
-          <ChevronLeft size={13} /> Volver a Perfiles
-        </Link>
+          <ChevronLeft size={13} /> Volver a {getRouteTitle(getPreviousNavTarget(location.pathname, location.search, false))}
+        </button>
 
         <div className="flex items-center gap-4">
           <div

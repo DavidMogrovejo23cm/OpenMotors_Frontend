@@ -3,6 +3,7 @@ import { ChevronLeft, LogOut } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { initials, cn } from '../../lib/utils';
 import { buildNavGroups } from './navConfig';
+import { clearNavHistory } from '../../lib/navigation';
 
 interface SidebarProps {
   collapsed?: boolean;
@@ -28,6 +29,7 @@ export default function Sidebar({ collapsed = false, onToggleCollapse }: Sidebar
         : 'Usuario';
 
   const handleLogout = () => {
+    clearNavHistory();
     logout();
     navigate('/login');
   };
