@@ -37,6 +37,7 @@ import { buildOrderWhatsappUrl } from '../../lib/whatsapp';
 import { buildRecepcionPayload, parseEvidenciasList, parseHorasEstimadas } from '../../lib/ordenFormHelpers';
 import { Foto, Firma } from '../../components/taller/Evidencia';
 import { MantenimientoPredictivoSimple } from '../../components/taller/MantenimientoPredictivoSimple';
+import RepuestosOrdenModal from '../../components/taller/RepuestosOrdenModal';
 import Button from '../../components/ui/Button';
 import Badge, { type BadgeVariant } from '../../components/ui/Badge';
 import Modal from '../../components/ui/Modal';
@@ -208,6 +209,7 @@ export default function OrdenPage() {
   const { user, isAdmin, isMecanico } = useAuth();
   const toast = useToast();
 
+  const [repuestosModal, setRepuestosModal] = useState<'agregar' | 'salida' | 'devolucion' | null>(null);
   const [flow, setFlow] = useState<Flujo | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -563,6 +565,7 @@ export default function OrdenPage() {
 
   return (
     <div className="space-y-5 pb-10">
+      {repuestosModal && <RepuestosOrdenModal flow={flow} modo={repuestosModal} onClose={() => setRepuestosModal(null)} onSaved={async () => { await load(); toast.success('Repuestos y presupuesto actualizados'); }} />}
       {/* Breadcrumb discreto */}
       <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
         <Link
@@ -1053,6 +1056,9 @@ export default function OrdenPage() {
             kmActual={rec?.kilometraje ?? r.kilometraje ?? 0}
             idRegistro={orderId}
             canEditAceite={canWork}
+            cambioSolicitado={flow.cambio_aceite_solicitado}
+            cambioRegistrado={flow.cambio_aceite_registrado}
+            onAceiteSaved={load}
             onAgregarSugerencia={canWork && r.estado < 2 && receptionReady ? agregarSugerenciaDiagnostico : undefined}
           />
 
@@ -1236,6 +1242,10 @@ export default function OrdenPage() {
          ═══════════════════════════════════════════ */}
       {tab === 'trabajo' && (
         <div className="space-y-4">
+          <MantenimientoPredictivoSimple idVehiculo={r.id_vehiculo} placa={r.placa}
+            kmActual={rec?.kilometraje ?? r.kilometraje ?? 0} idRegistro={orderId}
+            canEditAceite={canWork} cambioSolicitado={flow.cambio_aceite_solicitado}
+            cambioRegistrado={flow.cambio_aceite_registrado} onAceiteSaved={load} />
           {!receptionReady || !hasDiag ? (
             <Card title="Antes de trabajar">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1315,17 +1325,17 @@ export default function OrdenPage() {
           {/* Repuestos del trabajo y bodega */}
           <Card
             title="Repuestos del trabajo"
-            subtitle="Los repuestos se administran en Presupuesto (siempre editable antes del cobro) y se retiran aquí de bodega."
+            subtitle="Agrega, retira o devuelve repuestos aquí. El presupuesto se actualiza automáticamente."
             action={
-              canEditBudget && receptionReady && hasDiag ? (
+              isAdmin && r.estado < 2 && !hasPayments && receptionReady && hasDiag ? (
                 <Button
                   type="button"
                   variant="secondary"
                   size="sm"
                   icon={<Pencil size={14} />}
-                  onClick={() => abrirEditorPresupuesto(budget, 'REPUESTO')}
+                  onClick={() => setRepuestosModal('agregar')}
                 >
-                  {budget && budget.estado !== 'RECHAZADO' ? 'Editar repuestos' : 'Agregar repuestos'}
+                  Agregar repuestos
                 </Button>
               ) : undefined
             }
@@ -1334,12 +1344,12 @@ export default function OrdenPage() {
               <div className="rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
                 <span className="flex items-center gap-2">
                   <AlertCircle size={15} className="shrink-0" />
-                  Para retirar repuestos de bodega, agrégalos en Presupuesto y pulsa "Guardar y aprobar" (puedes seguir editándolos después).
+                  Usa «Agregar repuestos» para registrar y utilizar unidades nuevas con su aprobación y cargo en el presupuesto.
                 </span>
-                {canEditBudget && receptionReady && hasDiag && (
+                {isAdmin && r.estado < 2 && !hasPayments && receptionReady && hasDiag && (
                   <button
                     type="button"
-                    onClick={() => abrirEditorPresupuesto(budget, 'REPUESTO')}
+                    onClick={() => setRepuestosModal('agregar')}
                     className="font-bold underline shrink-0"
                   >
                     Agregar ahora
@@ -1360,20 +1370,20 @@ export default function OrdenPage() {
                   </Button>
                 )}
                 {isAdmin && approvedBudget && (
-                  <Link
+                  <button type="button" disabled={busy}
                     className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-xl border border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-400 text-xs font-bold hover:bg-orange-500/20"
-                    to={`/inventario/escaneo?orden=${orderId}&tipo=salida`}
+                    onClick={() => setRepuestosModal('salida')}
                   >
                     <ScanBarcode size={15} /> Escanear salida
-                  </Link>
+                  </button>
                 )}
                 {isAdmin && (
-                  <Link
+                  <button type="button" disabled={busy || hasPayments}
                     className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-xl border border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-400 text-xs font-bold hover:bg-sky-500/20"
-                    to={`/inventario/escaneo?orden=${orderId}&tipo=devolucion`}
+                    onClick={() => setRepuestosModal('devolucion')}
                   >
                     <RotateCcw size={14} /> Devolver a bodega
-                  </Link>
+                  </button>
                 )}
               </div>
             )}
@@ -1682,6 +1692,12 @@ export default function OrdenPage() {
          ═══════════════════════════════════════════ */}
       {tab === 'presupuesto' && (
         <div className="space-y-4">
+          {isAdmin && !closed && !hasPayments && !!flow.repuestos_consumidos?.length && (
+            <Button variant="secondary" icon={<RotateCcw size={15} />} disabled={busy}
+              onClick={() => { cerrarEditorPresupuesto(); setRepuestosModal('devolucion'); }}>
+              Devolver repuestos y ajustar presupuesto
+            </Button>
+          )}
           {/* Presupuesto actual (cuando no está en modo edición) */}
           {budget && editingBudgetId !== budget.id_presupuesto && (
             <Card

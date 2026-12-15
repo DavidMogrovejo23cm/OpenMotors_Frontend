@@ -640,6 +640,7 @@ export default function EscaneoPage() {
       const totalFinal = res.total ?? totalCarrito;
       const metodoFinal = labelMetodoPago(res.metodo_pago ?? metodoPagoVenta);
       let correoOk: boolean | null = null;
+      let correoEnCola = false;
       let compPayload: ResultadoGuardado['comprobantePayload'];
 
       if (clienteObj.correo) {
@@ -654,8 +655,9 @@ export default function EscaneoPage() {
           cliente: clienteObj,
         };
         try {
-          const comp = (await productosApi.enviarComprobante(compPayload)).data as { sent?: boolean };
-          correoOk = Boolean(comp.sent);
+          const comp = (await productosApi.enviarComprobante(compPayload)).data as { sent?: boolean; queued?: boolean };
+          correoEnCola = Boolean(comp.queued);
+          correoOk = Boolean(comp.sent || comp.queued);
         } catch {
           correoOk = false;
         }
@@ -667,7 +669,7 @@ export default function EscaneoPage() {
           correoOk === false
             ? 'La venta quedó guardada y el stock se descontó, pero no se pudo enviar el correo. Puedes reintentar el envío abajo sin repetir la venta.'
             : correoOk === true
-              ? `Venta guardada (${metodoFinal}) y comprobante enviado a ${clienteObj.correo}.`
+              ? `Venta guardada (${metodoFinal}) y comprobante ${correoEnCola ? 'programado para envío' : 'enviado'} a ${clienteObj.correo}.`
               : `Venta guardada (${metodoFinal}) y existencias actualizadas correctamente.`,
         producto: carrito.map(i => `${i.cantidad} × ${i.producto.nombre}`).join(', '),
         cantidad: `Total cobrado: ${fmtMoney(totalFinal)} · ${metodoFinal}`,
@@ -700,16 +702,16 @@ export default function EscaneoPage() {
     if (!resultado?.comprobantePayload || reenviandoCorreo) return;
     setReenviandoCorreo(true);
     try {
-      const comp = (await productosApi.enviarComprobante(resultado.comprobantePayload)).data as { sent?: boolean; mensaje?: string };
-      const ok = Boolean(comp.sent);
+      const comp = (await productosApi.enviarComprobante(resultado.comprobantePayload)).data as { sent?: boolean; queued?: boolean; mensaje?: string };
+      const ok = Boolean(comp.sent || comp.queued);
       setResultado(prev => prev ? {
         ...prev,
         correoEnviado: ok,
         detalle: ok
-          ? `Comprobante reenviado a ${prev.correoComprobante}.`
+          ? (comp.queued ? `Comprobante programado para envío a ${prev.correoComprobante}.` : `Comprobante reenviado a ${prev.correoComprobante}.`)
           : (comp.mensaje || 'El envío de correo volvió a fallar. La venta sigue guardada y puedes imprimir el comprobante.'),
       } : prev);
-      if (ok) toast.success('Comprobante enviado');
+      if (ok) toast.success(comp.queued ? 'Comprobante programado para envío' : 'Comprobante enviado');
       else toast.warning('No se pudo enviar el correo; la venta sigue guardada.');
     } catch (err) {
       toast.error(getErrorMsg(err));

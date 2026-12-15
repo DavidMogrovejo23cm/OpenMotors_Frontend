@@ -27,9 +27,11 @@ export interface OrdenMecanico { id_asignacion: number; id_registro: number; id_
 export interface RecomendacionOrden { id_recomendacion: number; id_registro: number; id_vehiculo: number; id_mecanico?: number | null; nombre_mecanico?: string | null; prioridad: 'INFORMATIVA' | 'PREVENTIVA' | 'URGENTE'; descripcion: string; fecha?: string | null }
 export interface EnlaceSeguimiento { id_enlace: number; token: string; url_publica: string; api_url: string; id_registro: number; fecha_creacion?: string | null; fecha_expiracion?: string | null; revocado: boolean; vigente: boolean }
 export interface Bitacora { id_bitacora: number; fecha: string; descripcion_trabajo: string; horas_trabajadas: number; fotos_evidencia?: string; lista_fotos?: string[]; id_mecanico?: number | null; nombre_mecanico?: string | null }
-export interface Dano { id_dano: number; descripcion: string; costo_estimado: number; estado: string; fotos_evidencia?: string }
+export interface Dano { id_dano: number; id_producto?: number | null; descripcion: string; costo_estimado: number; estado: string; fotos_evidencia?: string }
 export interface Control { id_control: number; paso_inspeccion: boolean; fecha: string; observaciones?: string; motivo_devolucion?: string }
 export interface Flujo {
+  cambio_aceite_solicitado?: boolean;
+  cambio_aceite_registrado?: boolean;
   registro: RegistroDetalle & { flujo_integrado?: boolean };
   recepcion: Recepcion | null;
   diagnosticos: Diagnostico[];
@@ -46,6 +48,7 @@ export interface Flujo {
   entrega: { persona_recibe: string; fecha_entrega: string; firma_cliente_entrega?: string } | null;
 }
 export const tallerApi = {
+  utilizarRepuesto: (id: number, data: { id_producto: number; cantidad: number; id_operacion: string }) => api.post(`/registros/${id}/repuestos/utilizar`, data),
   flujo: (id: number) => api.get<Flujo>(`/registros/${id}/flujo`),
   recepcion: (data: unknown) => api.post('/recepciones', data),
   actualizarRecepcion: (id: number, data: unknown) => api.put(`/recepciones/${id}`, data),

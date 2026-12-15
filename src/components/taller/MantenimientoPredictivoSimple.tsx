@@ -15,7 +15,13 @@ export function MantenimientoPredictivoSimple({
   idRegistro,
   canEditAceite = false,
   onAgregarSugerencia,
+  cambioSolicitado = false,
+  cambioRegistrado = false,
+  onAceiteSaved,
 }: {
+  cambioSolicitado?: boolean;
+  cambioRegistrado?: boolean;
+  onAceiteSaved?: () => void;
   idVehiculo?: number | null;
   placa?: string;
   kmActual?: number;
@@ -76,6 +82,12 @@ export function MantenimientoPredictivoSimple({
 
   return (
     <div className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.025] p-3.5 space-y-2.5">
+      {(cambioSolicitado || cambioRegistrado) && <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900 dark:bg-sky-500/10 dark:text-sky-200 dark:border-sky-500/30">
+        <strong>{cambioRegistrado ? 'Cambio de aceite registrado en esta orden' : 'Cambio de aceite solicitado en esta orden'}</strong>
+        <p className="text-xs mt-1">{cambioRegistrado
+          ? 'La predicción ya usa el kilometraje, el aceite y el intervalo registrados.'
+          : 'Al realizarlo, registra el aceite utilizado y el intervalo para calcular el próximo cambio. Seleccionar el servicio conserva la predicción del cambio anterior hasta que se realice.'}</p>
+      </div>}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2 min-w-0">
           <Droplet size={15} className="text-[#C81E2B] shrink-0" />
@@ -158,7 +170,7 @@ export function MantenimientoPredictivoSimple({
           intervaloInicial={item.intervaloKm}
           aceiteInicial={item.aceiteUtilizado}
           idRegistro={idRegistro}
-          onSaved={cargar}
+          onSaved={() => { cargar(); onAceiteSaved?.(); }}
         />
       )}
     </div>
