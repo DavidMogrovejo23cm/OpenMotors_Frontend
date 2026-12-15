@@ -1,4 +1,5 @@
 import { cobrosDeOrdenes } from '../../lib/utils';
+import { distribuirCobro } from '../../lib/cobros';
 /* ─────────────────────────────────────────────
    OpenMotors — Contabilidad del Negocio
    Filtros: Día · Semana · Mes · Año · Todo
@@ -18,7 +19,7 @@ import {
 import { registrosApi, pagosEmpleadoApi, usuariosApi, productosApi, detallesFacturaApi, facturasApi, proveedorContactosApi, finanzasApi, type PagoEmpleadoAPI, type CategoriaMovimientoAPI } from '../../lib/api';
 import CajaPanel from '../../components/contabilidad/CajaPanel';
 import { useAuth } from '../../contexts/AuthContext';
-import { splitTotales, detalleCostoManual, detalleKind, type DetalleLike } from '../../lib/detalles';
+import { detalleCostoManual, detalleKind, type DetalleLike } from '../../lib/detalles';
 
 type DetalleFila = DetalleLike;
 import { fmtMoney, fmtDate, getErrorMsg, toIsoStr, escapeHtml } from '../../lib/utils';
@@ -137,8 +138,8 @@ function ChartTip({ active, payload, label, isDark }: {
            color:        dark ? 'rgba(255,255,255,0.7)' : 'rgba(21,21,27,0.7)',
          }}>
       <p className="font-black mb-2 uppercase tracking-widest text-[10px]">{label}</p>
-      {ing && <p style={{ color:'#10B981' }}>↑ Ingresos: {fmtMoney(ing.value)}</p>}
-      {gas && <p style={{ color:'#F43F5E' }}>↓ Gastos: {fmtMoney(gas.value)}</p>}
+      {ing && <p style={{ color:'var(--om-success)' }}>↑ Ingresos: {fmtMoney(ing.value)}</p>}
+      {gas && <p style={{ color:'var(--om-danger)' }}>↓ Gastos: {fmtMoney(gas.value)}</p>}
       {bal && (
         <p className="mt-1.5 pt-1.5 border-t"
            style={{
@@ -184,7 +185,7 @@ function BusinessChart({ ingresos, gastos, labels, isDark }: {
     Balance:  (ingresos[i] ?? 0) - (gastos[i] ?? 0),
   }));
   const hasData = data.some(d => d.Ingresos > 0 || d.Gastos > 0);
-  const tickColor = isDark ? 'rgba(255,255,255,0.35)' : 'rgba(21,21,27,0.45)';
+  const tickColor = 'var(--om-muted)';
   const gridColor = isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.06)';
   const zeroColor = isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.12)';
 
@@ -873,16 +874,16 @@ export default function ContabilidadPage() {
         ? `${crecimientoMes >= 0 ? '▲' : '▼'} ${Math.abs(crecimientoMes).toFixed(1)}% vs mes anterior`
         : 'Cobros registrados',
       icon: crecimientoMes != null && crecimientoMes < 0 ? TrendingDown : TrendingUp,
-      color:'#10B981', bg:'rgba(16,185,129,0.08)', border:'rgba(16,185,129,0.2)',
+      color:'var(--om-success)', bg:'rgba(16,185,129,0.08)', border:'rgba(16,185,129,0.2)',
     },
-    { label:'Gastos totales',  value:fmtMoney(totalGastos),    sub:`Empleados $${fmtMoney(gastosEmpleados)} + gral. $${fmtMoney(gastosGenerales)}`, icon:DollarSign, color:'#F43F5E', bg:'rgba(244,63,94,0.08)',  border:'rgba(244,63,94,0.2)'   },
+    { label:'Gastos totales',  value:fmtMoney(totalGastos),    sub:`Empleados $${fmtMoney(gastosEmpleados)} + gral. $${fmtMoney(gastosGenerales)}`, icon:DollarSign, color:'var(--om-danger)', bg:'rgba(244,63,94,0.08)',  border:'rgba(244,63,94,0.2)'   },
     { label:'Balance neto',    value:fmtMoney(balance),         sub:`Margen: ${margenNeto.toFixed(1)}%`,
       icon: balance >= 0 ? ArrowUpRight : ArrowDownRight,
-      color: balance >= 0 ? '#10B981' : '#E11428',
+      color: balance >= 0 ? 'var(--om-success)' : 'var(--om-danger)',
       bg: balance >= 0 ? 'rgba(16,185,129,0.08)' : 'rgba(225,20,40,0.08)',
       border: balance >= 0 ? 'rgba(16,185,129,0.2)' : 'rgba(225,20,40,0.2)',
     },
-    { label:'Ticket promedio', value:fmtMoney(ticketPromedio),  sub:`${serviciosPeriodo} cobros registrados`, icon:Target, color:'#8B5CF6', bg:'rgba(139,92,246,0.08)', border:'rgba(139,92,246,0.2)' },
+    { label:'Ticket promedio', value:fmtMoney(ticketPromedio),  sub:`${serviciosPeriodo} cobros registrados`, icon:Target, color: isDark ? '#C4B5FD' : '#6D28D9', bg:'rgba(139,92,246,0.08)', border:'rgba(139,92,246,0.2)' },
   ];
 
   /* ── Calcular cierre de caja del período ── */
@@ -890,38 +891,24 @@ export default function ContabilidadPage() {
     cierreActivoRef.current = true;
     setCierreLoading(true);
     try {
-      const ordered = filtrar(registros.filter(r => r.estado_pago === "PAGADO").map(r => ({ ...r, fecha: r.fecha_facturado ?? r.fecha })));
+      const ordered = filtrar(cobrosDeOrdenes(registros));
       const facturasDirectas = filtrar(facturas.filter(f => f.origen_venta === 'INVENTARIO' && !registros.some(r => r.id_factura === f.id_factura)).map(f => ({ ...f, fecha: f.fecha_emision || f.fecha })));
       
-      const results = await Promise.allSettled([
-        ...ordered.filter(r => r.id_factura != null).map(r => registrosApi.detalles(r.id_factura!).then(res => res.data as DetalleFila[])),
-        ...facturasDirectas.map(f => detallesFacturaApi.byFactura(f.id_factura).then(res => res.data as DetalleFila[]))
-      ]);
-      const prodMap = new Map<number, Producto>(
-        productos.map(p => [p.id_producto, p])
-      );
-
+      const movimientos = [
+        ...ordered.map(r => ({ monto: r.costo_total, total: registros.find(o => o.id_registro === r.id_registro)?.costo_total ?? r.costo_total, detalles: r.detalles ?? [] })),
+        ...await Promise.all(facturasDirectas.map(async f => ({
+          monto: f.costo_total,
+          total: f.costo_total,
+          detalles: (await detallesFacturaApi.byFactura(f.id_factura)).data as DetalleFila[],
+        }))),
+      ];
+      const prodMap = new Map(productos.map(p => [p.id_producto, p]));
       let manoRevenue = 0, repRevenue = 0, repCosto = 0;
-
-      for (const res of results) {
-        if (res.status !== 'fulfilled') continue;
-        for (const d of res.value) {
-          const sub = Number(d.subtotal ?? 0);
-          const cant = Number(d.cantidad ?? 1);
-          const idProd = detalleIdProducto(d);
-          const kind = detalleKind(d);
-          if (kind === 'mano' || kind === 'descuento') {
-            manoRevenue += sub;
-          } else {
-            repRevenue += sub;
-            if (idProd != null) {
-              const prod = prodMap.get(Number(idProd));
-              if (prod) repCosto += (prod.costo ?? 0) * cant;
-            } else {
-              repCosto += detalleCostoManual(d.descripcion) * cant;
-            }
-          }
-        }
+      for (const m of movimientos) {
+        const d = distribuirCobro(m.monto, m.total, m.detalles, id => prodMap.get(id)?.costo ?? 0);
+        manoRevenue += d.mano;
+        repRevenue += d.repuestos;
+        repCosto += d.costoRepuestos;
       }
 
       const repProfit   = repRevenue - repCosto;
@@ -936,8 +923,8 @@ export default function ContabilidadPage() {
         totalRevenue, totalCosto, gananciaReal, margenReal,
         label: filtroLabel(filtroTipo, filtroFecha, filtroMes, filtroAnio),
       });
-    } catch { /* ignorar */ } finally { setCierreLoading(false); }
-  }, [filtrar, registros, facturas, productos, filtroTipo, filtroFecha, filtroMes, filtroAnio]);
+    } catch (err) { setCierre(null); toast.error(getErrorMsg(err)); } finally { setCierreLoading(false); }
+  }, [filtrar, registros, facturas, productos, filtroTipo, filtroFecha, filtroMes, filtroAnio, toast]);
 
   /* Recalcular el cierre automáticamente al cambiar el filtro (si ya estaba activo). */
   useEffect(() => {
@@ -1013,14 +1000,17 @@ export default function ContabilidadPage() {
                   const results = await Promise.allSettled([
                     ...ordered.map(r => r.id_factura
                       ? detallesFacturaApi.byFactura(r.id_factura).then(res => ({ id: r.id_registro, d: res.data as DetalleFila[] }))
-                      : Promise.resolve({ id: r.id_registro, d: [] as DetalleFila[] })
+                      : Promise.resolve({ id: r.id_registro, d: r.detalles ?? [] as DetalleFila[] })
                     ),
                     ...facturasDirectas.map(f => detallesFacturaApi.byFactura(f.id_factura).then(res => ({ id: -f.id_factura, d: res.data as DetalleFila[] })))
                   ]);
+                  if (results.some(res => res.status === 'rejected')) {
+                    throw new Error('No se pudieron cargar todos los detalles del reporte. Intenta de nuevo.');
+                  }
                   detallesMap = new Map(
                     results.flatMap(res => res.status === 'fulfilled' ? [[res.value.id, res.value.d]] : [])
                   );
-                } catch { /* skip breakdown on error */ }
+                } catch (err) { toast.error(getErrorMsg(err)); setExportLoading(false); return; }
                 
                 const mockRegistros = facturasDirectas.map(f => {
                   const info = ventaDirectaInfo(f.id_factura, detallesMap?.get(-f.id_factura), productos, proveedores);
@@ -1056,7 +1046,7 @@ export default function ContabilidadPage() {
               }}
               className="flex items-center gap-1.5 text-[11px] font-bold px-3 py-2 rounded-xl transition-all"
               style={{ background: exportLoading ? 'rgba(16,185,129,0.04)' : 'rgba(16,185,129,0.1)',
-                       color: exportLoading ? 'rgba(16,185,129,0.4)' : '#10B981',
+                       color: 'var(--om-success)',
                        border:'1px solid rgba(16,185,129,0.2)', cursor: exportLoading ? 'wait' : 'pointer' }}
               title="Exportar a Excel con desglose mano de obra vs repuestos"
             >
@@ -1079,14 +1069,14 @@ export default function ContabilidadPage() {
               <button
                 key={key}
                 onClick={() => setFiltroTipo(key)}
-                className="px-3 py-2 text-[11px] font-bold tracking-wide transition-all"
+                className="min-h-[44px] px-3 py-2 text-sm font-semibold transition-colors"
                 style={{
                   background: filtroTipo === key
                     ? isDark ? 'rgba(225,20,40,0.18)' : 'rgba(225,20,40,0.12)'
                     : 'transparent',
                   color: filtroTipo === key
                     ? isDark ? '#fff' : '#C8001A'
-                    : isDark ? 'rgba(255,255,255,0.35)' : 'rgba(21,21,27,0.45)',
+                    : 'var(--om-muted)',
                   borderRight: key !== 'todo'
                     ? `1px solid ${isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)'}`
                     : undefined,
@@ -1153,7 +1143,7 @@ export default function ContabilidadPage() {
             className="text-[11px] font-semibold px-3 py-1.5 rounded-lg"
             style={{
               background: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)',
-              color:      isDark ? 'rgba(255,255,255,0.40)' : 'rgba(21,21,27,0.52)',
+              color:      'var(--om-muted)',
               border:     `1px solid ${isDark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.07)'}`,
             }}
           >
@@ -1193,7 +1183,7 @@ export default function ContabilidadPage() {
                     border: `1px solid ${isDark ? 'rgba(255,255,255,0.06)' : '#E4E7EC'}` }}>
         <div className="flex-1 min-w-0">
           <p className="text-[10px] tracking-[0.2em] uppercase font-black mb-1"
-             style={{ color: isDark ? 'rgba(255,255,255,0.3)' : 'rgba(21,21,27,0.4)' }}>
+             style={{ color: 'var(--om-muted)' }}>
             Desglose del período
           </p>
           {desglose ? (
@@ -1202,7 +1192,7 @@ export default function ContabilidadPage() {
                 <p className="text-[10px] text-blue-400/70 uppercase font-bold mb-0.5">Mano de obra</p>
                 <p className="text-xl font-black text-blue-400">{fmtMoney(desglose.mano)}</p>
                 {(desglose.mano + desglose.rep) > 0 &&
-                  <p className="text-[10px]" style={{ color: isDark ? 'rgba(255,255,255,0.3)' : 'rgba(21,21,27,0.35)' }}>
+                  <p className="text-[10px]" style={{ color: 'var(--om-muted)' }}>
                     {((desglose.mano / (desglose.mano + desglose.rep)) * 100).toFixed(1)}% del total
                   </p>}
               </div>
@@ -1210,13 +1200,13 @@ export default function ContabilidadPage() {
                 <p className="text-[10px] text-amber-400/70 uppercase font-bold mb-0.5">Repuestos</p>
                 <p className="text-xl font-black text-amber-400">{fmtMoney(desglose.rep)}</p>
                 {(desglose.mano + desglose.rep) > 0 &&
-                  <p className="text-[10px]" style={{ color: isDark ? 'rgba(255,255,255,0.3)' : 'rgba(21,21,27,0.35)' }}>
+                  <p className="text-[10px]" style={{ color: 'var(--om-muted)' }}>
                     {((desglose.rep / (desglose.mano + desglose.rep)) * 100).toFixed(1)}% del total
                   </p>}
               </div>
             </div>
           ) : (
-            <p className="text-[11px]" style={{ color: isDark ? 'rgba(255,255,255,0.25)' : 'rgba(21,21,27,0.35)' }}>
+            <p className="text-[11px]" style={{ color: 'var(--om-muted)' }}>
               Calcula cuánto viene de mano de obra y cuánto de repuestos.
             </p>
           )}
@@ -1224,33 +1214,32 @@ export default function ContabilidadPage() {
         <button
           disabled={desgloseLoading}
           onClick={async () => {
-            const ordered = filtrar(registros.filter(r => r.estado_pago === "PAGADO").map(r => ({ ...r, fecha: r.fecha_facturado ?? r.fecha })));
+            const ordered = filtrar(cobrosDeOrdenes(registros));
             const facturasDirectas = filtrar(facturas.filter(f => f.origen_venta === 'INVENTARIO' && !registros.some(r => r.id_factura === f.id_factura)).map(f => ({ ...f, fecha: f.fecha_emision || f.fecha })));
             setDesgloseLoading(true);
             try {
-              const results = await Promise.allSettled([
-                ...ordered.map(r => r.id_factura
-                  ? detallesFacturaApi.byFactura(r.id_factura).then(res => res.data as DetalleFila[])
-                  : Promise.resolve([] as DetalleFila[])
-                ),
-                ...facturasDirectas.map(f => detallesFacturaApi.byFactura(f.id_factura).then(res => res.data as DetalleFila[]))
-              ]);
+              const movimientos = [
+                ...ordered.map(r => ({ monto: r.costo_total, total: registros.find(o => o.id_registro === r.id_registro)?.costo_total ?? r.costo_total, detalles: r.detalles ?? [] })),
+                ...await Promise.all(facturasDirectas.map(async f => ({
+                  monto: f.costo_total,
+                  total: f.costo_total,
+                  detalles: (await detallesFacturaApi.byFactura(f.id_factura)).data as DetalleFila[],
+                }))),
+              ];
               let mano = 0, rep = 0;
-              for (const r of results) {
-                if (r.status === 'fulfilled') {
-                  const { mano: m, repuestos: rv } = splitTotales(r.value);
-                  mano += m; rep += rv;
-                }
+              for (const m of movimientos) {
+                const d = distribuirCobro(m.monto, m.total, m.detalles);
+                mano += d.mano; rep += d.repuestos;
               }
               setDesglose({ mano, rep });
-            } catch { /* ignore */ } finally {
+            } catch (err) { setDesglose(null); toast.error(getErrorMsg(err)); } finally {
               setDesgloseLoading(false);
             }
           }}
           className="flex items-center gap-1.5 text-[11px] font-bold px-4 py-2.5 rounded-xl transition-all shrink-0"
           style={{
             background: desgloseLoading ? 'rgba(59,130,246,0.04)' : 'rgba(59,130,246,0.1)',
-            color: desgloseLoading ? 'rgba(59,130,246,0.4)' : '#3B82F6',
+            color: 'var(--om-info)',
             border: '1px solid rgba(59,130,246,0.2)',
             cursor: desgloseLoading ? 'wait' : 'pointer',
           }}>
@@ -1309,7 +1298,7 @@ export default function ContabilidadPage() {
                 <p className="text-[11px] text-blue-300/60 mt-1">100% margen — costo $0.00</p>
                 {/* Barra de participación */}
                 <div className="mt-3">
-                  <div className="flex justify-between text-[10px] mb-1" style={{ color: isDark ? 'rgba(255,255,255,0.35)' : 'rgba(21,21,27,0.4)' }}>
+                  <div className="flex justify-between text-[10px] mb-1" style={{ color: 'var(--om-muted)' }}>
                     <span>% del ingreso total</span>
                     <span className="font-bold text-blue-400">{moPC.toFixed(1)}%</span>
                   </div>
@@ -1334,7 +1323,7 @@ export default function ContabilidadPage() {
                 </div>
                 {/* Barra de margen */}
                 <div className="mt-3">
-                  <div className="flex justify-between text-[10px] mb-1" style={{ color: isDark ? 'rgba(255,255,255,0.35)' : 'rgba(21,21,27,0.4)' }}>
+                  <div className="flex justify-between text-[10px] mb-1" style={{ color: 'var(--om-muted)' }}>
                     <span>Margen de ganancia</span>
                     <span className="font-bold" style={{ color: hColor(repHealth) }}>{cierre.repMargen.toFixed(1)}%</span>
                   </div>
@@ -1343,7 +1332,7 @@ export default function ContabilidadPage() {
                   </div>
                 </div>
                 {/* Split participación */}
-                <div className="mt-2 flex justify-between text-[10px]" style={{ color: isDark ? 'rgba(255,255,255,0.3)' : 'rgba(21,21,27,0.35)' }}>
+                <div className="mt-2 flex justify-between text-[10px]" style={{ color: 'var(--om-muted)' }}>
                   <span>% del ingreso total</span>
                   <span className="font-bold text-amber-400">{repPC.toFixed(1)}%</span>
                 </div>
@@ -1354,19 +1343,19 @@ export default function ContabilidadPage() {
                    style={{ background: isDark ? 'rgba(255,255,255,0.03)' : '#F8F9FC', border: `1px solid ${isDark ? 'rgba(255,255,255,0.07)' : '#E4E7EC'}` }}>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                   <div>
-                    <p className="text-[10px] uppercase font-bold mb-1" style={{ color: isDark ? 'rgba(255,255,255,0.3)' : 'rgba(21,21,27,0.4)' }}>Ingreso bruto</p>
+                    <p className="text-[10px] uppercase font-bold mb-1" style={{ color: 'var(--om-muted)' }}>Ingreso bruto</p>
                     <p className="text-lg font-black text-emerald-400 tabular-nums">{fmtMoney(cierre.totalRevenue)}</p>
                   </div>
                   <div>
-                    <p className="text-[10px] uppercase font-bold mb-1" style={{ color: isDark ? 'rgba(255,255,255,0.3)' : 'rgba(21,21,27,0.4)' }}>Costo repuestos</p>
+                    <p className="text-[10px] uppercase font-bold mb-1" style={{ color: 'var(--om-muted)' }}>Costo repuestos</p>
                     <p className="text-lg font-black text-rose-400 tabular-nums">{fmtMoney(cierre.totalCosto)}</p>
                   </div>
                   <div>
-                    <p className="text-[10px] uppercase font-bold mb-1" style={{ color: isDark ? 'rgba(255,255,255,0.3)' : 'rgba(21,21,27,0.4)' }}>Ganancia real</p>
+                    <p className="text-[10px] uppercase font-bold mb-1" style={{ color: 'var(--om-muted)' }}>Ganancia real</p>
                     <p className="text-lg font-black tabular-nums" style={{ color: cierre.gananciaReal >= 0 ? '#10B981' : '#F43F5E' }}>{fmtMoney(cierre.gananciaReal)}</p>
                   </div>
                   <div>
-                    <p className="text-[10px] uppercase font-bold mb-1" style={{ color: isDark ? 'rgba(255,255,255,0.3)' : 'rgba(21,21,27,0.4)' }}>Margen neto</p>
+                    <p className="text-[10px] uppercase font-bold mb-1" style={{ color: 'var(--om-muted)' }}>Margen neto</p>
                     <p className="text-lg font-black tabular-nums" style={{ color: cierre.margenReal >= 40 ? '#10B981' : cierre.margenReal >= 20 ? '#F59E0B' : '#F43F5E' }}>
                       {cierre.margenReal.toFixed(1)}%
                     </p>
@@ -1374,7 +1363,7 @@ export default function ContabilidadPage() {
                 </div>
                 {/* Barra visual mano vs repuesto */}
                 <div className="mt-4">
-                  <p className="text-[10px] mb-2 font-semibold" style={{ color: isDark ? 'rgba(255,255,255,0.3)' : 'rgba(21,21,27,0.4)' }}>Composición del ingreso</p>
+                  <p className="text-[10px] mb-2 font-semibold" style={{ color: 'var(--om-muted)' }}>Composición del ingreso</p>
                   <div className="h-3 rounded-full overflow-hidden flex">
                     {cierre.manoRevenue > 0 && (
                       <div style={{ width: `${moPC}%`, background: 'linear-gradient(90deg,#3B82F6,#60A5FA)', flexShrink: 0 }}/>
@@ -1384,8 +1373,8 @@ export default function ContabilidadPage() {
                     )}
                   </div>
                   <div className="flex gap-4 mt-1.5">
-                    <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-blue-400"/><span className="text-[10px]" style={{ color: isDark ? 'rgba(255,255,255,0.35)' : 'rgba(21,21,27,0.4)' }}>Mano de obra {moPC.toFixed(0)}%</span></div>
-                    <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-amber-400"/><span className="text-[10px]" style={{ color: isDark ? 'rgba(255,255,255,0.35)' : 'rgba(21,21,27,0.4)' }}>Repuestos {repPC.toFixed(0)}%</span></div>
+                    <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-blue-400"/><span className="text-[10px]" style={{ color: 'var(--om-muted)' }}>Mano de obra {moPC.toFixed(0)}%</span></div>
+                    <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-amber-400"/><span className="text-[10px]" style={{ color: 'var(--om-muted)' }}>Repuestos {repPC.toFixed(0)}%</span></div>
                   </div>
                 </div>
               </div>
@@ -1393,10 +1382,10 @@ export default function ContabilidadPage() {
           );
         })() : (
           <div className="px-5 py-8 text-center">
-            <p className="text-[11px]" style={{ color: isDark ? 'rgba(255,255,255,0.25)' : 'rgba(21,21,27,0.35)' }}>
+            <p className="text-[11px]" style={{ color: 'var(--om-muted)' }}>
               Presiona "Calcular cierre" para ver tus márgenes reales por mano de obra y repuestos.
             </p>
-            <p className="text-[10px] mt-1" style={{ color: isDark ? 'rgba(255,255,255,0.15)' : 'rgba(21,21,27,0.25)' }}>
+            <p className="text-[10px] mt-1" style={{ color: 'var(--om-muted)' }}>
               Usa el margen de repuestos para saber si estás ganando bien o mal con cada producto.
             </p>
           </div>

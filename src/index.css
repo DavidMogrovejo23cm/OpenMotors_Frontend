@@ -80,7 +80,7 @@ html.dark {
   --om-ink: #F3F4F6;
   --om-ink-secondary: #D1D5DB;
   --om-muted: #9CA3AF;
-  --om-subtle: #6B7280;
+  --om-subtle: #9CA3AF;
 
   --om-brand: #E12D39;
   --om-brand-hover: #C81E2B;
@@ -664,6 +664,41 @@ html[data-theme="light"] .border-white\/\[0\.12\] {
   color: #FFFFFF;
 }
 
+/* Texto secundario heredado: contraste consistente en ambos temas. */
+html[data-theme="dark"] [class~="text-white/20"],
+html[data-theme="dark"] [class~="text-white/25"],
+html[data-theme="dark"] [class~="text-white/28"],
+html[data-theme="dark"] [class~="text-white/30"],
+html[data-theme="dark"] [class~="text-white/32"],
+html[data-theme="dark"] [class~="text-white/35"],
+html[data-theme="dark"] [class~="text-white/40"],
+html[data-theme="dark"] [class~="text-white/45"],
+html[data-theme="dark"] [class~="text-white/50"],
+html[data-theme="dark"] [class~="text-white/55"],
+html[data-theme="dark"] [class~="text-white/60"],
+html[data-theme="dark"] [class~="dark:text-white/20"],
+html[data-theme="dark"] [class~="dark:text-white/25"],
+html[data-theme="dark"] [class~="dark:text-white/28"],
+html[data-theme="dark"] [class~="dark:text-white/30"],
+html[data-theme="dark"] [class~="dark:text-white/32"],
+html[data-theme="dark"] [class~="dark:text-white/35"],
+html[data-theme="dark"] [class~="dark:text-white/40"],
+html[data-theme="dark"] [class~="dark:text-white/45"],
+html[data-theme="dark"] [class~="dark:text-white/50"],
+html[data-theme="dark"] [class~="dark:text-white/55"],
+html[data-theme="dark"] [class~="dark:text-white/60"],
+html[data-theme="light"] [class~="text-slate-900/20"],
+html[data-theme="light"] [class~="text-slate-900/25"],
+html[data-theme="light"] [class~="text-slate-900/28"],
+html[data-theme="light"] [class~="text-slate-900/30"],
+html[data-theme="light"] [class~="text-slate-900/32"],
+html[data-theme="light"] [class~="text-slate-900/35"],
+html[data-theme="light"] [class~="text-slate-900/40"],
+html[data-theme="light"] [class~="text-slate-900/45"],
+html[data-theme="light"] [class~="text-slate-900/50"],
+html[data-theme="light"] [class~="text-slate-900/55"],
+html[data-theme="light"] [class~="text-slate-900/60"] { color: var(--om-muted); }
+
 /* ─── Recharts (ambos temas) ─── */
 .recharts-custom text {
   fill: var(--om-muted) !important;
@@ -909,30 +944,20 @@ html[data-theme="light"] .border-white\/\[0\.12\] {
 
 /* ─── Impresión de facturas / comprobantes ─── */
 .invoice-print { color: #111827; }
-.invoice-apk-back {
-  position: fixed;
-  top: calc(env(safe-area-inset-top, 0px) + 10px);
-  left: 14px;
-  z-index: 2147483647;
-  min-width: 112px;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 0 16px;
-  border-radius: 10px;
-  background-color: #111827;
-  color: #FFFFFF !important;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: var(--om-shadow-md);
-  cursor: pointer;
-  font-size: 14px;
-  font-weight: 700;
-  text-decoration: none !important;
-}
-.invoice-apk-back * { color: #FFFFFF !important; pointer-events: none; }
-.invoice-actions { padding-top: 56px; }
+/* El regreso lo ofrece la cabecera global en web y Android. */
+.invoice-actions { padding-top: 0; }
+.invoice-print { color-scheme: light; }
+.invoice-print .text-gray-400 { color: #4B5563; }
+.invoice-print .text-gray-500 { color: #4B5563; }
+
+/* Estados y cifras legibles sobre superficies claras. */
+html[data-theme="light"] .text-amber-400,
+html[data-theme="light"] .text-amber-500 { color: #92400E; }
+html[data-theme="light"] .text-emerald-400,
+html[data-theme="light"] .text-emerald-500 { color: #047857; }
+html[data-theme="light"] .text-blue-400 { color: #1D4ED8; }
+html[data-theme="light"] .text-red-400 { color: #B91C1C; }
+html[data-theme="light"] .text-purple-400 { color: #6D28D9; }
 
 @media print {
   body { background: #FFFFFF !important; color: #111827 !important; }

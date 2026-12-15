@@ -43,7 +43,7 @@ export default function PagosPage() {
     try {
       const [regRes, deuRes] = await Promise.all([
         registrosApi.list(),
-        finanzasApi.deudas().catch(() => ({ data: { total_cartera_pendiente: 0, clientes: [] } })),
+        finanzasApi.deudas(),
       ]);
       setRegistros(regRes.data);
       setDeudasClientes(deuRes.data.clientes ?? []);
@@ -95,6 +95,12 @@ export default function PagosPage() {
   const pagar = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!target || saving) return;
+    const valor = Number(monto);
+    const saldo = target.saldo_pendiente ?? target.costo_total;
+    if (!Number.isFinite(valor) || valor <= 0 || Math.round(valor * 100) > Math.round(saldo * 100)) {
+      toast.error('Ingresa un abono mayor a cero y menor o igual al saldo pendiente.');
+      return;
+    }
     setSaving(true);
     try {
       await registrosApi.pagar(target.id_registro, Number(monto), metodo, referencia || undefined, idOperacion);
@@ -112,14 +118,14 @@ export default function PagosPage() {
         <button
           type="button"
           onClick={() => { setVista('ordenes'); setPage(1); }}
-          className={`px-3.5 py-2 text-xs font-bold ${vista === 'ordenes' ? 'bg-gm-red text-white' : 'opacity-65'}`}
+          className={`px-3.5 py-2 text-xs font-bold ${vista === 'ordenes' ? 'bg-gm-red text-white' : 'text-slate-700 dark:text-slate-200'}`}
         >
           Por órdenes
         </button>
         <button
           type="button"
           onClick={() => { setVista('deudas'); setPage(1); }}
-          className={`px-3.5 py-2 text-xs font-bold ${vista === 'deudas' ? 'bg-gm-red text-white' : 'opacity-65'}`}
+          className={`px-3.5 py-2 text-xs font-bold ${vista === 'deudas' ? 'bg-gm-red text-white' : 'text-slate-700 dark:text-slate-200'}`}
         >
           Deudas por cliente ({deudasClientes.length})
         </button>
@@ -175,12 +181,12 @@ export default function PagosPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-3">
               <div>
                 <h2 className="text-lg font-bold">{cli.nombre_cliente}</h2>
-                <p className="text-xs opacity-60">
+                <p className="text-xs text-slate-600 dark:text-slate-300">
                   {cli.cedula ? `CI: ${cli.cedula} · ` : ''}{cli.telefono ? `Tel: ${cli.telefono} · ` : ''}{cli.cantidad_ordenes} orden(es) pendiente(s)
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-xs opacity-60">Saldo total adeudado</p>
+                <p className="text-xs text-slate-600 dark:text-slate-300">Saldo total adeudado</p>
                 <p className="text-xl font-black text-amber-400">{fmtMoney(cli.saldo_total_pendiente)}</p>
               </div>
             </div>
@@ -246,12 +252,17 @@ export default function PagosPage() {
     )}
 
     <Modal open={!!target} onClose={() => { if (!saving) setTarget(null); }} title="Registrar pago">
-      <form onSubmit={pagar} className="space-y-4">
+      <form onSubmit={pagar} onChange={() => setIdOperacion(crypto.randomUUID())} className="space-y-4">
         <p>{target?.placa} · Saldo: {fmtMoney(target?.saldo_pendiente ?? target?.costo_total ?? 0)}</p>
+        <fieldset disabled={saving} className="space-y-4">
         <label className="block">Monto<input className="gm-input-d block w-full" required type="number" min="0.01" step="0.01" max={target?.saldo_pendiente ?? target?.costo_total} value={monto} onChange={e => setMonto(e.target.value)} /></label>
         <label className="block">Método<select className="gm-input-d block w-full" value={metodo} onChange={e => setMetodo(e.target.value)}><option>EFECTIVO</option><option>TRANSFERENCIA</option><option>TARJETA</option></select></label>
         <label className="block">Referencia<input className="gm-input-d block w-full" maxLength={100} value={referencia} onChange={e => setReferencia(e.target.value)} /></label>
-        <p className="text-sm">El pago se registra sin cambiar el estado del trabajo.</p>
+        </fieldset>
+        <p className="text-sm text-slate-700 dark:text-slate-200" aria-live="polite">
+          Deuda después del abono: <strong>{fmtMoney(Math.max(0, ((target?.saldo_pendiente ?? target?.costo_total ?? 0) * 100 - Math.round((Number(monto) || 0) * 100)) / 100))}</strong>.
+          Los abonos se suman a lo cobrado anteriormente.
+        </p>
         <Button type="submit" loading={saving}>Confirmar pago</Button>
       </form>
       {!!target?.pagos?.length && <div className="mt-4"><h2>Pagos anteriores</h2>{target.pagos.map(p => <p key={p.id_pago}>{fmtDate(p.fecha)} · {p.metodo} · {fmtMoney(p.monto)}</p>)}</div>}

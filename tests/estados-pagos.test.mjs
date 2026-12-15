@@ -23,6 +23,14 @@ test('un cobro histórico no inventa movimientos ni suma su total pendiente', ()
   assert.equal(cobros[0].fecha, '2026-02-01');
 });
 
+test('un abono nuevo no hace desaparecer lo cobrado antes de existir el historial', () => {
+  const orden = { costo_total: 100, monto_pagado: 100, fecha: '2020-01-10', fecha_facturado: '2026-12-15', pagos: [{ monto: 50, fecha: '2026-12-15', metodo: 'TRANSFERENCIA' }] };
+  const cobros = cobrosDeOrdenes([orden]);
+  assert.equal(cobros.reduce((s, r) => s + r.costo_total, 0), 100);
+  assert.equal(cobros.find(r => r.fecha === '2020-01-10').costo_total, 50);
+  assert.equal(orden.pagos.length, 1);
+});
+
 test('el mecánico conserva sus módulos técnicos y no obtiene finanzas con autorizaciones extra', () => {
   assert.equal(canAccessModulo([], 'registros', false, true), true);
   assert.equal(canAccessModulo([], 'inventario', false, true), true);

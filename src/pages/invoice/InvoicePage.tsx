@@ -3,15 +3,14 @@
    Diseño premium · datos del técnico · logo
    ───────────────────────────────────────────── */
 
-import { useEffect, useState, type SyntheticEvent } from 'react';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
-import { consumeNavBack, getPreviousNavTarget, getRouteTitle } from '../../lib/navigation';
-import { Printer, ArrowLeft, AlertCircle, CheckCircle, Clock, Package, FileText, Mail } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import { Printer, AlertCircle, CheckCircle, Clock, Package, FileText, Mail } from 'lucide-react';
+import Button from '../../components/ui/Button';
 import { registrosApi, detallesFacturaApi, facturasApi, productosApi } from '../../lib/api';
 import { fmtDate, fmtMoney, extractCedula, extractPhone, ordenNumero, getErrorMsg } from '../../lib/utils';
 import { useToast } from '../../components/ui/Toast';
 import { WORKSHOP_CONTACT, whatsappCitaLink } from '../../lib/constants';
-import { useTheme } from '../../lib/theme';
 import { useAuth } from '../../contexts/AuthContext';
 import {
   detalleKind, cleanDescripcion, splitTotales,
@@ -28,21 +27,17 @@ interface DetalleFila {
 }
 
 const ESTADO_LABEL: Record<number, { label: string; color: string }> = {
-  0: { label: 'Pendiente',  color: '#F59E0B' },
-  1: { label: 'En proceso', color: '#3B82F6' },
-  2: { label: 'Finalizada', color: '#10B981' },
-  3: { label: 'Entregado',  color: '#8B5CF6' },
+  0: { label: 'Pendiente',  color: '#92400E' },
+  1: { label: 'En proceso', color: '#1D4ED8' },
+  2: { label: 'Finalizada', color: '#047857' },
+  3: { label: 'Entregado',  color: '#6D28D9' },
 };
 
 const genNumero = ordenNumero;
 
 export default function InvoicePage() {
   const { id }   = useParams<{ id: string }>();
-  const navigate = useNavigate();
-  const location = useLocation();
-  const [theme]  = useTheme();
-  const isDark   = theme === 'dark';
-  const { user, isAdmin, isCliente } = useAuth();
+  const { user, isAdmin } = useAuth();
   const toast = useToast();
 
   const [reg,       setReg]       = useState<RegistroDetalle | null>(null);
@@ -51,15 +46,6 @@ export default function InvoicePage() {
   const [error,     setError]     = useState<string | null>(null);
   const [resending, setResending] = useState(false);
   const [resendEmail, setResendEmail] = useState('');
-  const prevTarget = getPreviousNavTarget(location.pathname, location.search, isCliente);
-  const prevTitle = getRouteTitle(prevTarget);
-
-  const handleBack = (event?: SyntheticEvent<HTMLElement>) => {
-    event?.preventDefault();
-    event?.stopPropagation();
-    const target = consumeNavBack(location.pathname, location.search, isCliente);
-    navigate(target);
-  };
 
   useEffect(() => {
     if (!id) return;
@@ -83,6 +69,7 @@ export default function InvoicePage() {
               estado: 3, // Venta directa, sin flujo de taller
               estado_pago: 'PAGADO',
               monto_pagado: factura.costo_total,
+              saldo_pendiente: 0,
               costo_total: factura.costo_total,
               nombre_cliente: factura.cliente_nombre || 'Consumidor final',
               cliente_cedula: factura.cliente_cedula,
@@ -139,7 +126,7 @@ export default function InvoicePage() {
     <div className="flex items-center justify-center py-24">
       <div className="text-center space-y-3">
         <div className="w-12 h-12 border-2 border-gm-red/30 border-t-gm-red rounded-full animate-spin mx-auto" />
-        <p className="dark:text-white/40 text-slate-900/40 text-sm">Cargando comprobante…</p>
+        <p className="text-slate-600 dark:text-slate-300 text-sm" role="status">Cargando comprobante…</p>
       </div>
     </div>
   );
@@ -148,10 +135,7 @@ export default function InvoicePage() {
     <div className="flex items-center justify-center py-24">
       <div className="text-center space-y-4">
         <AlertCircle size={40} className="mx-auto text-red-400/50" />
-        <p className="dark:text-white/50 text-slate-900/50">{error ?? 'No se pudo cargar el comprobante'}</p>
-        <button onClick={handleBack} className="text-gm-red hover:text-gm-red-lt font-bold text-sm">
-          ← Volver
-        </button>
+        <p className="text-slate-700 dark:text-slate-200" role="alert">{error ?? 'No se pudo cargar el comprobante'}</p>
       </div>
     </div>
   );
@@ -180,37 +164,17 @@ export default function InvoicePage() {
   const { mano: totalMano, repuestos: totalRep, descuentos: totalDesc, total: totalDetalles } = splitTotales(detalles);
   /* Si no hay detalles cargados (orden vieja), usar el costo_total como mano de obra */
   const hayDetalles = detalles.length > 0;
-  const subtotalFactura = hayDetalles ? totalDetalles : (reg.costo_total ?? 0);
-
-  /* ── Paleta de pantalla (chrome) según tema ── */
-  const sc = {
-    pageBg:      isDark ? 'transparent'              : '#F4F5F7',
-    btnBackTxt:  isDark ? 'rgba(255,255,255,0.5)'    : '#15151B',
-    btnBackBord: isDark ? 'rgba(255,255,255,0.10)'   : '#E4E7EC',
-  };
+  // La liquidación del servidor ya incluye los descuentos de la nota de venta.
+  const subtotalFactura = reg.costo_total ?? totalDetalles;
+  const descuentoFactura = hayDetalles ? Math.round((subtotalFactura - totalMano - totalRep) * 100) / 100 : totalDesc;
+  const saldoFactura = reg.saldo_pendiente ?? Math.max(0, Math.round((subtotalFactura - (reg.monto_pagado ?? 0)) * 100) / 100);
 
   return (
-    <div className="space-y-6 pb-8" style={{ background: sc.pageBg }}>
-      <button
-        type="button"
-        aria-label={`Volver a ${prevTitle}`}
-        className="invoice-apk-back no-print"
-        onClick={handleBack}
-      >
-        <ArrowLeft size={18} /> Volver
-      </button>
-
+    <div className="space-y-6 pb-8">
       {/* ── Barra de acciones (solo pantalla) ── */}
       <div className="no-print invoice-actions flex items-center justify-between flex-wrap gap-3 px-2">
         <div className="flex items-center gap-3">
-          <button type="button"
-                onClick={handleBack}
-                className="flex items-center gap-2 text-sm font-semibold transition-colors"
-                style={{ color: sc.btnBackTxt }}>
-            <ArrowLeft size={15} /> Volver
-          </button>
-          <span style={{ color: sc.btnBackBord }}>·</span>
-          <span className="text-sm font-mono" style={{ color: sc.btnBackTxt, opacity: 0.7 }}>{numComp}</span>
+          <span className="text-sm font-mono font-semibold text-slate-700 dark:text-slate-200">{numComp}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {id?.startsWith('f_') && isAdmin && (
@@ -262,13 +226,12 @@ export default function InvoicePage() {
               </button>
             </div>
           )}
-          <button
+          <Button
             onClick={() => window.print()}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm text-white transition-all"
-            style={{ background: '#E11428', boxShadow: '0 0 24px rgba(225,20,40,0.35)' }}
+            icon={<Printer size={16} />}
           >
-            <Printer size={15} /> Imprimir / PDF
-          </button>
+            Imprimir / PDF
+          </Button>
         </div>
       </div>
 
@@ -279,7 +242,7 @@ export default function InvoicePage() {
       >
         {/* ── Cabecera premium ── */}
         <div style={{ background: 'linear-gradient(135deg, #FEF2F2 0%, #FEE2E2 100%)', borderBottom: '1px solid rgba(220,38,38,0.1)' }} className="p-6 border-b border-red-100">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             {/* Logo + taller */}
             <div className="flex items-center gap-4">
               <div className="w-16 h-16 rounded-2xl overflow-hidden shrink-0 relative bg-white shadow-sm"
@@ -292,10 +255,10 @@ export default function InvoicePage() {
                 <h1 className="font-black text-2xl leading-none" style={{ color: '#991B1B', fontFamily: "'Inter', sans-serif", letterSpacing: '-0.5px' }}>
                   OpenMotors
                 </h1>
-                <p style={{ color: '#7F1D1D', fontSize: 11, marginTop: 4, opacity: 0.8 }}>
+                <p style={{ color: '#7F1D1D', fontSize: 12, marginTop: 4 }}>
                   {WORKSHOP_CONTACT.direccion}
                 </p>
-                <p style={{ color: '#7F1D1D', fontSize: 11, opacity: 0.8 }}>
+                <p style={{ color: '#7F1D1D', fontSize: 12 }}>
                   {WORKSHOP_CONTACT.telefono} · {WORKSHOP_CONTACT.email}
                 </p>
               </div>
@@ -312,21 +275,21 @@ export default function InvoicePage() {
                 <p className="font-black" style={{ color: '#7F1D1D', fontSize: 22, letterSpacing: '-0.5px', marginTop: 2 }}>
                   {numComp}
                 </p>
-                <p style={{ color: '#991B1B', fontSize: 11, marginTop: 2, opacity: 0.6 }}>{fmtDate(reg.fecha)}</p>
+                <p style={{ color: '#991B1B', fontSize: 12, marginTop: 2 }}>{fmtDate(reg.fecha)}</p>
               </div>
             </div>
           </div>
         </div>
 
         {/* ── Info meta ── */}
-        <div className="flex items-center justify-between px-6 py-3 border-b border-gray-100"
+        <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3 border-b border-gray-100"
              style={{ background: '#F9FAFB' }}>
-          <div className="flex items-center gap-6 text-xs text-gray-500">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-gray-600">
             <span><strong className="text-gray-700">Ingreso:</strong> {fmtDate(reg.fecha)}</span>
             {reg.fecha_entrega_estimada && (
               <span><strong className="text-gray-700">Entrega estimada:</strong> {fmtDate(reg.fecha_entrega_estimada)}</span>
             )}
-            <span><strong className="text-gray-700">Pago:</strong> {reg.estado_pago ?? 'PENDIENTE'} · Cobrado: {fmtMoney(reg.monto_pagado ?? 0)} · Saldo: {fmtMoney(reg.saldo_pendiente ?? reg.costo_total)}</span>
+            <span><strong className="text-gray-700">Pago:</strong> {reg.estado_pago ?? 'PENDIENTE'}</span>
             <span><strong className="text-gray-700">Emision:</strong> {fmtDate(reg.fecha_facturado || reg.fecha)}</span>
           </div>
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold"
@@ -336,8 +299,14 @@ export default function InvoicePage() {
           </div>
         </div>
 
+        <dl aria-label="Resumen de pago" className="grid grid-cols-3 gap-3 px-6 py-4 border-b border-gray-200">
+          <div><dt className="text-xs font-semibold text-gray-600">Total del servicio</dt><dd className="font-bold text-base text-gray-900">{fmtMoney(subtotalFactura)}</dd></div>
+          <div><dt className="text-xs font-semibold text-gray-600">Total abonado</dt><dd className="font-bold text-base text-emerald-800">{fmtMoney(reg.monto_pagado ?? 0)}</dd></div>
+          <div><dt className="text-xs font-semibold text-gray-600">Deuda pendiente</dt><dd className="font-bold text-base" style={{ color: saldoFactura > 0 ? '#991B1B' : '#111827' }}>{fmtMoney(saldoFactura)}</dd></div>
+        </dl>
+
         {/* ── Cuerpo: cliente + vehículo ── */}
-        <div className="grid grid-cols-2 gap-0 border-b border-gray-200">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-0 border-b border-gray-200">
 
           {/* Cliente */}
           <div className="p-6 border-r border-gray-200">
@@ -382,7 +351,7 @@ export default function InvoicePage() {
                   <span className="font-mono font-black text-white" style={{ fontSize: 20, letterSpacing: '0.18em', textShadow: '0 1px 6px rgba(0,0,0,0.6)' }}>
                     {placa}
                   </span>
-                  <span className="text-white/70 text-[11px] font-semibold mt-0.5">
+                  <span className="text-[11px] font-semibold mt-0.5" style={{ color: '#FFFFFF' }}>
                     {reg.marca_vehiculo} {reg.modelo_vehiculo}
                     {reg.kilometraje ? ` · ${reg.kilometraje.toLocaleString('es-EC')} km` : ''}
                   </span>
@@ -492,7 +461,7 @@ export default function InvoicePage() {
         </div>
 
         {/* ── Total + Técnico ── */}
-        <div className="grid grid-cols-2 gap-0 border-b border-gray-200">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-0 border-b border-gray-200">
 
           {/* Info técnico */}
           <div className="p-6 border-r border-gray-200">
@@ -540,14 +509,14 @@ export default function InvoicePage() {
                     </span>
                     <span className="font-black text-amber-800 text-sm">{fmtMoney(totalRep)}</span>
                   </div>
-                  {totalDesc !== 0 && (
+                  {descuentoFactura !== 0 && (
                     <div className="flex justify-between items-center py-2 px-3 rounded-lg"
                          style={{ background: '#ECFDF5', border: '1px solid #BBF7D0' }}>
                       <span className="text-xs text-emerald-700 font-semibold flex items-center gap-2">
                         <span className="w-2.5 h-2.5 rounded-full" style={{ background: '#10B981', flexShrink: 0 }} />
-                        Descuento histórico
+                        Descuento
                       </span>
-                      <span className="font-black text-emerald-800 text-sm">{fmtMoney(totalDesc)}</span>
+                      <span className="font-black text-emerald-800 text-sm">{fmtMoney(descuentoFactura)}</span>
                     </div>
                   )}
                   <div className="border-t border-dashed border-gray-200 my-2" />
@@ -566,14 +535,14 @@ export default function InvoicePage() {
               <div className="p-4" style={{ background: 'linear-gradient(135deg, #DC2626 0%, #991B1B 100%)' }}>
                 <div className="flex items-end justify-between">
                   <div>
-                    <p className="text-white/80 text-[9px] font-black uppercase tracking-[0.2em]">Total a pagar</p>
+                    <p className="text-[11px] font-black uppercase tracking-[0.2em]" style={{ color: '#FFFFFF' }}>Total del servicio</p>
                     <p className="text-white font-black leading-none mt-1" style={{ fontSize: 32, letterSpacing: '-1px' }}>
                       {fmtMoney(subtotalFactura)}
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-white/70 text-[9px] font-bold uppercase">Efectivo / Transf.</p>
-                    <p className="text-white/50 text-[9px] mt-0.5">Sin IVA</p>
+                    <p className="text-[11px] font-bold uppercase" style={{ color: '#FFFFFF' }}>{reg.estado_pago ?? 'PENDIENTE'}</p>
+                    <p className="text-[11px] mt-0.5" style={{ color: '#FFFFFF' }}>Sin IVA</p>
                   </div>
                 </div>
               </div>
@@ -625,7 +594,7 @@ export default function InvoicePage() {
           <div className="flex items-center gap-4">
             <a href={whatsappCitaLink('Hola, quiero agendar una cita en OpenMotors')}
                target="_blank" rel="noopener noreferrer"
-               style={{ color: '#25D366', fontSize: 10, fontWeight: 700, display:'flex', alignItems:'center', gap:4 }}>
+               style={{ color: '#047857', fontSize: 12, fontWeight: 700, display:'flex', alignItems:'center', gap:4 }}>
               <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
               </svg>
@@ -636,24 +605,6 @@ export default function InvoicePage() {
             </p>
           </div>
         </div>
-      </div>
-
-      {/* ── Botones mobile ── */}
-      <div className="no-print flex justify-center gap-3">
-        <button
-          onClick={() => window.print()}
-          className="flex items-center gap-2 px-6 py-3 rounded-2xl font-bold text-white"
-          style={{ background: '#E11428', boxShadow: '0 0 24px rgba(225,20,40,0.3)' }}
-        >
-          <Printer size={18} /> Imprimir / Guardar PDF
-        </button>
-        <button
-          onClick={handleBack}
-          className="flex items-center gap-2 px-6 py-3 rounded-2xl font-bold"
-          style={{ color: sc.btnBackTxt, border: `1px solid ${sc.btnBackBord}` }}
-        >
-          <ArrowLeft size={18} /> Volver
-        </button>
       </div>
 
       <style>{`

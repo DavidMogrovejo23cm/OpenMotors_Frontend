@@ -173,6 +173,7 @@ function Field({
   type = 'text',
   required = false,
   min,
+  max,
   step,
   placeholder,
 }: {
@@ -182,6 +183,7 @@ function Field({
   type?: string;
   required?: boolean;
   min?: number;
+  max?: number;
   step?: number;
   placeholder?: string;
 }) {
@@ -195,6 +197,7 @@ function Field({
         defaultValue={defaultValue}
         required={required}
         min={min}
+        max={max}
         step={step}
         placeholder={placeholder}
       />
@@ -524,8 +527,9 @@ export default function OrdenPage() {
     e.preventDefault();
     const v = values(e.currentTarget);
     const monto = Number(v.monto);
-    if (!Number.isFinite(monto) || monto <= 0) {
-      toast.error('Ingresa un monto mayor a 0.');
+    if (busy) return;
+    if (!Number.isFinite(monto) || monto <= 0 || Math.round(monto * 100) > Math.round(saldoPendiente * 100)) {
+      toast.error('Ingresa un monto mayor a cero y menor o igual al saldo pendiente.');
       return;
     }
     const tarifa = Math.max(0, Number(tarifaHora) || 0);
@@ -2270,8 +2274,9 @@ export default function OrdenPage() {
                 }}
                 onSubmit={registrarPagoDirecto}
               >
+                <fieldset disabled={busy} className="space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <Field name="monto" label="Monto a cobrar ($)" type="number" min={0.01} step={0.01} defaultValue={saldoPendiente} required />
+                  <Field name="monto" label="Monto a cobrar ($)" type="number" min={0.01} max={saldoPendiente} step={0.01} defaultValue={saldoPendiente} required />
                   <label className="text-sm font-medium block min-w-0">
                     Método de pago
                     <select name="metodo" className="gm-input-d block w-full mt-1 min-h-[44px]">
@@ -2298,6 +2303,7 @@ export default function OrdenPage() {
                     />
                   </div>
                 </details>
+                </fieldset>
 
                 <Button type="submit" loading={busy} className="w-full sm:w-auto min-h-[44px]">
                   Registrar pago

@@ -727,6 +727,85 @@ async function main() {
     if (OUT_DIR) await cdp.screenshot(path.join(OUT_DIR, '03_devolucion_post_commit_retry.png'));
     results.push({ escenario: '4_reserva_retiro_devolucion_post_commit_retry', ok: true, stockFinal: prodEst.stock, reservado: prodEst.stock_reservado });
 
+    // Abono del 50%, respuesta perdida tras commit y liquidación posterior.
+    const ordenPago = await apiJson(beBase, '/api/registros', {
+      method: 'POST', token,
+      body: { id_vehiculo: veh.data.id_vehiculo, costo_total: 110, descripcion: 'Servicio pagos E2E', flujo_integrado: false },
+    });
+    assert.equal(ordenPago.status, 201, JSON.stringify(ordenPago.data));
+    const pagoId = ordenPago.data.id_registro;
+    const liquidacion = await apiJson(beBase, '/api/notas-venta/preparar', {
+      method: 'POST', token, body: { id_registro: pagoId, descuento: 10 },
+    });
+    assert.equal(liquidacion.data.total, 100);
+    await cdp.goto(`${feBase}/pagos`);
+    await cdp.waitForText('Pagos y cuentas por cobrar');
+    const abrirPago = async () => {
+      await cdp.waitFor(() => cdp.eval(`(() => {
+        const row = [...document.querySelectorAll('tr')].find(r => r.querySelector('a[href="/ordenes/${pagoId}"]'));
+        const button = row?.querySelector('button');
+        if (!button) return false;
+        button.click(); return true;
+      })()`));
+      await cdp.waitForSelector('[role="dialog"] input[type="number"]');
+    };
+    await abrirPago();
+    await cdp.setInputValue('[role="dialog"] input[type="number"]', '50');
+    cutNextRule = { method: 'POST', pathContains: `/api/registros/${pagoId}/pagos`, remaining: 1 };
+    await cdp.clickButtonByText('Confirmar pago');
+    await cdp.waitFor(() => proxyLog.some(l => l.url === `/api/registros/${pagoId}/pagos` && l.cortadoPostCommit), 10000, 'corte después de guardar el abono');
+    await cdp.waitFor(() => cdp.eval(`[...document.querySelectorAll('button')].some(b => b.textContent.includes('Confirmar pago') && !b.disabled)`));
+    const mitad = (await apiJson(beBase, `/api/registros/${pagoId}`, { token })).data;
+    assert.equal(mitad.monto_pagado, 50);
+    assert.equal(mitad.saldo_pendiente, 50);
+    await cdp.clickButtonByText('Confirmar pago');
+    await cdp.waitFor(() => cdp.eval('!document.querySelector(\'[role="dialog"]\')'));
+    const intentos = proxyLog.filter(l => l.method === 'POST' && l.url === `/api/registros/${pagoId}/pagos`);
+    assert.equal(intentos.length, 2);
+    assert.equal(intentos[0].idOperacion, intentos[1].idOperacion);
+    if (OUT_DIR) await cdp.screenshot(path.join(OUT_DIR, '04_abono_mitad.png'));
+    await abrirPago();
+    await cdp.clickButtonByText('Confirmar pago');
+    await cdp.waitFor(() => cdp.eval('!document.querySelector(\'[role="dialog"]\')'));
+    const pagada = (await apiJson(beBase, `/api/registros/${pagoId}`, { token })).data;
+    assert.equal(pagada.estado_pago, 'PAGADO');
+    assert.equal(pagada.monto_pagado, 100);
+    assert.equal(pagada.saldo_pendiente, 0);
+    assert.equal(pagada.pagos.length, 2);
+    results.push({ escenario: '5_dos_mitades_reintento_post_commit', ok: true, cobrado: 100, saldo: 0, pagos: 2 });
+
+    // Un solo regreso visible, sin superposición, en ambos temas y tamaños.
+    await cdp.goto(`${feBase}/invoice/${pagoId}`);
+    await cdp.waitForSelector('.invoice-print');
+    const resumenPago = await cdp.eval(`[...document.querySelectorAll('dl[aria-label="Resumen de pago"] dd')].map(d => d.textContent)`);
+    assert.match(resumenPago[0], /100[,.]00/);
+    assert.match(resumenPago[1], /100[,.]00/);
+    assert.match(resumenPago[2], /0[,.]00/);
+    for (const width of [1280, 390]) {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 640 });
+      for (const theme of ['light', 'dark']) {
+        await cdp.eval(`(() => {
+          localStorage.setItem('openmotors_theme', '${theme}');
+          document.documentElement.dataset.theme = '${theme}';
+          document.documentElement.classList.toggle('dark', '${theme}' === 'dark');
+          window.dispatchEvent(new CustomEvent('openmotors:theme-change', { detail: '${theme}' }));
+        })()`);
+        const visibleBacks = await cdp.eval(`([...document.querySelectorAll('button')].filter(b => b.textContent.trim() === 'Volver' && b.getBoundingClientRect().width > 0)).length`);
+        assert.equal(visibleBacks, 1, `Debe existir solo un Volver en ${width}/${theme}`);
+        const print = await cdp.eval(`(() => {
+          const b = [...document.querySelectorAll('button')].find(b => b.textContent.includes('Imprimir / PDF'));
+          const r = b.getBoundingClientRect();
+          const s = getComputedStyle(b);
+          return { color: s.color, height: r.height, right: r.right, width: innerWidth };
+        })()`);
+        assert.equal(print.color, 'rgb(255, 255, 255)');
+        assert.ok(print.height >= 40 && print.right <= print.width);
+        assert.equal(await cdp.eval('document.documentElement.scrollWidth <= innerWidth'), true);
+        if (OUT_DIR) await cdp.screenshot(path.join(OUT_DIR, `05_comprobante_${width}_${theme}.png`));
+      }
+    }
+    results.push({ escenario: '6_comprobante_un_regreso_movil_temas', ok: true });
+
     assert.equal(cdp.pageErrors.length, 0, `Errores JS no controlados: ${cdp.pageErrors.join('; ')}`);
 
     const summary = {

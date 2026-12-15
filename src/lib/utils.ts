@@ -207,7 +207,12 @@ export function nivelDiagnostico(estado: string | number): 1 | 2 | 3 {
 /** Movimientos cobrados por fecha de pago, incluyendo abonos. */
 export function cobrosDeOrdenes(registros: import('../types').RegistroDetalle[]) {
   return registros.flatMap(r => {
-    if (r.pagos?.length) return r.pagos.map(p => ({ ...r, fecha: p.fecha, costo_total: p.monto, monto_pagado: p.monto }));
+    if (r.pagos?.length) {
+      const cobros = r.pagos.map(p => ({ ...r, fecha: p.fecha, costo_total: p.monto, monto_pagado: p.monto }));
+      const historico = Math.round(((r.monto_pagado ?? 0) - r.pagos.reduce((s, p) => s + p.monto, 0)) * 100) / 100;
+      if (historico > 0) cobros.push({ ...r, fecha: r.fecha, costo_total: historico, monto_pagado: historico });
+      return cobros;
+    }
     // Importes históricos conservados por la migración, sin inventar movimientos.
     if ((r.monto_pagado ?? 0) > 0) return [{ ...r, fecha: r.fecha_facturado ?? r.fecha, costo_total: r.monto_pagado!, monto_pagado: r.monto_pagado }];
     return [];
