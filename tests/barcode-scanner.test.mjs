@@ -102,3 +102,55 @@ test('permisos denegados no dejan recursos y ofrecen instrucciones', async () =>
   assert.match(barcodeCameraError({ name: 'NotReadableError' }), /ocupada/);
   assert.match(barcodeCameraError({ name: 'NotFoundError' }), /No se encontró/);
 });
+
+test('usa el respaldo local cuando el navegador no tiene BarcodeDetector nativo (iPhone/WebKit)', async () => {
+  const f = setup({ results: [{ rawValue: '7861001234567' }] });
+  const { Detector, ...envSinDetector } = f.env;
+  let fallbackCalls = 0;
+  const codes = [];
+  const reader = startBarcodeScanner(
+    f.video,
+    code => codes.push(code),
+    assert.fail,
+    {
+      ...envSinDetector,
+      loadFallbackDetector: async () => {
+        fallbackCalls += 1;
+        return Detector;
+      },
+    },
+  );
+  await reader.ready;
+  await flush();
+  assert.equal(fallbackCalls, 1);
+  assert.deepEqual(codes, ['7861001234567']);
+  assert.equal(f.stopped(), 1);
+});
+
+test('espera hasta que el video tenga dimensiones válidas antes de detectar (evita fallo en primer cuadro iOS)', async () => {
+  let detectCalls = 0;
+  const f = setup({
+    detect: async () => {
+      detectCalls += 1;
+      return [{ rawValue: 'EAN-IOS-01' }];
+    },
+  });
+  f.video.videoWidth = 0;
+  f.video.videoHeight = 0;
+  const codes = [];
+  const reader = startBarcodeScanner(f.video, code => codes.push(code), assert.fail, f.env);
+  await reader.ready;
+  await flush();
+  assert.equal(detectCalls, 0);
+  assert.equal(f.queue.size, 1);
+
+  f.video.videoWidth = 1280;
+  f.video.videoHeight = 720;
+  const [nextId, nextCb] = Array.from(f.queue.entries())[0];
+  f.queue.delete(nextId);
+  nextCb();
+  await flush();
+  assert.equal(detectCalls, 1);
+  assert.deepEqual(codes, ['EAN-IOS-01']);
+  assert.equal(f.stopped(), 1);
+});

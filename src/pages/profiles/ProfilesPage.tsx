@@ -755,7 +755,7 @@ export default function ProfilesPage() {
       {/* ── Búsqueda ── */}
       <div className="flex items-center gap-3 flex-wrap">
         {/* Nombre / usuario / cédula / placa */}
-        <div className="search-d flex-1 min-w-[220px] max-w-sm">
+        <div className="search-d flex-1 min-w-0 w-full sm:w-auto sm:min-w-[220px] sm:max-w-sm">
           <Search size={14} />
           <input
             className="gm-input-d w-full"
@@ -770,7 +770,7 @@ export default function ProfilesPage() {
           )}
         </div>
         {/* Correo electrónico */}
-        <div className="search-d flex-1 min-w-[200px] max-w-xs">
+        <div className="search-d flex-1 min-w-0 w-full sm:w-auto sm:min-w-[200px] sm:max-w-xs">
           <Search size={14} />
           <input
             className="gm-input-d w-full"

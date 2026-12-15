@@ -843,7 +843,7 @@ export default function InventoryPage() {
                 {headerMenuOpen && (
                   <div
                     role="menu"
-                    className="absolute right-0 top-full mt-2 w-56 rounded-xl bg-white dark:bg-[#161B24] border border-slate-200 dark:border-white/10 shadow-modal py-1.5 z-40"
+                    className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 w-60 max-w-[calc(100vw-2rem)] rounded-xl bg-white dark:bg-[#161B24] border border-slate-200 dark:border-white/10 shadow-modal py-1.5 z-40"
                   >
                     {isAdmin && (
                       <>

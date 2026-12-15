@@ -147,7 +147,7 @@ export function NotificationPanel({
       ref={panelRef}
       role="dialog"
       aria-label="Panel de notificaciones"
-      className="notif-panel absolute right-0 top-full mt-2 w-[min(92vw,380px)] rounded-xl overflow-hidden z-50 dark-scroll max-h-[72vh] overflow-y-auto"
+      className="notif-panel fixed left-3 right-3 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[380px] max-w-[calc(100vw-1.5rem)] rounded-xl overflow-hidden z-50 dark-scroll max-h-[75dvh] overflow-y-auto"
     >
       <div className="notif-header flex items-center justify-between px-4 py-3 sticky top-0 border-b border-slate-200 dark:border-white/10 z-10">
         <div className="flex items-center gap-2">

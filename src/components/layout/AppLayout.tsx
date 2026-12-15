@@ -7,7 +7,6 @@
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import {
-  Menu,
   KeyRound,
   Download,
   ArrowLeft,
@@ -216,17 +215,8 @@ export default function AppLayout() {
         }}
       >
         <div className="flex items-center justify-between gap-3 px-3 sm:px-5 h-14">
-          {/* Izquierda: menú móvil, marca, volver y ubicación */}
+          {/* Izquierda: marca, volver y ubicación */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <button
-              type="button"
-              className="md:hidden flex items-center justify-center w-9 h-9 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/10 transition-colors shrink-0"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Abrir menú de secciones"
-            >
-              <Menu size={20} />
-            </button>
-
             <Link
               to={verCliente ? '/portal' : '/dashboard'}
               className="flex items-center gap-2 min-w-0 shrink-0"
@@ -315,7 +305,7 @@ export default function AppLayout() {
           onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
         />
 
-        <main ref={mainRef} className="gallery-content flex-1 min-w-0 overflow-y-auto h-full">
+        <main ref={mainRef} className="gallery-content flex-1 min-w-0 overflow-y-auto overflow-x-hidden h-full">
           <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full pb-24 md:pb-10">
             <ErrorBoundary resetKey={location.pathname}>
               <Outlet context={lastNonClientRoute.current} />

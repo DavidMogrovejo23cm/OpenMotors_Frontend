@@ -20,13 +20,13 @@ interface ModalProps {
 }
 
 const sizes: Record<string, string> = {
-  sm: 'max-w-sm',
-  md: 'max-w-md',
-  lg: 'max-w-lg',
-  xl: 'max-w-xl',
-  '2xl': 'max-w-2xl',
-  '3xl': 'max-w-3xl',
-  '4xl': 'max-w-4xl',
+  sm: 'sm:max-w-sm',
+  md: 'sm:max-w-md',
+  lg: 'sm:max-w-lg',
+  xl: 'sm:max-w-xl',
+  '2xl': 'sm:max-w-2xl',
+  '3xl': 'sm:max-w-3xl',
+  '4xl': 'sm:max-w-4xl',
 };
 
 export default function Modal({
@@ -83,7 +83,7 @@ export default function Modal({
   const dialog = (
     <div
       ref={backdropRef}
-      className="fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4 z-[9999] bg-slate-950/50 dark:bg-black/70"
+      className="fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4 z-[9999] bg-slate-950/50 dark:bg-black/70 overflow-hidden"
       onClick={(e) => e.target === backdropRef.current && onClose()}
     >
       <div
@@ -92,22 +92,22 @@ export default function Modal({
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
         className={cn(
-          'relative w-full rounded-t-2xl sm:rounded-xl flex flex-col max-h-[92vh] overflow-hidden',
+          'relative w-full max-w-full rounded-t-2xl sm:rounded-xl flex flex-col max-h-[90dvh] sm:max-h-[92vh] overflow-hidden',
           'bg-white dark:bg-[#161B24] border border-slate-200 dark:border-white/10 shadow-modal text-slate-900 dark:text-slate-100',
-          sizes[size] ?? 'max-w-md',
+          sizes[size] ?? 'sm:max-w-md',
         )}
       >
         {title && (
-          <div className="px-5 py-4 flex items-start justify-between gap-4 border-b border-slate-200 dark:border-white/10 flex-none">
+          <div className="px-4 py-3.5 sm:px-5 sm:py-4 flex items-start justify-between gap-3 sm:gap-4 border-b border-slate-200 dark:border-white/10 flex-none">
             <div className="min-w-0">
               <h2
                 id={titleId}
-                className="text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-snug"
+                className="text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-snug break-words"
               >
                 {title}
               </h2>
               {description && (
-                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5 break-words">
                   {description}
                 </p>
               )}
@@ -123,10 +123,10 @@ export default function Modal({
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto px-5 py-5 dark-scroll">{children}</div>
+        <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-5 sm:py-5 dark-scroll">{children}</div>
 
         {footer && (
-          <div className="px-5 py-3.5 flex flex-wrap items-center justify-end gap-2.5 flex-none border-t border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#12161E]">
+          <div className="px-4 pt-3 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] sm:px-5 sm:py-3.5 flex flex-wrap items-center justify-end gap-2 sm:gap-2.5 flex-none border-t border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#12161E]">
             {footer}
           </div>
         )}

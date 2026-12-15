@@ -6,11 +6,12 @@ export const INVENTORY_BARCODE_FORMATS = [
 type Barcode = { rawValue: string };
 export interface BarcodeDetectorConstructor {
   new (options: { formats: string[] }): { detect(source: HTMLVideoElement): Promise<Barcode[]> };
-  getSupportedFormats(): Promise<string[]>;
+  getSupportedFormats(): Promise<readonly string[]>;
 }
 interface ScannerEnvironment {
   secureContext: boolean;
   Detector?: BarcodeDetectorConstructor;
+  loadFallbackDetector?: () => Promise<BarcodeDetectorConstructor | undefined>;
   getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
   schedule: (callback: () => void, delay: number) => ReturnType<typeof setTimeout>;
   cancel: (id: ReturnType<typeof setTimeout>) => void;
@@ -100,9 +101,11 @@ export function startBarcodeScanner(
   onError: (error: unknown) => void,
   overrides: Partial<ScannerEnvironment> = {},
 ) {
+  const hasDetectorOverride = Object.prototype.hasOwnProperty.call(overrides, 'Detector');
   const env: ScannerEnvironment = {
     secureContext: globalThis.isSecureContext === true,
     Detector: (globalThis as typeof globalThis & { BarcodeDetector?: BarcodeDetectorConstructor }).BarcodeDetector,
+    loadFallbackDetector: () => import('./barcodeFallback').then(mod => mod.loadLocalBarcodeDetector()),
     getUserMedia: globalThis.navigator?.mediaDevices?.getUserMedia?.bind(globalThis.navigator.mediaDevices),
     schedule: (fn, delay) => setTimeout(fn, delay), cancel: id => clearTimeout(id), ...overrides,
   };
@@ -119,12 +122,24 @@ export function startBarcodeScanner(
   const ready = (async () => {
     try {
       if (!env.secureContext) throw new Error('Abre la aplicación mediante HTTPS para usar la cámara del teléfono.');
-      if (!env.Detector || !env.getUserMedia) throw new Error('Este navegador no admite el lector de cámara. Prueba con Chrome actualizado en Android o escribe el código manualmente.');
-      const supported = await env.Detector.getSupportedFormats();
+      if (!env.getUserMedia) {
+        throw new Error('Este navegador no admite el acceso a la cámara aquí. En iPhone verifica que el certificado HTTPS sea confiable o escribe el código manualmente.');
+      }
+      let Detector = env.Detector;
+      if (!Detector && !hasDetectorOverride && env.loadFallbackDetector) {
+        try {
+          Detector = await env.loadFallbackDetector();
+        } catch {
+          Detector = undefined;
+        }
+        if (stopped) return;
+      }
+      if (!Detector) throw new Error('Este navegador no admite el lector de cámara. Puedes escribir el código manualmente.');
+      const supported = await Detector.getSupportedFormats();
       if (stopped) return;
       const formats = INVENTORY_BARCODE_FORMATS.filter(format => supported.includes(format));
       if (!formats.length) throw new Error('Este dispositivo no admite los formatos de código de barras del inventario. Puedes escribir el código manualmente.');
-      const detector = new env.Detector({ formats });
+      const detector = new Detector({ formats });
       const acquired = await env.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
       if (stopped) { acquired.getTracks().forEach(track => track.stop()); return; }
       stream = acquired;
@@ -134,7 +149,8 @@ export function startBarcodeScanner(
       const scan = async () => {
         if (stopped) return;
         try {
-          if (video.readyState >= 2) {
+          const hasFrameDimensions = (video.videoWidth ?? 1) > 0 && (video.videoHeight ?? 1) > 0;
+          if (video.readyState >= 2 && hasFrameDimensions) {
             const results = await detector.detect(video);
             if (stopped) return;
             const unicos = Array.from(

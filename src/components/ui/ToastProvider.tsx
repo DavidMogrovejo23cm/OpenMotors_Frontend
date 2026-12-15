@@ -35,7 +35,7 @@ function ToastItem({ toast, onRemove }: { toast: ToastMessage; onRemove: (id: st
       role={toast.type === 'error' ? 'alert' : 'status'}
       className={cn(
         'gm-toast flex items-start gap-3 rounded-lg px-4 py-3',
-        'border-l-4 min-w-[270px] max-w-[380px]',
+        'border-l-4 w-full sm:w-auto sm:min-w-[270px] max-w-full sm:max-w-[380px]',
         borders[toast.type],
       )}
     >
@@ -83,7 +83,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="fixed bottom-20 sm:bottom-6 right-4 sm:right-6 left-4 sm:left-auto z-[10000] flex flex-col gap-2 items-end pointer-events-none"
+        className="fixed bottom-20 sm:bottom-6 right-3 sm:right-6 left-3 sm:left-auto z-[10000] flex flex-col gap-2 items-stretch sm:items-end pointer-events-none"
       >
         {toasts.map((t) => (
           <div key={t.id} className="pointer-events-auto">

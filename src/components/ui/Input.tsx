@@ -29,7 +29,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
     const showRequiredMark = Boolean(required && label && !label.includes('*'));
 
     return (
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-1.5 min-w-0 w-full">
         {label && (
           <label htmlFor={inputId} className="text-[13px] font-semibold text-slate-800 dark:text-slate-200">
             {label}
@@ -39,7 +39,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
           </label>
         )}
 
-        <div className="relative flex items-center">
+        <div className="relative flex items-center min-w-0 w-full">
           {prefix && (
             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 pointer-events-none z-10 flex items-center justify-center">
               {prefix}

@@ -1023,7 +1023,7 @@ export default function EscaneoPage() {
         )}
 
         <form className="flex flex-wrap gap-3 items-end" onSubmit={e => { e.preventDefault(); void buscar(); }}>
-          <div className="flex-1 min-w-[220px]">
+          <div className="flex-1 min-w-0 w-full sm:w-auto sm:min-w-[220px]">
             <label htmlFor="input-codigo-barras" className="block text-sm font-semibold mb-1">
               Código de barras o código interno
             </label>
@@ -1139,7 +1139,7 @@ export default function EscaneoPage() {
                     <div className="flex flex-wrap gap-2 items-center">
                       <select
                         aria-label="Seleccionar producto existente"
-                        className="gm-input-d flex-1 min-w-[220px]"
+                        className="gm-input-d flex-1 min-w-0 w-full sm:w-auto sm:min-w-[220px]"
                         value={productoAAsociar}
                         onChange={e => setProductoAAsociar(e.target.value)}
                       >
@@ -1738,7 +1738,7 @@ export default function EscaneoPage() {
 
           <div className="bg-white dark:bg-[#161B24] border border-slate-200/90 dark:border-white/10 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
             <div className="p-3.5 border-b border-slate-200/80 dark:border-white/10 bg-slate-50/60 dark:bg-white/[0.02] flex flex-wrap gap-3 items-end">
-              <div className="flex flex-col gap-1 flex-1 min-w-[220px] max-w-md">
+              <div className="flex flex-col gap-1 flex-1 min-w-0 w-full sm:w-auto sm:min-w-[220px] sm:max-w-md">
                 <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Buscar producto o código</span>
                 <div className="search-d w-full">
                   <Search size={14} />
@@ -1759,22 +1759,22 @@ export default function EscaneoPage() {
                   )}
                 </div>
               </div>
-              <label className="flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              <label className="flex flex-col gap-1 w-full sm:w-auto text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                 <span>Tipo</span>
-                <select className="gm-select-d w-36" value={filtroTipo} onChange={e => { setFiltroTipo(e.target.value); setOffset(0); }}>
+                <select className="gm-select-d w-full sm:w-36" value={filtroTipo} onChange={e => { setFiltroTipo(e.target.value); setOffset(0); }}>
                   <option value="">Todos</option>
                   <option value="ENTRADA">Entradas</option>
                   <option value="SALIDA">Salidas</option>
                   <option value="AJUSTE">Correcciones</option>
                 </select>
               </label>
-              <label className="flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              <label className="flex flex-col gap-1 w-full sm:w-auto min-w-0 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                 <span>Desde</span>
-                <input type="date" className="gm-input-d w-40" value={fechaInicio} onChange={e => { setFechaInicio(e.target.value); setOffset(0); }} />
+                <input type="date" className="gm-input-d w-full sm:w-40" value={fechaInicio} onChange={e => { setFechaInicio(e.target.value); setOffset(0); }} />
               </label>
-              <label className="flex flex-col gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              <label className="flex flex-col gap-1 w-full sm:w-auto min-w-0 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                 <span>Hasta</span>
-                <input type="date" className="gm-input-d w-40" value={fechaFin} onChange={e => { setFechaFin(e.target.value); setOffset(0); }} />
+                <input type="date" className="gm-input-d w-full sm:w-40" value={fechaFin} onChange={e => { setFechaFin(e.target.value); setOffset(0); }} />
               </label>
               {(filtroCodigo || filtroTipo || fechaInicio || fechaFin) && (
                 <button

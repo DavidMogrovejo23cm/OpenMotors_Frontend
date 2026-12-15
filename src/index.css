@@ -273,7 +273,29 @@ select.gm-input-d {
   font-family: var(--om-font);
   line-height: 1.4;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+/* En iOS Safari/WebKit los campos de fecha/hora tienen ancho intrínseco que desborda el modal si no se normaliza */
+input[type="date"],
+input[type="time"],
+input[type="datetime-local"],
+input[type="month"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+input[type="date"]::-webkit-date-and-time-value,
+input[type="time"]::-webkit-date-and-time-value,
+input[type="datetime-local"]::-webkit-date-and-time-value {
+  text-align: left;
+  min-height: 1.4em;
 }
 
 textarea.gm-input-d {
@@ -928,10 +950,21 @@ html[data-theme="light"] .border-white\/\[0\.12\] {
 /* ─── Ajustes responsivos para móvil (≤ 640px) ─── */
 @media (max-width: 640px) {
   .gm-respgrid { grid-template-columns: 1fr !important; }
+  .mp-grid { grid-template-columns: 1fr; }
   .gm-table-d { min-width: 0 !important; font-size: 12.5px; }
   .gm-table-d th, .gm-table-d td { padding: 9px 10px; }
-  .search-d { width: 100%; }
+  .search-d { width: 100%; max-width: 100%; min-width: 0; }
   .gm-wfull-m { width: 100% !important; min-width: 0 !important; }
+  /* 16px evita el auto-zoom y desplazamiento horizontal de iOS al enfocar campos */
+  .gm-input,
+  .gm-input-d,
+  .gm-select-d,
+  select.gm-input-d,
+  textarea.gm-input-d,
+  .search-d input,
+  .search-d .gm-input-d {
+    font-size: 16px;
+  }
 }
 
 /* ─── Accesibilidad: movimiento reducido ─── */

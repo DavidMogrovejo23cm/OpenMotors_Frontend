@@ -55,11 +55,11 @@ export default function TermsModal({ onAccept }: Props) {
 
         {/* Card */}
         <div style={{
-          width: '100%', maxWidth: 480,
+          width: '100%', maxWidth: 480, maxHeight: '90dvh', overflowY: 'auto',
           background: '#0F0F14',
           border: '1px solid rgba(255,255,255,0.08)',
           borderRadius: 20,
-          padding: '32px 28px',
+          padding: '24px 20px',
           boxShadow: '0 32px 80px rgba(0,0,0,0.7)',
           animation: 'slideUp 300ms cubic-bezier(0.34,1.56,0.64,1)',
           position: 'relative',

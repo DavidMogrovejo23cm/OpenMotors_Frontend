@@ -6,7 +6,19 @@ export interface Recepcion {
   foto_frente?: string; foto_posterior?: string; foto_lateral_izq?: string; foto_lateral_der?: string;
 }
 export interface ItemPresupuesto { id_item: number; descripcion: string; tipo_item: string; cantidad: number; precio_unitario: number; subtotal: number; estado_aprobacion: string; id_producto?: number }
-export interface Presupuesto { id_presupuesto: number; numero_presupuesto: string; estado: string; total_presupuestado: number; total_aprobado: number; observaciones?: string; items: ItemPresupuesto[] }
+export interface Presupuesto {
+  id_presupuesto: number;
+  numero_presupuesto: string;
+  estado: string;
+  subtotal_mano_obra?: number;
+  subtotal_repuestos?: number;
+  descuento?: number;
+  costo_diagnostico?: number;
+  total_presupuestado: number;
+  total_aprobado: number;
+  observaciones?: string;
+  items: ItemPresupuesto[];
+}
 export interface Diagnostico { id_diagnostico: number; fecha: string; origen_diagnostico: string; observaciones_generales?: string; escaner_utilizado?: string; codigos_dtc?: string; descripcion_escaner?: string; fotos_problemas?: string[] | string; lista_fotos_problemas?: string[]; detalles?: { parte: string; estado: string; observacion?: string; foto_evidencia?: string }[] }
 export interface Reserva { id_reserva: number; id_producto: number; cantidad: number; estado: string; producto_nombre?: string; nombre_producto?: string }
 export interface RepuestoConsumido { id_producto: number; nombre: string; codigo_personal?: string | null; unidad_medida?: string; cantidad_consumida: number; pvp_unitario: number; subtotal_estimado: number; ultima_fecha?: string | null }
@@ -39,6 +51,7 @@ export const tallerApi = {
   actualizarRecepcion: (id: number, data: unknown) => api.put(`/recepciones/${id}`, data),
   diagnostico: (data: unknown) => api.post('/diagnosticos', data),
   presupuesto: (data: unknown) => api.post('/presupuestos', data),
+  actualizarPresupuesto: (id: number, data: unknown) => api.put(`/presupuestos/${id}`, data),
   enviar: (id: number) => api.post(`/presupuestos/${id}/enviar`),
   decidir: (id: number, data: unknown) => api.post(`/presupuestos/${id}/decision`, data),
   asignar: (id: number, mecanico: number) => api.post(`/reservas/asignar-mecanico/${id}`, { id_mecanico: mecanico }),
