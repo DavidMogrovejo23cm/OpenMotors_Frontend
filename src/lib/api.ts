@@ -250,6 +250,11 @@ export const usuariosApi = {
 
 /* ── Carros ── */
 export const carrosApi = {
+  proponerPlaca: (archivo: File, signal: AbortSignal) => {
+    const form = new FormData();
+    form.append('archivo', archivo);
+    return api.post<{ placa: string; confianza: number | null; alternativas?: string[]; avisos?: string[] }>('/carros/ocr/placa', form, { signal });
+  },
   list:      ()            => api.get('/vehiculos'),
   get:       (id: number)  => api.get(`/vehiculos/${id}`),
   byUser:    (uid: number) => api.get(`/vehiculos/usuario/${uid}`),

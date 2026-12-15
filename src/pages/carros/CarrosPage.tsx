@@ -9,6 +9,7 @@ import { Plus, Search, Pencil, Trash2, Car, Gauge, User, Calendar, ClipboardList
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { LecturaPlaca } from './LecturaPlaca';
 import { carrosApi, usuariosApi } from '../../lib/api';
 import { comprimirImagen, imagenCarro } from '../../lib/fotos';
 import { matchesSearch } from '../../lib/search';
@@ -272,7 +273,7 @@ export default function CarrosPage() {
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
   const [ownerQuery, setOwnerQuery] = useState('');
 
-  const { register, handleSubmit, reset, watch, setError, formState: { errors } } = useForm<Form>({
+  const { register, handleSubmit, reset, watch, setError, setValue, formState: { errors } } = useForm<Form>({
     resolver: zodResolver(schema) as Resolver<Form>,
   });
   const watchedKm = watch('kilometraje');
@@ -575,6 +576,7 @@ export default function CarrosPage() {
             </div>
           )}
 
+          {modalOpen && <LecturaPlaca key={editTarget?.placa ?? 'nuevo'} aplicar={placa => setValue('placa', placa, { shouldValidate: true, shouldDirty: true })} />}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="Placa"
