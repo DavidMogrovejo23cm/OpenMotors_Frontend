@@ -70,7 +70,11 @@ export const tallerApi = {
   bitacora: (data: unknown) => api.post('/reparaciones/bitacora', data),
   editarBitacora: (idBitacora: number, data: unknown) => api.put(`/reparaciones/bitacora/${idBitacora}`, data),
   dano: (data: unknown) => api.post('/reparaciones/danos-adicionales', data),
-  decidirDano: (id: number, aprobado: boolean) => api.post(`/reparaciones/danos-adicionales/${id}/decision`, { aprobado }),
+  decidirDano: (id: number, aprobado: boolean, consumirRepuestos = true) =>
+    api.post(`/reparaciones/danos-adicionales/${id}/decision`, {
+      aprobado,
+      consumir_repuestos: aprobado ? consumirRepuestos : false,
+    }),
   calidad: (data: unknown) => api.post('/reparaciones/control-calidad', data),
   prepararCobro: (data: unknown) => api.post('/notas-venta/preparar', data),
   entregar: (data: unknown) => api.post('/entregas', data),

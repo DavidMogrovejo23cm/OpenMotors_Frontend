@@ -1,8 +1,9 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import { Droplet, CheckCircle2, Plus, Wrench, AlertTriangle, Clock } from 'lucide-react';
 import { alertasApi } from '../../lib/api';
 import {
   construirPredictivoSimple,
+  recalcularPredictivoConKm,
   type EstadoAlertApi,
   type ItemPredictivoSimple,
 } from '../../lib/predictivoSimple';
@@ -56,27 +57,32 @@ export function MantenimientoPredictivoSimple({
 
   useEffect(() => {
     cargar();
-  }, [cargar, kmActual]);
+  }, [cargar]);
 
-  if (!idVehiculo || (loading && !item) || !item) {
+  const itemVivo = useMemo(
+    () => (item ? recalcularPredictivoConKm(item, kmActual) : null),
+    [item, kmActual],
+  );
+
+  if (!idVehiculo || (loading && !itemVivo) || !itemVivo) {
     return null;
   }
 
   const barColor =
-    item.estado === 'VENCIDO'
+    itemVivo.estado === 'VENCIDO'
       ? 'bg-red-500'
-      : item.estado === 'PROXIMO'
+      : itemVivo.estado === 'PROXIMO'
         ? 'bg-amber-500'
-        : item.estado === 'OK'
+        : itemVivo.estado === 'OK'
           ? 'bg-emerald-500'
           : 'bg-slate-400';
 
   const badgeCls =
-    item.estado === 'VENCIDO'
+    itemVivo.estado === 'VENCIDO'
       ? 'bg-red-500/12 text-red-700 dark:text-red-300'
-      : item.estado === 'PROXIMO'
+      : itemVivo.estado === 'PROXIMO'
         ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-        : item.estado === 'OK'
+        : itemVivo.estado === 'OK'
           ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
           : 'bg-slate-500/15 text-slate-600 dark:text-slate-300';
 
@@ -96,16 +102,16 @@ export function MantenimientoPredictivoSimple({
           </span>
         </div>
         <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${badgeCls}`}>
-          {item.estado === 'VENCIDO' ? (
+          {itemVivo.estado === 'VENCIDO' ? (
             <AlertTriangle size={12} />
-          ) : item.estado === 'PROXIMO' ? (
+          ) : itemVivo.estado === 'PROXIMO' ? (
             <Clock size={12} />
-          ) : item.estado === 'OK' ? (
+          ) : itemVivo.estado === 'OK' ? (
             <CheckCircle2 size={12} />
           ) : (
             <Droplet size={12} />
           )}
-          {item.resumen}
+          {itemVivo.resumen}
         </span>
       </div>
 
@@ -113,35 +119,35 @@ export function MantenimientoPredictivoSimple({
         <div className="flex-1 min-w-0 space-y-1.5">
           <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300 flex-wrap">
             <span>
-              {item.registrado ? (
+              {itemVivo.registrado ? (
                 <>
-                  {item.aceiteUtilizado ? <strong>{item.aceiteUtilizado}</strong> : 'Aceite de motor'}
-                  {' · '}cada <strong>{item.intervaloKm.toLocaleString('es-EC')} km</strong>
-                  {item.proximoCambioKm > 0 && ` · próximo a los ${item.proximoCambioKm.toLocaleString('es-EC')} km`}
+                  {itemVivo.aceiteUtilizado ? <strong>{itemVivo.aceiteUtilizado}</strong> : 'Aceite de motor'}
+                  {' · '}cada <strong>{itemVivo.intervaloKm.toLocaleString('es-EC')} km</strong>
+                  {itemVivo.proximoCambioKm > 0 && ` · próximo a los ${itemVivo.proximoCambioKm.toLocaleString('es-EC')} km`}
                 </>
               ) : (
                 'Aún no se ha registrado un cambio de aceite para este vehículo.'
               )}
             </span>
-            {item.registrado && (
-              <span className="font-bold tabular-nums">{item.porcentaje}%</span>
+            {itemVivo.registrado && (
+              <span className="font-bold tabular-nums">{itemVivo.porcentaje}%</span>
             )}
           </div>
-          {item.registrado && (
+          {itemVivo.registrado && (
             <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all ${barColor}`}
-                style={{ width: `${item.porcentaje}%` }}
+                style={{ width: `${itemVivo.porcentaje}%` }}
               />
             </div>
           )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          {onAgregarSugerencia && (item.estado === 'VENCIDO' || item.estado === 'PROXIMO') && (
+          {onAgregarSugerencia && (itemVivo.estado === 'VENCIDO' || itemVivo.estado === 'PROXIMO') && (
             <button
               type="button"
-              onClick={() => onAgregarSugerencia(item.textoDiagnostico)}
+              onClick={() => onAgregarSugerencia(itemVivo.textoDiagnostico)}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-[#C81E2B]/30 bg-[#C81E2B]/10 text-[#C81E2B] dark:text-red-300 hover:bg-[#C81E2B]/20"
               title="Añadir al diagnóstico"
             >
@@ -167,8 +173,8 @@ export function MantenimientoPredictivoSimple({
           idVehiculo={idVehiculo}
           placa={placa}
           kmActual={kmActual ?? 0}
-          intervaloInicial={item.intervaloKm}
-          aceiteInicial={item.aceiteUtilizado}
+          intervaloInicial={itemVivo.intervaloKm}
+          aceiteInicial={itemVivo.aceiteUtilizado}
           idRegistro={idRegistro}
           onSaved={() => { cargar(); onAceiteSaved?.(); }}
         />

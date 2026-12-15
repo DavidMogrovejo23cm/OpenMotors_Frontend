@@ -50,5 +50,5 @@ test('Optimizaciones frontend: xlsx-js-style se importa dinámicamente y useNoti
 
   const showcaseSrc = readSrc('components/3d/AuthCarShowcase.tsx');
   assert.doesNotMatch(showcaseSrc, /preload=1/);
-  assert.match(showcaseSrc, /Activar vista 3D interactiva/);
+  assert.match(showcaseSrc, /title="Vehículo de carreras en 3D"/);
 });

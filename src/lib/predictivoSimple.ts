@@ -122,3 +122,74 @@ export function construirPredictivoSimple(raw: EstadoAlertApi[]): ItemPredictivo
 
   return items.sort((a, b) => ORDEN_PRIORIDAD[a.estado] - ORDEN_PRIORIDAD[b.estado]);
 }
+
+/**
+ * Recalcula en vivo el desgaste, estado, km restante/excedido y textos de diagnóstico
+ * cuando el usuario modifica el kilometraje de ingreso antes o después de guardar.
+ */
+export function recalcularPredictivoConKm(
+  item: ItemPredictivoSimple,
+  kmActual: number | null | undefined,
+): ItemPredictivoSimple {
+  if (!item.registrado || item.estado === 'SIN_REGISTRO') {
+    return item;
+  }
+  if (kmActual == null || !Number.isFinite(kmActual) || kmActual < 0) {
+    return item;
+  }
+
+  const km = Math.round(kmActual);
+  const intervalo = Math.max(1, Math.round(item.intervaloKm || 5000));
+  const ultimoKm =
+    item.ultimoCambioKm != null
+      ? Math.round(item.ultimoCambioKm)
+      : Math.max(0, Math.round(item.proximoCambioKm || 0) - intervalo);
+  const proximoKm = item.proximoCambioKm > 0 ? Math.round(item.proximoCambioKm) : ultimoKm + intervalo;
+
+  const recorridos = Math.max(0, km - ultimoKm);
+  const porcentaje = Math.max(0, Math.min(100, Math.round((recorridos / intervalo) * 100)));
+  const kmRestante = Math.max(0, proximoKm - km);
+  const kmExcedido = Math.max(0, km - proximoKm);
+
+  let estado: ItemPredictivoSimple['estado'];
+  if (kmExcedido > 0 || (kmRestante === 0 && porcentaje >= 100)) {
+    estado = 'VENCIDO';
+  } else if (porcentaje >= 70 || (kmRestante > 0 && kmRestante <= 500)) {
+    estado = 'PROXIMO';
+  } else {
+    estado = 'OK';
+  }
+
+  const kmRestFmt = kmRestante.toLocaleString('es-EC');
+  const kmExcFmt = kmExcedido.toLocaleString('es-EC');
+  const proxFmt = proximoKm.toLocaleString('es-EC');
+
+  const resumen =
+    estado === 'VENCIDO'
+      ? kmExcedido > 0
+        ? `Vencido por ${kmExcFmt} km`
+        : 'Toca cambio ahora'
+      : estado === 'PROXIMO'
+        ? `Próximo · faltan ${kmRestFmt} km`
+        : `Al día · faltan ${kmRestFmt} km`;
+
+  const aceiteDetalle = item.aceiteUtilizado ? ` (${item.aceiteUtilizado})` : '';
+  const textoDiagnostico =
+    estado === 'VENCIDO'
+      ? `Cambio de aceite de motor pendiente${aceiteDetalle} — tocaba a los ${proxFmt} km.`
+      : estado === 'PROXIMO'
+        ? `Cambio de aceite de motor próximo${aceiteDetalle} — faltan ${kmRestFmt} km (toca a los ${proxFmt} km).`
+        : `Aceite de motor al día${aceiteDetalle} — próximo cambio a los ${proxFmt} km.`;
+
+  return {
+    ...item,
+    estado,
+    porcentaje,
+    kmRestante,
+    kmExcedido,
+    ultimoCambioKm: ultimoKm,
+    proximoCambioKm: proximoKm,
+    resumen,
+    textoDiagnostico,
+  };
+}

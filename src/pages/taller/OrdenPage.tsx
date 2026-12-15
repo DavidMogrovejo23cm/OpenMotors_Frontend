@@ -34,7 +34,15 @@ import {
   validarSoloLetras,
 } from '../../lib/validaciones';
 import { buildOrderWhatsappUrl } from '../../lib/whatsapp';
-import { buildRecepcionPayload, parseEvidenciasList, parseHorasEstimadas } from '../../lib/ordenFormHelpers';
+import {
+  buildRecepcionPayload,
+  parseEvidenciasList,
+  parseHorasEstimadas,
+  resolveNextOrderTab,
+  sanitizeNumericInput,
+  type OrderTabKey,
+  type OrderPhaseProgress,
+} from '../../lib/ordenFormHelpers';
 import { Foto, Firma } from '../../components/taller/Evidencia';
 import { MantenimientoPredictivoSimple } from '../../components/taller/MantenimientoPredictivoSimple';
 import RepuestosOrdenModal from '../../components/taller/RepuestosOrdenModal';
@@ -43,7 +51,7 @@ import Badge, { type BadgeVariant } from '../../components/ui/Badge';
 import Modal from '../../components/ui/Modal';
 import { OrderProgressBar, OrderStatusBadge, StateBlock } from '../../components/ui/WorkshopUI';
 
-type TabKey = 'ingreso' | 'trabajo' | 'presupuesto' | 'cierre';
+type TabKey = OrderTabKey;
 
 const TABS: readonly [TabKey, string][] = [
   ['ingreso', 'Ingreso'],
@@ -51,6 +59,22 @@ const TABS: readonly [TabKey, string][] = [
   ['presupuesto', 'Presupuesto'],
   ['cierre', 'Cierre'],
 ] as const;
+
+const TAB_LABELS: Record<TabKey, string> = {
+  ingreso: 'Ingreso',
+  trabajo: 'Trabajo',
+  presupuesto: 'Presupuesto',
+  cierre: 'Cierre',
+};
+
+const getPhaseProgress = (data: Flujo): OrderPhaseProgress => ({
+  ingreso: Boolean(data.recepcion?.completa) && data.diagnosticos.length > 0,
+  trabajo: data.bitacoras.length > 0,
+  presupuesto: Boolean(
+    data.presupuestos[0] && ['APROBADO_TOTAL', 'APROBADO_PARCIAL'].includes(data.presupuestos[0].estado),
+  ),
+  cierre: Boolean(data.entrega),
+});
 
 const ORIGEN_OPTIONS = [
   { value: 'CRITERIO_TECNICO', label: 'Revisión manual' },
@@ -90,15 +114,15 @@ type ItemDraft = {
   tipo_item: 'MANO_OBRA' | 'REPUESTO';
   id_producto?: number;
   descripcion: string;
-  cantidad: number;
-  precio_unitario: number;
+  cantidad: string;
+  precio_unitario: string;
 };
 
 const draftItem = (tipo: 'MANO_OBRA' | 'REPUESTO' = 'MANO_OBRA'): ItemDraft => ({
   tipo_item: tipo,
   descripcion: '',
-  cantidad: 1,
-  precio_unitario: 0,
+  cantidad: '1',
+  precio_unitario: '',
 });
 
 const values = (form: HTMLFormElement) => Object.fromEntries(new FormData(form)) as Record<string, string>;
@@ -225,13 +249,12 @@ export default function OrdenPage() {
   const [productos, setProductos] = useState<Producto[]>([]);
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [recDraft, setRecDraft] = useState<Partial<Recepcion>>({});
+  const [kmIngresoInput, setKmIngresoInput] = useState<string>('');
 
   /* Editor de presupuesto (sirve tanto para crear uno nuevo como para editar el actual) */
   const [editingBudgetId, setEditingBudgetId] = useState<number | null>(null);
   const [creatingBudget, setCreatingBudget] = useState(false);
   const [items, setItems] = useState<ItemDraft[]>([draftItem('MANO_OBRA')]);
-  const [budgetDescuento, setBudgetDescuento] = useState<string>('0');
-  const [budgetCostoDiag, setBudgetCostoDiag] = useState<string>('0');
   const [budgetObs, setBudgetObs] = useState<string>('');
   const [approved, setApproved] = useState<number[]>([]);
 
@@ -254,13 +277,15 @@ export default function OrdenPage() {
   const reception = isAdmin || !!user?.permisos?.includes('recepcion');
   const consume = isAdmin || !!user?.permisos?.includes('inventario_consumos');
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<Flujo | null> => {
     setError('');
     try {
       const result = await tallerApi.flujo(orderId);
       const data = result.data;
       setFlow(data);
       setRecDraft(data.recepcion ?? {});
+      const kmBase = data.recepcion?.kilometraje ?? data.registro.kilometraje ?? 0;
+      setKmIngresoInput(String(kmBase));
 
       if (!initialTabSet.current) {
         initialTabSet.current = true;
@@ -278,8 +303,10 @@ export default function OrdenPage() {
           setTab('trabajo');
         }
       }
+      return data;
     } catch (e) {
       setError(getErrorMsg(e));
+      return null;
     } finally {
       setLoading(false);
     }
@@ -300,22 +327,38 @@ export default function OrdenPage() {
     load();
   }, [load, orderId]);
 
-  useEffect(() => {
+  const refreshProductos = useCallback(() => {
     if (staff) productosApi.list().then(r => setProductos(r.data)).catch(() => {});
+  }, [staff]);
+
+  useEffect(() => {
+    refreshProductos();
     if (isAdmin) usuariosApi.list().then(r => setUsuarios(r.data)).catch(() => {});
-  }, [staff, isAdmin]);
+  }, [refreshProductos, isAdmin]);
 
   const run = async (action: () => Promise<unknown>, message: string) => {
     if (busy) return false;
     setBusy(true);
+    const currentTab = tab;
+    const prevProgress = flow ? getPhaseProgress(flow) : null;
     try {
       await action();
-      await load();
-      toast.success(message);
+      const nextFlow = await load();
+      refreshProductos();
+      const nextTab = nextFlow ? resolveNextOrderTab(currentTab, prevProgress, getPhaseProgress(nextFlow)) : null;
+      if (nextTab) {
+        setTab(nextTab);
+        const reduceMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+        toast.success(`${message} · Avanzando a ${TAB_LABELS[nextTab]}`);
+      } else {
+        toast.success(message);
+      }
       return true;
     } catch (e) {
       toast.error(getErrorMsg(e));
       await load();
+      refreshProductos();
       return false;
     } finally {
       setBusy(false);
@@ -387,13 +430,13 @@ export default function OrdenPage() {
       };
     }
     if (!approvedBudget) {
-      return { text: 'Registra y aprueba el detalle de mano de obra y repuestos para poder retirar stock y cobrar.', actionLabel: 'Ir a Presupuesto', targetTab: 'presupuesto' };
+      return { text: 'Registra y aprueba el detalle de mano de obra y repuestos (el stock de bodega se descuenta automáticamente).', actionLabel: 'Ir a Presupuesto', targetTab: 'presupuesto' };
     }
     if (flow.bitacoras.length === 0) {
       return { text: 'Registra al menos un avance del trabajo realizado.', actionLabel: 'Ir a Trabajo', targetTab: 'trabajo' };
     }
     if (r.estado < 2) {
-      return { text: 'Cuando termines la reparación y retires los repuestos, registra el control de calidad.', actionLabel: 'Ir a Cierre', targetTab: 'cierre' };
+      return { text: 'Cuando termines la reparación, registra el control de calidad.', actionLabel: 'Ir a Cierre', targetTab: 'cierre' };
     }
     if (saldoPendiente > 0) {
       return { text: `Orden lista para entrega. Falta cobrar ${fmtMoney(saldoPendiente)}.`, actionLabel: 'Ir a Cierre', targetTab: 'cierre' };
@@ -422,20 +465,16 @@ export default function OrdenPage() {
               tipo_item: String(it.tipo_item).toUpperCase() === 'REPUESTO' ? 'REPUESTO' : 'MANO_OBRA',
               id_producto: it.id_producto ?? undefined,
               descripcion: it.descripcion,
-              cantidad: Number(it.cantidad || 1),
-              precio_unitario: Number(it.precio_unitario || 0),
+              cantidad: String(Number(it.cantidad || 1)),
+              precio_unitario: Number(it.precio_unitario || 0) === 0 ? '' : String(Number(it.precio_unitario)),
             }))
           : [draftItem(tipoInicial)],
       );
-      setBudgetDescuento(String(existente.descuento ?? 0));
-      setBudgetCostoDiag(String(existente.costo_diagnostico ?? 0));
       setBudgetObs(existente.observaciones ?? '');
     } else {
       setEditingBudgetId(null);
       setCreatingBudget(true);
       setItems([draftItem(tipoInicial)]);
-      setBudgetDescuento('0');
-      setBudgetCostoDiag('0');
       setBudgetObs('');
     }
     setTab('presupuesto');
@@ -449,8 +488,11 @@ export default function OrdenPage() {
   const guardarPresupuesto = async (aprobarDirecto: boolean) => {
     const validItems = items
       .map(it => ({
-        ...it,
+        tipo_item: it.tipo_item,
+        id_producto: it.id_producto,
         descripcion: it.descripcion.trim(),
+        cantidad: Number(it.cantidad),
+        precio_unitario: it.precio_unitario.trim() === '' ? 0 : Number(it.precio_unitario),
       }))
       .filter(it => it.descripcion.length > 0);
 
@@ -474,17 +516,15 @@ export default function OrdenPage() {
       }
     }
 
-    const descuentoNum = Math.max(0, Number(budgetDescuento) || 0);
-    const costoDiagNum = Math.max(0, Number(budgetCostoDiag) || 0);
-
     const ok = await run(
       () =>
         editingBudgetId
           ? tallerApi.actualizarPresupuesto(editingBudgetId, {
-              descuento: descuentoNum,
-              costo_diagnostico: costoDiagNum,
+              descuento: 0,
+              costo_diagnostico: 0,
               observaciones: budgetObs.trim() || null,
               aprobar_inmediatamente: aprobarDirecto,
+              consumir_repuestos: true,
               items: validItems,
             })
           : tallerApi.presupuesto({
@@ -492,18 +532,19 @@ export default function OrdenPage() {
               id_vehiculo: r.id_vehiculo,
               id_diagnostico: flow.diagnosticos[0]?.id_diagnostico,
               id_usuario: r.id_cliente,
-              descuento: descuentoNum,
-              costo_diagnostico: costoDiagNum,
+              descuento: 0,
+              costo_diagnostico: 0,
               observaciones: budgetObs.trim() || null,
               aprobar_inmediatamente: aprobarDirecto,
+              consumir_repuestos: true,
               items: validItems,
             }),
       editingBudgetId
         ? aprobarDirecto
-          ? 'Presupuesto actualizado y aprobado'
+          ? 'Presupuesto actualizado, aprobado y stock sincronizado'
           : 'Presupuesto actualizado'
         : aprobarDirecto
-          ? 'Presupuesto guardado y aprobado'
+          ? 'Presupuesto guardado, aprobado y stock descontado'
           : 'Borrador de presupuesto guardado',
     );
     if (ok) {
@@ -519,6 +560,7 @@ export default function OrdenPage() {
           items_aprobados_ids: decision === 'APROBADO_PARCIAL' ? approved : undefined,
           cobrar_solo_diagnostico: decision === 'RECHAZADO',
           motivo: decision === 'RECHAZADO' ? 'Rechazado por el cliente' : undefined,
+          consumir_repuestos: decision !== 'RECHAZADO',
         }),
       'Respuesta guardada',
     );
@@ -550,9 +592,37 @@ export default function OrdenPage() {
   };
 
   const subtotalBorrador = items.reduce((s, x) => s + (Number(x.cantidad) || 0) * (Number(x.precio_unitario) || 0), 0);
-  const totalBorrador = Math.max(0, subtotalBorrador - Math.max(0, Number(budgetDescuento) || 0));
+  const totalBorrador = subtotalBorrador;
+  const kmIngresoActual =
+    kmIngresoInput.trim() !== '' && Number.isFinite(Number(kmIngresoInput)) && Number(kmIngresoInput) >= 0
+      ? Math.round(Number(kmIngresoInput))
+      : (rec?.kilometraje ?? r.kilometraje ?? 0);
   const showBudgetEditor = isAdmin && !closed && !hasPayments && (editingBudgetId !== null || creatingBudget || !budget || budget.estado === 'RECHAZADO');
   const canDeleteThisOrder = Boolean(isAdmin && (r.estado === 0 || r.estado === 1));
+  const pendientesPorConsumir = (() => {
+    const aprobadosMap = new Map<number, number>();
+    if (budget && ['APROBADO_TOTAL', 'APROBADO_PARCIAL'].includes(budget.estado)) {
+      budget.items
+        .filter(it => it.id_producto && it.estado_aprobacion === 'APROBADO')
+        .forEach(it => {
+          aprobadosMap.set(it.id_producto!, (aprobadosMap.get(it.id_producto!) ?? 0) + Number(it.cantidad || 0));
+        });
+    }
+    flow.danos
+      .filter(d => d.id_producto && d.estado === 'APROBADO')
+      .forEach(d => {
+        aprobadosMap.set(d.id_producto!, (aprobadosMap.get(d.id_producto!) ?? 0) + 1);
+      });
+    const consumidosMap = new Map<number, number>();
+    (flow.repuestos_consumidos ?? []).forEach(rc => {
+      consumidosMap.set(rc.id_producto, Number(rc.cantidad_consumida || 0));
+    });
+    let pendientes = 0;
+    aprobadosMap.forEach((cant, pid) => {
+      pendientes += Math.max(0, cant - (consumidosMap.get(pid) ?? 0));
+    });
+    return pendientes;
+  })();
 
   const handleDeleteOrder = async () => {
     setDeletingOrder(true);
@@ -569,7 +639,19 @@ export default function OrdenPage() {
 
   return (
     <div className="space-y-5 pb-10">
-      {repuestosModal && <RepuestosOrdenModal flow={flow} modo={repuestosModal} onClose={() => setRepuestosModal(null)} onSaved={async () => { await load(); toast.success('Repuestos y presupuesto actualizados'); }} />}
+      {repuestosModal && (
+        <RepuestosOrdenModal
+          flow={flow}
+          modo={repuestosModal}
+          productos={productos}
+          onClose={() => setRepuestosModal(null)}
+          onSaved={async () => {
+            await load();
+            refreshProductos();
+            toast.success('Repuestos y presupuesto actualizados');
+          }}
+        />
+      )}
       {/* Breadcrumb discreto */}
       <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
         <Link
@@ -988,14 +1070,19 @@ export default function OrdenPage() {
                   }}
                 >
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Field
-                      name="kilometraje"
-                      label="Kilometraje"
-                      type="number"
-                      min={0}
-                      required
-                      defaultValue={rec?.kilometraje ?? r.kilometraje ?? 0}
-                    />
+                    <label className="block text-sm font-medium min-w-0">
+                      <span>Kilometraje</span>
+                      <input
+                        name="kilometraje"
+                        type="text"
+                        inputMode="numeric"
+                        required
+                        placeholder="0"
+                        className="gm-input-d block w-full mt-1 min-h-[44px]"
+                        value={kmIngresoInput}
+                        onChange={e => setKmIngresoInput(sanitizeNumericInput(e.target.value, false))}
+                      />
+                    </label>
                     <label className="block text-sm font-medium min-w-0">
                       Combustible
                       <select
@@ -1057,7 +1144,7 @@ export default function OrdenPage() {
           <MantenimientoPredictivoSimple
             idVehiculo={r.id_vehiculo}
             placa={r.placa}
-            kmActual={rec?.kilometraje ?? r.kilometraje ?? 0}
+            kmActual={kmIngresoActual}
             idRegistro={orderId}
             canEditAceite={canWork}
             cambioSolicitado={flow.cambio_aceite_solicitado}
@@ -1364,16 +1451,16 @@ export default function OrdenPage() {
 
             {consume && !closed && (
               <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
-                {approvedBudget && (
+                {approvedBudget && pendientesPorConsumir > 0 && (
                   <Button
                     loading={busy}
                     className="w-full sm:w-auto min-h-[42px]"
                     onClick={() => run(() => tallerApi.reservar(budget!.id_presupuesto), 'Repuestos reservados')}
                   >
-                    Reservar repuestos aprobados
+                    Reservar repuestos pendientes ({pendientesPorConsumir})
                   </Button>
                 )}
-                {isAdmin && approvedBudget && (
+                {isAdmin && approvedBudget && pendientesPorConsumir > 0 && (
                   <button type="button" disabled={busy}
                     className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-xl border border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-400 text-xs font-bold hover:bg-orange-500/20"
                     onClick={() => setRepuestosModal('salida')}
@@ -1389,6 +1476,12 @@ export default function OrdenPage() {
                     <RotateCcw size={14} /> Devolver a bodega
                   </button>
                 )}
+              </div>
+            )}
+
+            {approvedBudget && pendientesPorConsumir === 0 && !!flow.repuestos_consumidos?.length && (
+              <div className="rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200">
+                Los repuestos aprobados ya fueron descontados automáticamente del inventario.
               </div>
             )}
 
@@ -1830,8 +1923,12 @@ export default function OrdenPage() {
                     className="min-h-[44px]"
                     onClick={() =>
                       run(
-                        () => tallerApi.actualizarPresupuesto(budget.id_presupuesto, { aprobar_inmediatamente: true }),
-                        'Presupuesto aprobado',
+                        () =>
+                          tallerApi.actualizarPresupuesto(budget.id_presupuesto, {
+                            aprobar_inmediatamente: true,
+                            consumir_repuestos: true,
+                          }),
+                        'Presupuesto aprobado y stock descontado',
                       )
                     }
                   >
@@ -1917,7 +2014,7 @@ export default function OrdenPage() {
                                     ? {
                                         ...draftItem(e.target.value as 'MANO_OBRA' | 'REPUESTO'),
                                         descripcion: e.target.value === 'MANO_OBRA' ? x.descripcion : '',
-                                        precio_unitario: e.target.value === 'MANO_OBRA' ? x.precio_unitario : 0,
+                                        precio_unitario: e.target.value === 'MANO_OBRA' ? x.precio_unitario : '',
                                       }
                                     : x,
                                 ),
@@ -1944,7 +2041,7 @@ export default function OrdenPage() {
                                           ...x,
                                           id_producto: p?.id_producto,
                                           descripcion: p ? p.nombre : x.descripcion,
-                                          precio_unitario: p ? Number(p.pvp ?? 0) : x.precio_unitario,
+                                          precio_unitario: p ? (Number(p.pvp ?? 0) === 0 ? '' : String(Number(p.pvp))) : x.precio_unitario,
                                         }
                                       : x,
                                   ),
@@ -1979,26 +2076,40 @@ export default function OrdenPage() {
                         <label className="text-sm font-medium block min-w-0">
                           Cantidad
                           <input
-                            type="number"
+                            type="text"
+                            inputMode={item.id_producto ? 'numeric' : 'decimal'}
                             required
-                            min={item.id_producto ? 1 : 0.01}
-                            step={item.id_producto ? 1 : 0.01}
+                            placeholder="1"
                             className="gm-input-d block w-full mt-1 min-h-[44px]"
                             value={item.cantidad}
-                            onChange={e => setItems(old => old.map((x, n) => (n === i ? { ...x, cantidad: Number(e.target.value) } : x)))}
+                            onChange={e =>
+                              setItems(old =>
+                                old.map((x, n) =>
+                                  n === i
+                                    ? { ...x, cantidad: sanitizeNumericInput(e.target.value, !item.id_producto) }
+                                    : x,
+                                ),
+                              )
+                            }
                           />
                         </label>
                         <label className="text-sm font-medium block min-w-0">
                           Precio unit. ($)
                           <input
-                            type="number"
+                            type="text"
+                            inputMode="decimal"
                             required
-                            min={0}
-                            step="0.01"
+                            placeholder="0.00"
                             className="gm-input-d block w-full mt-1 min-h-[44px]"
                             value={item.precio_unitario}
                             onChange={e =>
-                              setItems(old => old.map((x, n) => (n === i ? { ...x, precio_unitario: Number(e.target.value) } : x)))
+                              setItems(old =>
+                                old.map((x, n) =>
+                                  n === i
+                                    ? { ...x, precio_unitario: sanitizeNumericInput(e.target.value, true) }
+                                    : x,
+                                ),
+                              )
                             }
                           />
                         </label>
@@ -2033,31 +2144,6 @@ export default function OrdenPage() {
                     <p className="text-base font-extrabold tabular-nums">
                       Total: {fmtMoney(totalBorrador)}
                     </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="block text-sm font-medium min-w-0">
-                      <span>Descuento ($)</span>
-                      <input
-                        type="number"
-                        min={0}
-                        step={0.01}
-                        className="gm-input-d block w-full mt-1 min-h-[44px]"
-                        value={budgetDescuento}
-                        onChange={e => setBudgetDescuento(e.target.value)}
-                      />
-                    </label>
-                    <label className="block text-sm font-medium min-w-0">
-                      <span>Costo diagnóstico ($)</span>
-                      <input
-                        type="number"
-                        min={0}
-                        step={0.01}
-                        className="gm-input-d block w-full mt-1 min-h-[44px]"
-                        value={budgetCostoDiag}
-                        onChange={e => setBudgetCostoDiag(e.target.value)}
-                      />
-                    </label>
                   </div>
 
                   <label className="block text-sm font-medium min-w-0">
@@ -2192,6 +2278,7 @@ export default function OrdenPage() {
                           motivo_devolucion: v.motivo || null,
                           escaner_utilizado: v.escaner || null,
                           codigos_dtc_detectados: v.dtc || 'Sin códigos',
+                          consumir_repuestos: true,
                         }),
                       'Control de calidad guardado',
                     );
