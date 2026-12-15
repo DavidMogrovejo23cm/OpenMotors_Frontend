@@ -72,7 +72,6 @@ const TABS = [
   { key: "ADMIN",    label: "Admins",     icon: Crown,  color: "#E11428", variant: "gold",    bg: "rgba(225,20,40,0.06)"    },
   { key: "MECANICO", label: "Mecánicos",  icon: Wrench, color: "#3B82F6", variant: "info",    bg: "rgba(59,130,246,0.06)"   },
   { key: "CLIENTE",  label: "Clientes",   icon: User,   color: "#10B981", variant: "success", bg: "rgba(16,185,129,0.06)"   },
-  { key: "SINROL",   label: "Sin rol",    icon: Users,  color: "#8B8FA8", variant: "default", bg: "rgba(139,143,168,0.06)"  },
 ];
 
 const regSchema = z.object({
@@ -443,16 +442,12 @@ export default function ProfilesPage() {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   const countFor = useCallback((key: string) =>
-    usuarios.filter(u => {
-      const rn = getRolName((u.roles ?? []) as unknown[]);
-      return key === "SINROL" ? rn === "" : rn === key;
-    }).length, [usuarios]);
+    usuarios.filter(u => getRolName((u.roles ?? []) as unknown[]) === key).length, [usuarios]);
 
   const filtered = useMemo(() => {
     return usuarios.filter(u => {
       const rn = getRolName((u.roles ?? []) as unknown[]);
-      const matchTab = activeTab === "SINROL" ? rn === "" : rn === activeTab;
-      if (!matchTab) return false;
+      if (rn !== activeTab) return false;
       const isActivo = u.activo !== false;
       if (estadoFiltro === "ACTIVOS" && !isActivo) return false;
       if (estadoFiltro === "SUSPENDIDOS" && isActivo) return false;
@@ -680,7 +675,7 @@ export default function ProfilesPage() {
             Usuarios del <span className="text-gradient-red">sistema</span>
           </h1>
           <p className="dark:text-white/28 text-slate-900/28 text-sm mt-1">
-            {usuarios.length} cuentas registradas · {countFor("SINROL")} sin rol asignado
+            {usuarios.length} cuenta{usuarios.length !== 1 ? "s" : ""} registrada{usuarios.length !== 1 ? "s" : ""}
           </p>
         </div>
         {isAdmin && (
