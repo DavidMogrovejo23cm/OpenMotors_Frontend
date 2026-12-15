@@ -25,9 +25,12 @@ dist-ssr
 
 # Environment secrets
 .env
-.env.local
-.env.production
-.env.production.local
+.env.*
+!.env.example
+*.key
+*.pem
+*.crt
+*.p12
 
 # Capacitor native (generar con: npm run build && npx cap add android)
 android/
