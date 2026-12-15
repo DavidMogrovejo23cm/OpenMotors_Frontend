@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
@@ -13,6 +13,12 @@ import {
   Check,
   Car,
   User,
+  Pencil,
+  Plus,
+  Trash2,
+  Package,
+  ClipboardCheck,
+  AlertCircle,
 } from 'lucide-react';
 import { tallerApi, type Flujo, type Recepcion, type Presupuesto } from '../../lib/tallerApi';
 import { productosApi, usuariosApi, registrosApi } from '../../lib/api';
@@ -32,17 +38,17 @@ import { buildRecepcionPayload, parseEvidenciasList, parseHorasEstimadas } from 
 import { Foto, Firma } from '../../components/taller/Evidencia';
 import { MantenimientoPredictivoSimple } from '../../components/taller/MantenimientoPredictivoSimple';
 import Button from '../../components/ui/Button';
-import Badge from '../../components/ui/Badge';
+import Badge, { type BadgeVariant } from '../../components/ui/Badge';
+import Modal from '../../components/ui/Modal';
 import { OrderProgressBar, OrderStatusBadge, StateBlock } from '../../components/ui/WorkshopUI';
 
-const TABS = [
-  ['recepcion', 'Recepción'],
-  ['diagnostico', 'Diagnóstico'],
+type TabKey = 'ingreso' | 'trabajo' | 'presupuesto' | 'cierre';
+
+const TABS: readonly [TabKey, string][] = [
+  ['ingreso', 'Ingreso'],
+  ['trabajo', 'Trabajo'],
   ['presupuesto', 'Presupuesto'],
-  ['reparacion', 'Reparación'],
-  ['calidad', 'Calidad'],
-  ['cobro', 'Cobro'],
-  ['entrega', 'Entrega'],
+  ['cierre', 'Cierre'],
 ] as const;
 
 const ORIGEN_OPTIONS = [
@@ -64,15 +70,36 @@ const FOTOS_RECEPCION = [
   ['foto_lateral_der', 'Lado derecho'],
 ] as const;
 
-type Item = {
-  tipo_item: string;
+const BUDGET_STATE_META: Record<string, { label: string; variant: BadgeVariant }> = {
+  BORRADOR: { label: 'Borrador', variant: 'default' },
+  ENVIADO: { label: 'Enviado al cliente', variant: 'info' },
+  APROBADO_TOTAL: { label: 'Aprobado', variant: 'success' },
+  APROBADO_PARCIAL: { label: 'Aprobado parcial', variant: 'warning' },
+  RECHAZADO: { label: 'Rechazado', variant: 'danger' },
+};
+
+const ITEM_STATE_LABEL: Record<string, string> = {
+  APROBADO: 'Aprobado',
+  PENDIENTE: 'Pendiente',
+  POSTERGADO: 'Postergado',
+  RECHAZADO: 'Rechazado',
+};
+
+type ItemDraft = {
+  tipo_item: 'MANO_OBRA' | 'REPUESTO';
   id_producto?: number;
   descripcion: string;
   cantidad: number;
   precio_unitario: number;
 };
 
-const draft = (): Item => ({ tipo_item: 'MANO_OBRA', descripcion: '', cantidad: 1, precio_unitario: 0 });
+const draftItem = (tipo: 'MANO_OBRA' | 'REPUESTO' = 'MANO_OBRA'): ItemDraft => ({
+  tipo_item: tipo,
+  descripcion: '',
+  cantidad: 1,
+  precio_unitario: 0,
+});
+
 const values = (form: HTMLFormElement) => Object.fromEntries(new FormData(form)) as Record<string, string>;
 
 function EvidenciaItem({ raw, idx }: { raw: string; idx: number }) {
@@ -113,10 +140,26 @@ function ImageList({ data }: { data?: string | string[] }) {
   );
 }
 
-function Card({ title, children }: { title: string; children: React.ReactNode }) {
+function Card({
+  title,
+  subtitle,
+  action,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
     <section className="gm-card-d rounded-2xl p-4 sm:p-5 space-y-4">
-      <h2 className="text-base sm:text-lg font-bold tracking-tight">{title}</h2>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="text-base sm:text-lg font-bold tracking-tight">{title}</h2>
+          {subtitle && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{subtitle}</p>}
+        </div>
+        {action && <div className="shrink-0">{action}</div>}
+      </div>
       {children}
     </section>
   );
@@ -142,7 +185,7 @@ function Field({
   placeholder?: string;
 }) {
   return (
-    <label className="block text-sm font-medium">
+    <label className="block text-sm font-medium min-w-0">
       <span>{label}</span>
       <input
         name={name}
@@ -160,6 +203,7 @@ function Field({
 
 export default function OrdenPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const orderId = Number(id);
   const { user, isAdmin, isMecanico } = useAuth();
   const toast = useToast();
@@ -168,22 +212,37 @@ export default function OrdenPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<string>('recepcion');
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deletingOrder, setDeletingOrder] = useState(false);
+  const [tab, setTab] = useState<TabKey>('ingreso');
+  const initialTabSet = useRef(false);
+
   const [productos, setProductos] = useState<Producto[]>([]);
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [recDraft, setRecDraft] = useState<Partial<Recepcion>>({});
-  const [items, setItems] = useState<Item[]>([draft()]);
+
+  /* Editor de presupuesto (sirve tanto para crear uno nuevo como para editar el actual) */
+  const [editingBudgetId, setEditingBudgetId] = useState<number | null>(null);
+  const [creatingBudget, setCreatingBudget] = useState(false);
+  const [items, setItems] = useState<ItemDraft[]>([draftItem('MANO_OBRA')]);
+  const [budgetDescuento, setBudgetDescuento] = useState<string>('0');
+  const [budgetCostoDiag, setBudgetCostoDiag] = useState<string>('0');
+  const [budgetObs, setBudgetObs] = useState<string>('');
+  const [approved, setApproved] = useState<number[]>([]);
+
+  /* Diagnóstico */
   const [diagOrigen, setDiagOrigen] = useState<'CRITERIO_TECNICO' | 'ESCANER' | 'AMBOS'>('CRITERIO_TECNICO');
   const [diagObs, setDiagObs] = useState('');
   const [diagEscaner, setDiagEscaner] = useState('');
   const [diagDtc, setDiagDtc] = useState('');
   const [diagLectura, setDiagLectura] = useState('');
   const [diagFoto, setDiagFoto] = useState('');
+
+  /* Trabajo / Entrega / Cobro */
   const [trabajoFoto, setTrabajoFoto] = useState('');
   const [danoFoto, setDanoFoto] = useState('');
   const [firmaEntrega, setFirmaEntrega] = useState('');
-  const [approved, setApproved] = useState<number[]>([]);
-  const [prepared, setPrepared] = useState(false);
+  const [tarifaHora, setTarifaHora] = useState<string>('10');
   const paymentKey = useRef(crypto.randomUUID());
 
   const staff = isAdmin || isMecanico;
@@ -194,13 +253,37 @@ export default function OrdenPage() {
     setError('');
     try {
       const result = await tallerApi.flujo(orderId);
-      setFlow(result.data);
-      setRecDraft(result.data.recepcion ?? {});
+      const data = result.data;
+      setFlow(data);
+      setRecDraft(data.recepcion ?? {});
+
+      if (!initialTabSet.current) {
+        initialTabSet.current = true;
+        const reg = data.registro;
+        const hasRec = Boolean(data.recepcion?.completa);
+        const hasDiag = data.diagnosticos.length > 0;
+        const activeBudget = data.presupuestos[0];
+        if (reg.estado >= 2) {
+          setTab('cierre');
+        } else if (!hasRec || !hasDiag) {
+          setTab('ingreso');
+        } else if (activeBudget?.estado === 'ENVIADO' && !isMecanico) {
+          setTab('presupuesto');
+        } else {
+          setTab('trabajo');
+        }
+      }
     } catch (e) {
       setError(getErrorMsg(e));
     } finally {
       setLoading(false);
     }
+  }, [orderId, isMecanico]);
+
+  useEffect(() => {
+    initialTabSet.current = false;
+    setEditingBudgetId(null);
+    setCreatingBudget(false);
   }, [orderId]);
 
   useEffect(() => {
@@ -249,32 +332,72 @@ export default function OrdenPage() {
 
   const r = flow.registro;
   const closed = r.estado === 3;
+  const hasPayments = Number(r.monto_pagado ?? 0) > 0;
   const budget = flow.presupuestos[0];
+  const pastBudgets = flow.presupuestos.slice(1);
   const rec = flow.recepcion;
   const receptionReady = !!rec?.completa;
+  const hasDiag = flow.diagnosticos.length > 0;
   const approvedBudget = !!budget && ['APROBADO_TOTAL', 'APROBADO_PARCIAL'].includes(budget.estado);
+  const canEditBudget = isAdmin && !closed && !hasPayments && (!budget || budget.estado !== 'RECHAZADO');
   const canAnswer = isAdmin || !isMecanico;
   const canWork = staff && !closed;
   const mechanics = usuarios.filter(u => u.roles?.some(role => role.estado === 1 && role.rol?.nombre === 'MECANICO'));
   const waUrl = staff ? buildOrderWhatsappUrl(r) : null;
   const saldoPendiente = r.saldo_pendiente ?? r.costo_total;
 
-  const doneSteps: Record<string, boolean> = {
-    recepcion: receptionReady,
-    diagnostico: flow.diagnosticos.length > 0,
+  const qualityPassed = flow.controles.some(c => c.paso_inspeccion) && r.estado >= 2;
+  const paidComplete = saldoPendiente <= 0 && r.costo_total > 0;
+
+  const doneTabs: Record<TabKey, boolean> = {
+    ingreso: receptionReady && hasDiag,
+    trabajo: flow.bitacoras.length > 0,
     presupuesto: approvedBudget,
-    reparacion: flow.bitacoras.length > 0,
-    calidad: flow.controles.some(c => c.paso_inspeccion),
-    cobro: saldoPendiente <= 0 && r.costo_total > 0,
-    entrega: !!flow.entrega,
+    cierre: !!flow.entrega,
   };
 
-  const doneCount = Object.values(doneSteps).filter(Boolean).length;
-  const nextPendingTab = TABS.find(([key]) => !doneSteps[key]);
+  const doneCount = Object.values(doneTabs).filter(Boolean).length;
   const pagoBadgeVariant =
     r.estado_pago === 'PAGADO' ? 'success' : r.estado_pago === 'PARCIAL' ? 'info' : 'warning';
   const pagoLabel =
     r.estado_pago === 'PAGADO' ? 'Pagado' : r.estado_pago === 'PARCIAL' ? 'Abono parcial' : 'Pago pendiente';
+
+  /* Mensaje guía concreto para que el usuario siempre sepa qué sigue */
+  const guide: { text: string; actionLabel?: string; targetTab?: TabKey } | null = (() => {
+    if (closed) return null;
+    if (!receptionReady) {
+      return { text: 'Completa la recepción del vehículo (fotos y firma) para iniciar.', actionLabel: 'Ir a Ingreso', targetTab: 'ingreso' };
+    }
+    if (!hasDiag) {
+      return { text: 'Registra el diagnóstico inicial del vehículo.', actionLabel: 'Ir a Ingreso', targetTab: 'ingreso' };
+    }
+    if (budget?.estado === 'ENVIADO') {
+      return { text: 'El presupuesto está enviado y esperando aprobación del cliente.', actionLabel: 'Ver Presupuesto', targetTab: 'presupuesto' };
+    }
+    if (!approvedBudget && flow.bitacoras.length === 0) {
+      return {
+        text: 'Puedes anotar avances en Trabajo o cargar mano de obra y repuestos en Presupuesto (siempre editable antes del cobro).',
+        actionLabel: 'Ir a Presupuesto',
+        targetTab: 'presupuesto',
+      };
+    }
+    if (!approvedBudget) {
+      return { text: 'Registra y aprueba el detalle de mano de obra y repuestos para poder retirar stock y cobrar.', actionLabel: 'Ir a Presupuesto', targetTab: 'presupuesto' };
+    }
+    if (flow.bitacoras.length === 0) {
+      return { text: 'Registra al menos un avance del trabajo realizado.', actionLabel: 'Ir a Trabajo', targetTab: 'trabajo' };
+    }
+    if (r.estado < 2) {
+      return { text: 'Cuando termines la reparación y retires los repuestos, registra el control de calidad.', actionLabel: 'Ir a Cierre', targetTab: 'cierre' };
+    }
+    if (saldoPendiente > 0) {
+      return { text: `Orden lista para entrega. Falta cobrar ${fmtMoney(saldoPendiente)}.`, actionLabel: 'Ir a Cierre', targetTab: 'cierre' };
+    }
+    if (!flow.entrega) {
+      return { text: 'Pago completo. Registra la firma de entrega para cerrar la orden.', actionLabel: 'Ir a Cierre', targetTab: 'cierre' };
+    }
+    return null;
+  })();
 
   const agregarSugerenciaDiagnostico = (texto: string) => {
     setDiagObs(prev => {
@@ -282,6 +405,105 @@ export default function OrdenPage() {
       if (clean.includes(texto)) return prev;
       return clean ? `${clean}\n• ${texto}` : `• ${texto}`;
     });
+  };
+
+  const abrirEditorPresupuesto = (existente?: Presupuesto, tipoInicial: 'MANO_OBRA' | 'REPUESTO' = 'MANO_OBRA') => {
+    if (existente && existente.estado !== 'RECHAZADO') {
+      setEditingBudgetId(existente.id_presupuesto);
+      setCreatingBudget(false);
+      setItems(
+        existente.items.length > 0
+          ? existente.items.map(it => ({
+              tipo_item: String(it.tipo_item).toUpperCase() === 'REPUESTO' ? 'REPUESTO' : 'MANO_OBRA',
+              id_producto: it.id_producto ?? undefined,
+              descripcion: it.descripcion,
+              cantidad: Number(it.cantidad || 1),
+              precio_unitario: Number(it.precio_unitario || 0),
+            }))
+          : [draftItem(tipoInicial)],
+      );
+      setBudgetDescuento(String(existente.descuento ?? 0));
+      setBudgetCostoDiag(String(existente.costo_diagnostico ?? 0));
+      setBudgetObs(existente.observaciones ?? '');
+    } else {
+      setEditingBudgetId(null);
+      setCreatingBudget(true);
+      setItems([draftItem(tipoInicial)]);
+      setBudgetDescuento('0');
+      setBudgetCostoDiag('0');
+      setBudgetObs('');
+    }
+    setTab('presupuesto');
+  };
+
+  const cerrarEditorPresupuesto = () => {
+    setEditingBudgetId(null);
+    setCreatingBudget(false);
+  };
+
+  const guardarPresupuesto = async (aprobarDirecto: boolean) => {
+    const validItems = items
+      .map(it => ({
+        ...it,
+        descripcion: it.descripcion.trim(),
+      }))
+      .filter(it => it.descripcion.length > 0);
+
+    if (!validItems.length) {
+      toast.error('Agrega al menos un concepto de mano de obra o repuesto.');
+      return;
+    }
+
+    for (const it of validItems) {
+      if (!Number.isFinite(it.cantidad) || it.cantidad <= 0) {
+        toast.error(`La cantidad de "${it.descripcion}" debe ser mayor a 0.`);
+        return;
+      }
+      if (it.id_producto && !Number.isInteger(it.cantidad)) {
+        toast.error(`El repuesto "${it.descripcion}" requiere unidades enteras.`);
+        return;
+      }
+      if (!Number.isFinite(it.precio_unitario) || it.precio_unitario < 0) {
+        toast.error(`El precio de "${it.descripcion}" no puede ser negativo.`);
+        return;
+      }
+    }
+
+    const descuentoNum = Math.max(0, Number(budgetDescuento) || 0);
+    const costoDiagNum = Math.max(0, Number(budgetCostoDiag) || 0);
+
+    const ok = await run(
+      () =>
+        editingBudgetId
+          ? tallerApi.actualizarPresupuesto(editingBudgetId, {
+              descuento: descuentoNum,
+              costo_diagnostico: costoDiagNum,
+              observaciones: budgetObs.trim() || null,
+              aprobar_inmediatamente: aprobarDirecto,
+              items: validItems,
+            })
+          : tallerApi.presupuesto({
+              id_registro: orderId,
+              id_vehiculo: r.id_vehiculo,
+              id_diagnostico: flow.diagnosticos[0]?.id_diagnostico,
+              id_usuario: r.id_cliente,
+              descuento: descuentoNum,
+              costo_diagnostico: costoDiagNum,
+              observaciones: budgetObs.trim() || null,
+              aprobar_inmediatamente: aprobarDirecto,
+              items: validItems,
+            }),
+      editingBudgetId
+        ? aprobarDirecto
+          ? 'Presupuesto actualizado y aprobado'
+          : 'Presupuesto actualizado'
+        : aprobarDirecto
+          ? 'Presupuesto guardado y aprobado'
+          : 'Borrador de presupuesto guardado',
+    );
+    if (ok) {
+      cerrarEditorPresupuesto();
+    }
   };
 
   const decide = (p: Presupuesto, decision: string) =>
@@ -296,6 +518,49 @@ export default function OrdenPage() {
       'Respuesta guardada',
     );
 
+  const registrarPagoDirecto = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const v = values(e.currentTarget);
+    const monto = Number(v.monto);
+    if (!Number.isFinite(monto) || monto <= 0) {
+      toast.error('Ingresa un monto mayor a 0.');
+      return;
+    }
+    const tarifa = Math.max(0, Number(tarifaHora) || 0);
+    const ok = await run(async () => {
+      // Sincroniza automáticamente la liquidación/nota de venta antes de registrar el pago
+      await tallerApi.prepararCobro({ id_registro: orderId, tarifa_hora_mecanico: tarifa });
+      await registrosApi.pagar(
+        orderId,
+        monto,
+        v.metodo,
+        v.referencia?.trim() || undefined,
+        paymentKey.current,
+      );
+    }, 'Pago registrado');
+    if (ok) {
+      paymentKey.current = crypto.randomUUID();
+    }
+  };
+
+  const subtotalBorrador = items.reduce((s, x) => s + (Number(x.cantidad) || 0) * (Number(x.precio_unitario) || 0), 0);
+  const totalBorrador = Math.max(0, subtotalBorrador - Math.max(0, Number(budgetDescuento) || 0));
+  const showBudgetEditor = isAdmin && !closed && !hasPayments && (editingBudgetId !== null || creatingBudget || !budget || budget.estado === 'RECHAZADO');
+  const canDeleteThisOrder = Boolean(isAdmin && (r.estado === 0 || r.estado === 1));
+
+  const handleDeleteOrder = async () => {
+    setDeletingOrder(true);
+    try {
+      await registrosApi.remove(orderId);
+      window.dispatchEvent(new CustomEvent('gm:notifications:refresh'));
+      toast.success(`Orden #${orderId} eliminada correctamente`);
+      navigate('/registros', { replace: true });
+    } catch (err) {
+      toast.error(getErrorMsg(err));
+      setDeletingOrder(false);
+    }
+  };
+
   return (
     <div className="space-y-5 pb-10">
       {/* Breadcrumb discreto */}
@@ -306,7 +571,7 @@ export default function OrdenPage() {
         >
           <ArrowLeft size={14} /> {staff ? 'Órdenes de trabajo' : 'Mi portal'}
         </Link>
-        <span>Etapa {doneCount} de {TABS.length} completadas</span>
+        <span>{doneCount} de {TABS.length} fases listas</span>
       </div>
 
       {/* Cabecera completa de la orden */}
@@ -368,6 +633,17 @@ export default function OrdenPage() {
                 <MessageCircle size={15} /> Avisar por WhatsApp
               </a>
             )}
+            {canDeleteThisOrder && (
+              <Button
+                variant="danger"
+                size="md"
+                icon={<Trash2 size={15} />}
+                onClick={() => setConfirmDeleteOpen(true)}
+                className="w-full sm:w-auto min-h-[40px]"
+              >
+                Eliminar orden
+              </Button>
+            )}
           </div>
         </div>
 
@@ -382,7 +658,7 @@ export default function OrdenPage() {
             <div className="mt-1"><Badge variant={pagoBadgeVariant}>{pagoLabel}</Badge></div>
           </div>
           <div className="om-surface-alt px-3 py-2.5">
-            <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">Total</span>
+            <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">Total actual</span>
             <strong className="block text-base font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5">
               {fmtMoney(r.costo_total)}
             </strong>
@@ -400,20 +676,20 @@ export default function OrdenPage() {
           <OrderProgressBar estado={r.estado} forClient={!staff} />
         </div>
 
-        {/* Siguiente paso claro para el usuario */}
-        {!closed && nextPendingTab && (
+        {/* Siguiente paso claro */}
+        {guide && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-[#FDF2F2] dark:bg-[#C81E2B]/15 border border-[#F5C2C7] dark:border-[#C81E2B]/35">
             <p className="text-xs sm:text-sm text-slate-800 dark:text-slate-100">
               <span className="font-bold text-[#A11520] dark:text-red-300">Siguiente paso: </span>
-              Completar la etapa de <strong>{nextPendingTab[1]}</strong>.
+              {guide.text}
             </p>
-            {tab !== nextPendingTab[0] && (
+            {guide.targetTab && tab !== guide.targetTab && (
               <button
                 type="button"
-                onClick={() => setTab(nextPendingTab[0])}
-                className="inline-flex items-center gap-1 text-xs font-bold text-[#C81E2B] dark:text-red-300 hover:underline"
+                onClick={() => setTab(guide.targetTab!)}
+                className="inline-flex items-center gap-1 text-xs font-bold text-[#C81E2B] dark:text-red-300 hover:underline shrink-0"
               >
-                Ir a {nextPendingTab[1]} <ArrowRight size={13} />
+                {guide.actionLabel} <ArrowRight size={13} />
               </button>
             )}
           </div>
@@ -426,13 +702,13 @@ export default function OrdenPage() {
         )}
       </section>
 
-      {/* Opciones administrativas plegables para no estorbar en móvil */}
+      {/* Opciones administrativas plegables */}
       {(canWork || (isAdmin && !closed)) && (
         <details className="gm-card-d rounded-2xl overflow-hidden group">
           <summary className="flex items-center justify-between px-4 py-3 text-sm font-bold cursor-pointer select-none list-none">
             <span className="flex items-center gap-2">
               <Wrench size={14} className="text-gm-red" />
-              Entrega, mecánicos y enlace
+              Fecha estimada, mecánicos y enlace cliente
             </span>
             <ChevronDown size={16} className="transition-transform group-open:rotate-180 opacity-60" />
           </summary>
@@ -459,7 +735,7 @@ export default function OrdenPage() {
                   );
                 }}
               >
-                <label className="text-sm font-medium block">
+                <label className="text-sm font-medium block min-w-0">
                   Fecha entrega
                   <input
                     type="date"
@@ -469,7 +745,7 @@ export default function OrdenPage() {
                     className="gm-input-d block w-full mt-1 min-h-[44px]"
                   />
                 </label>
-                <label className="text-sm font-medium block">
+                <label className="text-sm font-medium block min-w-0">
                   Horas
                   <input
                     type="number"
@@ -505,7 +781,7 @@ export default function OrdenPage() {
                     );
                   }}
                 >
-                  <label className="text-sm font-medium block">
+                  <label className="text-sm font-medium block min-w-0">
                     Mecánico
                     <select
                       name="mecanico"
@@ -521,7 +797,7 @@ export default function OrdenPage() {
                       ))}
                     </select>
                   </label>
-                  <label className="text-sm font-medium block">
+                  <label className="text-sm font-medium block min-w-0">
                     Rol
                     <select name="rol_orden" className="gm-input-d block w-full mt-1 min-h-[44px]" defaultValue="PRINCIPAL">
                       <option value="PRINCIPAL">Principal</option>
@@ -601,23 +877,23 @@ export default function OrdenPage() {
         </details>
       )}
 
-      {/* Pestañas de etapas numeradas — scroll horizontal táctil */}
+      {/* 4 fases claras (caben completas en móvil sin perderse) */}
       <nav
-        className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 no-scrollbar"
-        aria-label="Etapas de la orden"
+        className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+        aria-label="Fases de la orden"
       >
         {TABS.map(([key, label], idx) => {
           const active = tab === key;
-          const isDone = doneSteps[key];
+          const isDone = doneTabs[key];
           return (
             <button
               key={key}
               type="button"
               aria-current={active ? 'step' : undefined}
               onClick={() => setTab(key)}
-              className={`inline-flex items-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap border transition-colors shrink-0 ${
+              className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold border transition-colors ${
                 active
-                  ? 'bg-[#C81E2B] !text-white border-[#C81E2B]'
+                  ? 'bg-[#C81E2B] !text-white border-[#C81E2B] shadow-sm'
                   : isDone
                     ? 'bg-emerald-50/70 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200 hover:border-emerald-400'
                     : 'bg-white dark:bg-[#161B24] border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-white/25'
@@ -634,129 +910,143 @@ export default function OrdenPage() {
                   {idx + 1}.
                 </span>
               )}
-              {label}
+              <span>{label}</span>
             </button>
           );
         })}
       </nav>
 
-      {/* 1. RECEPCIÓN */}
-      {tab === 'recepcion' && (
-        <Card title="Recepción">
-          <p className={`text-xs font-semibold ${rec?.completa ? 'text-emerald-600' : 'text-amber-600'}`}>
-            {rec
-              ? rec.completa
-                ? 'Completa'
-                : `Falta: ${rec.faltantes.join(', ')}`
-              : 'Pendiente de registro'}
-          </p>
-
-          {reception && !closed && r.estado === 0 ? (
-            <form
-              key={rec?.id_recepcion ?? 'new'}
-              className="space-y-4"
-              onSubmit={e => {
-                e.preventDefault();
-                const formData = new FormData(e.currentTarget);
-                const v = Object.fromEntries(formData) as Record<string, string>;
-                const sinDanos = formData.get('sin_danos_previos') === 'on';
-                const payload = buildRecepcionPayload({
-                  isUpdate: Boolean(rec),
-                  isAdmin,
-                  orderId,
-                  idVehiculo: r.id_vehiculo,
-                  ordenIdEncargado: r.id_encargado,
-                  formValues: v,
-                  sinDanosPrevios: sinDanos,
-                  draft: recDraft,
-                });
-                run(
-                  () => (rec ? tallerApi.actualizarRecepcion(rec.id_recepcion, payload) : tallerApi.recepcion(payload)),
-                  'Recepción guardada',
-                );
-              }}
-            >
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Field
-                  name="kilometraje"
-                  label="Kilometraje"
-                  type="number"
-                  min={0}
-                  required
-                  defaultValue={rec?.kilometraje ?? r.kilometraje ?? 0}
-                />
-                <label className="block text-sm font-medium">
-                  Combustible
-                  <select
-                    name="nivel_combustible"
-                    className="gm-input-d block w-full mt-1 min-h-[44px]"
-                    defaultValue={rec?.nivel_combustible ?? '1/2'}
-                  >
-                    {['Vacío', '1/4', '1/2', '3/4', 'Lleno'].map(x => (
-                      <option key={x}>{x}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-
-              <Field name="danos_previos" label="Daños previos" defaultValue={rec?.danos_previos ?? ''} />
-
-              <label className="inline-flex items-center gap-2.5 text-sm min-h-[36px]">
-                <input
-                  type="checkbox"
-                  name="sin_danos_previos"
-                  className="w-4 h-4 accent-red-600"
-                  defaultChecked={Boolean((rec as { sin_danos_previos?: boolean } | undefined)?.sin_danos_previos)}
-                />
-                Sin daños previos visibles
-              </label>
-
-              <Field name="observaciones" label="Observaciones" defaultValue={rec?.observaciones ?? ''} />
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {FOTOS_RECEPCION.map(([key, label]) => (
-                  <Foto
-                    key={key}
-                    label={label}
-                    value={recDraft[key]}
-                    disabled={busy}
-                    endpoint={`/recepciones/fotos?tipo=${key.replace('foto_', '')}`}
-                    onChange={url => setRecDraft(p => ({ ...p, [key]: url }))}
-                  />
-                ))}
-              </div>
-
-              <Firma
-                value={recDraft.firma_cliente}
-                disabled={busy}
-                onChange={url => setRecDraft(p => ({ ...p, firma_cliente: url }))}
-              />
-
-              <Button type="submit" loading={busy} className="w-full sm:w-auto min-h-[44px]">
-                Guardar recepción
-              </Button>
-            </form>
-          ) : (
-            rec && (
-              <div className="space-y-3 text-sm">
-                <p>
-                  Km: <strong>{rec.kilometraje}</strong> · Combustible: <strong>{rec.nivel_combustible}</strong>
-                </p>
+      {/* ═══════════════════════════════════════════
+          FASE 1: INGRESO (Recepción + Diagnóstico)
+         ═══════════════════════════════════════════ */}
+      {tab === 'ingreso' && (
+        <div className="space-y-4">
+          {/* Recepción */}
+          {receptionReady && rec ? (
+            <details className="gm-card-d rounded-2xl overflow-hidden group">
+              <summary className="flex items-center justify-between gap-2 px-4 py-3.5 cursor-pointer select-none list-none">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-6 h-6 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                    <Check size={14} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold">Recepción completa</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                      {rec.kilometraje.toLocaleString('es-EC')} km · Combustible: {rec.nivel_combustible}
+                    </p>
+                  </div>
+                </div>
+                <ChevronDown size={16} className="transition-transform group-open:rotate-180 opacity-60 shrink-0" />
+              </summary>
+              <div className="px-4 pb-4 pt-2 space-y-3 border-t border-slate-200/70 dark:border-white/10 text-sm">
                 {(rec.danos_previos || rec.observaciones) && (
                   <p className="opacity-80">{[rec.danos_previos, rec.observaciones].filter(Boolean).join(' · ')}</p>
                 )}
                 <ImageList data={FOTOS_RECEPCION.map(([key]) => rec[key] ?? '')} />
                 <ImageList data={rec.firma_cliente} />
               </div>
-            )
-          )}
-        </Card>
-      )}
+            </details>
+          ) : (
+            <Card
+              title="1. Recepción del vehículo"
+              subtitle={
+                rec
+                  ? `Falta completar: ${rec.faltantes.join(', ')}`
+                  : 'Registra las 4 fotos del estado inicial y la firma del cliente.'
+              }
+            >
+              {reception && !closed && r.estado === 0 ? (
+                <form
+                  key={rec?.id_recepcion ?? 'new'}
+                  className="space-y-4"
+                  onSubmit={e => {
+                    e.preventDefault();
+                    const formData = new FormData(e.currentTarget);
+                    const v = Object.fromEntries(formData) as Record<string, string>;
+                    const sinDanos = formData.get('sin_danos_previos') === 'on';
+                    const payload = buildRecepcionPayload({
+                      isUpdate: Boolean(rec),
+                      isAdmin,
+                      orderId,
+                      idVehiculo: r.id_vehiculo,
+                      ordenIdEncargado: r.id_encargado,
+                      formValues: v,
+                      sinDanosPrevios: sinDanos,
+                      draft: recDraft,
+                    });
+                    run(
+                      () => (rec ? tallerApi.actualizarRecepcion(rec.id_recepcion, payload) : tallerApi.recepcion(payload)),
+                      'Recepción guardada',
+                    );
+                  }}
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Field
+                      name="kilometraje"
+                      label="Kilometraje"
+                      type="number"
+                      min={0}
+                      required
+                      defaultValue={rec?.kilometraje ?? r.kilometraje ?? 0}
+                    />
+                    <label className="block text-sm font-medium min-w-0">
+                      Combustible
+                      <select
+                        name="nivel_combustible"
+                        className="gm-input-d block w-full mt-1 min-h-[44px]"
+                        defaultValue={rec?.nivel_combustible ?? '1/2'}
+                      >
+                        {['Vacío', '1/4', '1/2', '3/4', 'Lleno'].map(x => (
+                          <option key={x}>{x}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
 
-      {/* 2. DIAGNÓSTICO */}
-      {tab === 'diagnostico' && (
-        <div className="space-y-4">
-          {/* Control de aceite de motor del vehículo */}
+                  <Field name="danos_previos" label="Daños previos" defaultValue={rec?.danos_previos ?? ''} />
+
+                  <label className="inline-flex items-center gap-2.5 text-sm min-h-[36px]">
+                    <input
+                      type="checkbox"
+                      name="sin_danos_previos"
+                      className="w-4 h-4 accent-red-600"
+                      defaultChecked={Boolean((rec as { sin_danos_previos?: boolean } | undefined)?.sin_danos_previos)}
+                    />
+                    Sin daños previos visibles
+                  </label>
+
+                  <Field name="observaciones" label="Observaciones" defaultValue={rec?.observaciones ?? ''} />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {FOTOS_RECEPCION.map(([key, label]) => (
+                      <Foto
+                        key={key}
+                        label={label}
+                        value={recDraft[key]}
+                        disabled={busy}
+                        endpoint={`/recepciones/fotos?tipo=${key.replace('foto_', '')}`}
+                        onChange={url => setRecDraft(p => ({ ...p, [key]: url }))}
+                      />
+                    ))}
+                  </div>
+
+                  <Firma
+                    value={recDraft.firma_cliente}
+                    disabled={busy}
+                    onChange={url => setRecDraft(p => ({ ...p, firma_cliente: url }))}
+                  />
+
+                  <Button type="submit" loading={busy} className="w-full sm:w-auto min-h-[44px]">
+                    Guardar recepción
+                  </Button>
+                </form>
+              ) : (
+                <p className="text-sm text-slate-500">Recepción pendiente de registro por el taller.</p>
+              )}
+            </Card>
+          )}
+
+          {/* Control de aceite */}
           <MantenimientoPredictivoSimple
             idVehiculo={r.id_vehiculo}
             placa={r.placa}
@@ -766,10 +1056,16 @@ export default function OrdenPage() {
             onAgregarSugerencia={canWork && r.estado < 2 && receptionReady ? agregarSugerenciaDiagnostico : undefined}
           />
 
+          {/* Diagnóstico */}
           {canWork && r.estado < 2 && (
-            <Card title="Registrar diagnóstico">
+            <Card
+              title="2. Diagnóstico técnico"
+              subtitle="Anota qué se encontró en el vehículo antes o durante la revisión."
+            >
               {!receptionReady ? (
-                <p className="text-sm opacity-70">Completa la recepción primero.</p>
+                <p className="text-sm text-amber-700 dark:text-amber-300">
+                  Completa primero la recepción de arriba (fotos y firma) para habilitar el diagnóstico.
+                </p>
               ) : (
                 <form
                   className="space-y-4"
@@ -825,7 +1121,7 @@ export default function OrdenPage() {
                             key={opt.value}
                             type="button"
                             onClick={() => setDiagOrigen(opt.value)}
-                            className={`min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-bold border transition-all ${
+                            className={`min-h-[42px] px-2 py-2 rounded-xl text-xs font-bold border transition-all ${
                               active
                                 ? 'bg-gm-red text-white border-gm-red'
                                 : 'border-slate-300 dark:border-white/15 bg-white dark:bg-white/[0.03] opacity-80 hover:opacity-100'
@@ -843,9 +1139,9 @@ export default function OrdenPage() {
                     <textarea
                       value={diagObs}
                       onChange={e => setDiagObs(e.target.value)}
-                      placeholder="Describe fallas detectadas, ruidos, fugas o trabajos recomendados…"
+                      placeholder="Describe fallas detectadas, ruidos, fugas o trabajos necesarios…"
                       className="gm-input-d block w-full mt-1"
-                      rows={4}
+                      rows={3}
                       required={diagOrigen === 'CRITERIO_TECNICO'}
                     />
                   </label>
@@ -854,7 +1150,7 @@ export default function OrdenPage() {
                     <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] p-3.5 space-y-3">
                       <span className="block text-xs font-bold uppercase tracking-wider opacity-70">Datos del escáner</span>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <label className="block text-sm font-medium">
+                        <label className="block text-sm font-medium min-w-0">
                           Escáner (opcional)
                           <input
                             value={diagEscaner}
@@ -863,7 +1159,7 @@ export default function OrdenPage() {
                             className="gm-input-d block w-full mt-1 min-h-[44px]"
                           />
                         </label>
-                        <label className="block text-sm font-medium">
+                        <label className="block text-sm font-medium min-w-0">
                           Códigos de falla (DTC)
                           <input
                             value={diagDtc}
@@ -880,14 +1176,14 @@ export default function OrdenPage() {
                           onChange={e => setDiagLectura(e.target.value)}
                           placeholder="Qué arrojó el escáner y su interpretación…"
                           className="gm-input-d block w-full mt-1"
-                          rows={3}
+                          rows={2}
                         />
                       </label>
                     </div>
                   )}
 
                   <Foto
-                    label="Foto o reporte PDF"
+                    label="Foto o reporte PDF (opcional)"
                     value={diagFoto}
                     onChange={setDiagFoto}
                     endpoint="/diagnosticos/fotos-evidencia?sistema=GENERAL"
@@ -903,306 +1199,244 @@ export default function OrdenPage() {
             </Card>
           )}
 
-          <Card title="Historial de diagnósticos">
-            {!flow.diagnosticos.length && <p className="text-sm opacity-60">Sin diagnósticos registrados.</p>}
-            {flow.diagnosticos.map(d => (
-              <article key={d.id_diagnostico} className="border border-slate-200 dark:border-white/10 rounded-xl p-3.5 space-y-2 text-sm">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs opacity-70">
-                  <span>{fmtDate(d.fecha)}</span>
-                  <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-white/10 font-semibold">
-                    {ORIGEN_LABEL[d.origen_diagnostico] ?? d.origen_diagnostico}
-                  </span>
-                </div>
-                {d.observaciones_generales && (
-                  <p className="whitespace-pre-line leading-relaxed">{d.observaciones_generales}</p>
-                )}
-                {(d.escaner_utilizado || d.codigos_dtc || d.descripcion_escaner) && (
-                  <div className="rounded-lg bg-slate-100/70 dark:bg-white/[0.03] p-2.5 text-xs space-y-1">
-                    {(d.escaner_utilizado || d.codigos_dtc) && (
-                      <p className="font-semibold">
-                        {d.escaner_utilizado ? `Escáner: ${d.escaner_utilizado}` : 'Escáner'}
-                        {d.codigos_dtc ? ` · Códigos: ${d.codigos_dtc}` : ''}
-                      </p>
-                    )}
-                    {d.descripcion_escaner && <p className="opacity-85 whitespace-pre-line">{d.descripcion_escaner}</p>}
+          {!!flow.diagnosticos.length && (
+            <Card title="Diagnósticos registrados">
+              {flow.diagnosticos.map(d => (
+                <article key={d.id_diagnostico} className="border border-slate-200 dark:border-white/10 rounded-xl p-3.5 space-y-2 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs opacity-70">
+                    <span>{fmtDate(d.fecha)}</span>
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-white/10 font-semibold">
+                      {ORIGEN_LABEL[d.origen_diagnostico] ?? d.origen_diagnostico}
+                    </span>
                   </div>
-                )}
-                <ImageList data={d.fotos_problemas} />
-              </article>
-            ))}
-          </Card>
+                  {d.observaciones_generales && (
+                    <p className="whitespace-pre-line leading-relaxed">{d.observaciones_generales}</p>
+                  )}
+                  {(d.escaner_utilizado || d.codigos_dtc || d.descripcion_escaner) && (
+                    <div className="rounded-lg bg-slate-100/70 dark:bg-white/[0.03] p-2.5 text-xs space-y-1">
+                      {(d.escaner_utilizado || d.codigos_dtc) && (
+                        <p className="font-semibold">
+                          {d.escaner_utilizado ? `Escáner: ${d.escaner_utilizado}` : 'Escáner'}
+                          {d.codigos_dtc ? ` · Códigos: ${d.codigos_dtc}` : ''}
+                        </p>
+                      )}
+                      {d.descripcion_escaner && <p className="opacity-85 whitespace-pre-line">{d.descripcion_escaner}</p>}
+                    </div>
+                  )}
+                  <ImageList data={d.fotos_problemas} />
+                </article>
+              ))}
+            </Card>
+          )}
         </div>
       )}
 
-      {/* 3. PRESUPUESTO */}
-      {tab === 'presupuesto' && (
+      {/* ═══════════════════════════════════════════
+          FASE 2: TRABAJO (Avances, Repuestos, Tareas)
+         ═══════════════════════════════════════════ */}
+      {tab === 'trabajo' && (
         <div className="space-y-4">
-          {!flow.presupuestos.length && (
-            <Card title="Presupuestos">
-              <p className="text-sm opacity-60">Sin presupuestos.</p>
+          {!receptionReady || !hasDiag ? (
+            <Card title="Antes de trabajar">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-slate-600 dark:text-slate-300">
+                  {!receptionReady
+                    ? 'Completa primero la recepción del vehículo (fotos y firma).'
+                    : 'Registra el diagnóstico inicial antes de anotar avances o repuestos.'}
+                </p>
+                <Button type="button" onClick={() => setTab('ingreso')}>
+                  Ir a Ingreso
+                </Button>
+              </div>
             </Card>
-          )}
+          ) : null}
 
-          {flow.presupuestos.map(p => (
-            <Card key={p.id_presupuesto} title={`${p.numero_presupuesto} · ${p.estado}`}>
-              {/* Vista móvil en tarjetas */}
-              <div className="space-y-2 sm:hidden">
-                {p.items.map(item => (
-                  <div key={item.id_item} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 space-y-1 text-sm">
-                    <div className="flex items-start justify-between gap-2">
-                      <label className="flex items-start gap-2 font-semibold">
-                        {canAnswer && p.estado === 'ENVIADO' && (
-                          <input
-                            type="checkbox"
-                            className="mt-1 w-4 h-4 accent-red-600"
-                            aria-label={`Aprobar ${item.descripcion}`}
-                            checked={approved.includes(item.id_item)}
-                            onChange={e =>
-                              setApproved(ids =>
-                                e.target.checked ? [...ids, item.id_item] : ids.filter(x => x !== item.id_item),
-                              )
-                            }
-                          />
-                        )}
-                        <span>{item.descripcion}</span>
-                      </label>
-                      <strong className="shrink-0">{fmtMoney(item.subtotal)}</strong>
-                    </div>
-                    <p className="text-xs opacity-65">
-                      {item.cantidad} × {fmtMoney(item.precio_unitario)} · {item.estado_aprobacion}
-                    </p>
+          {/* Avances del trabajo: disponible apenas hay recepción y diagnóstico, sin obligar a cerrar presupuesto antes */}
+          <Card
+            title="Avances del trabajo"
+            subtitle="Registra lo que vas haciendo, horas trabajadas y fotos de evidencia (no hace falta cerrar el presupuesto antes)."
+          >
+            {!flow.bitacoras.length && <p className="text-sm opacity-60">Todavía no hay avances registrados.</p>}
+            {flow.bitacoras.map(log => (
+              <article key={log.id_bitacora} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 space-y-2 text-sm">
+                <p className="text-xs opacity-65">
+                  {fmtDate(log.fecha)} · {log.horas_trabajadas} h
+                  {log.nombre_mecanico ? ` · ${log.nombre_mecanico}` : ''}
+                </p>
+                <p>{log.descripcion_trabajo}</p>
+                <ImageList data={log.fotos_evidencia} />
+              </article>
+            ))}
+
+            {canWork && receptionReady && hasDiag && (
+              <form
+                className="space-y-3 pt-2 border-t border-slate-200/70 dark:border-white/10"
+                onSubmit={e => {
+                  e.preventDefault();
+                  const form = e.currentTarget;
+                  const v = values(form);
+                  run(
+                    () =>
+                      tallerApi.bitacora({
+                        id_registro: orderId,
+                        descripcion_trabajo: v.descripcion,
+                        horas_trabajadas: Number(v.horas),
+                        fotos_evidencia: trabajoFoto || null,
+                      }),
+                    'Avance guardado',
+                  ).then(ok => {
+                    if (ok) {
+                      form.reset();
+                      setTrabajoFoto('');
+                    }
+                  });
+                }}
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2">
+                    <Field name="descripcion" label="¿Qué trabajo se realizó?" placeholder="Ej. Cambio de pastillas delanteras y purgado" required />
+                  </div>
+                  <Field name="horas" label="Horas" type="number" min={0} step={0.25} required defaultValue={1} />
+                </div>
+                <Foto
+                  label="Foto del trabajo (opcional)"
+                  endpoint="/reparaciones/fotos?tipo=avance"
+                  value={trabajoFoto}
+                  onChange={setTrabajoFoto}
+                  disabled={busy}
+                />
+                <Button type="submit" loading={busy} className="w-full sm:w-auto min-h-[44px]">
+                  Guardar avance
+                </Button>
+              </form>
+            )}
+          </Card>
+
+          {/* Repuestos del trabajo y bodega */}
+          <Card
+            title="Repuestos del trabajo"
+            subtitle="Los repuestos se administran en Presupuesto (siempre editable antes del cobro) y se retiran aquí de bodega."
+            action={
+              canEditBudget && receptionReady && hasDiag ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  icon={<Pencil size={14} />}
+                  onClick={() => abrirEditorPresupuesto(budget, 'REPUESTO')}
+                >
+                  {budget && budget.estado !== 'RECHAZADO' ? 'Editar repuestos' : 'Agregar repuestos'}
+                </Button>
+              ) : undefined
+            }
+          >
+            {!approvedBudget && (
+              <div className="rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+                <span className="flex items-center gap-2">
+                  <AlertCircle size={15} className="shrink-0" />
+                  Para retirar repuestos de bodega, agrégalos en Presupuesto y pulsa "Guardar y aprobar" (puedes seguir editándolos después).
+                </span>
+                {canEditBudget && receptionReady && hasDiag && (
+                  <button
+                    type="button"
+                    onClick={() => abrirEditorPresupuesto(budget, 'REPUESTO')}
+                    className="font-bold underline shrink-0"
+                  >
+                    Agregar ahora
+                  </button>
+                )}
+              </div>
+            )}
+
+            {consume && !closed && (
+              <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
+                {approvedBudget && (
+                  <Button
+                    loading={busy}
+                    className="w-full sm:w-auto min-h-[42px]"
+                    onClick={() => run(() => tallerApi.reservar(budget!.id_presupuesto), 'Repuestos reservados')}
+                  >
+                    Reservar repuestos aprobados
+                  </Button>
+                )}
+                {isAdmin && approvedBudget && (
+                  <Link
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-xl border border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-400 text-xs font-bold hover:bg-orange-500/20"
+                    to={`/inventario/escaneo?orden=${orderId}&tipo=salida`}
+                  >
+                    <ScanBarcode size={15} /> Escanear salida
+                  </Link>
+                )}
+                {isAdmin && (
+                  <Link
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-xl border border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-400 text-xs font-bold hover:bg-sky-500/20"
+                    to={`/inventario/escaneo?orden=${orderId}&tipo=devolucion`}
+                  >
+                    <RotateCcw size={14} /> Devolver a bodega
+                  </Link>
+                )}
+              </div>
+            )}
+
+            {!flow.reservas.length && !flow.repuestos_consumidos?.length && (
+              <p className="text-sm opacity-60">Aún no hay repuestos reservados ni retirados para esta orden.</p>
+            )}
+
+            {flow.reservas.map(res => (
+              <div
+                key={res.id_reserva}
+                className="border border-slate-200 dark:border-white/10 rounded-xl p-3 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2.5"
+              >
+                <p className="text-sm">
+                  <strong>{res.producto_nombre || res.nombre_producto || `Producto #${res.id_producto}`}</strong> · {res.cantidad} u. ·{' '}
+                  <span className="font-semibold">
+                    {res.estado === 'RESERVADO' ? 'Reservado' : res.estado === 'RETIRADO' ? 'Retirado' : 'Liberado'}
+                  </span>
+                </p>
+                {res.estado === 'RESERVADO' && !closed && (
+                  <div className="flex flex-wrap gap-2">
+                    {consume && (
+                      <Button
+                        disabled={busy}
+                        className="flex-1 sm:flex-none min-h-[40px]"
+                        onClick={() => run(() => tallerApi.retirar(res.id_reserva), 'Repuesto retirado')}
+                      >
+                        Retirar de bodega
+                      </Button>
+                    )}
+                    {isAdmin && (
+                      <Button
+                        variant="secondary"
+                        disabled={busy}
+                        className="flex-1 sm:flex-none min-h-[40px]"
+                        onClick={() => run(() => tallerApi.liberar(res.id_reserva), 'Reserva liberada')}
+                      >
+                        Liberar
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+
+            {!!flow.repuestos_consumidos?.length && (
+              <div className="border-t border-slate-200/70 dark:border-white/10 pt-3 space-y-1.5">
+                <p className="text-xs font-bold uppercase opacity-60">Retirados en esta orden</p>
+                {flow.repuestos_consumidos.map(rc => (
+                  <div key={rc.id_producto} className="flex justify-between text-sm">
+                    <span>
+                      {rc.nombre} ({rc.cantidad_consumida} {rc.unidad_medida ?? 'u.'})
+                    </span>
+                    <strong>{fmtMoney(rc.subtotal_estimado)}</strong>
                   </div>
                 ))}
               </div>
+            )}
+          </Card>
 
-              {/* Vista escritorio en tabla */}
-              <div className="hidden sm:block overflow-x-auto">
-                <table className="gm-table-d">
-                  <thead>
-                    <tr>
-                      <th>Concepto</th>
-                      <th>Cant.</th>
-                      <th>Precio</th>
-                      <th>Subtotal</th>
-                      <th>Estado</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {p.items.map(item => (
-                      <tr key={item.id_item}>
-                        <td>
-                          {canAnswer && p.estado === 'ENVIADO' && (
-                            <input
-                              type="checkbox"
-                              className="mr-2 accent-red-600"
-                              aria-label={`Aprobar ${item.descripcion}`}
-                              checked={approved.includes(item.id_item)}
-                              onChange={e =>
-                                setApproved(ids =>
-                                  e.target.checked ? [...ids, item.id_item] : ids.filter(x => x !== item.id_item),
-                                )
-                              }
-                            />
-                          )}
-                          {item.descripcion}
-                        </td>
-                        <td>{item.cantidad}</td>
-                        <td>{fmtMoney(item.precio_unitario)}</td>
-                        <td>{fmtMoney(item.subtotal)}</td>
-                        <td>{item.estado_aprobacion}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <p className="text-sm">
-                Total: <strong>{fmtMoney(p.total_presupuestado)}</strong> · Aprobado:{' '}
-                <strong>{fmtMoney(p.total_aprobado)}</strong>
-              </p>
-              {p.observaciones && <p className="text-xs opacity-75">{p.observaciones}</p>}
-
-              {isAdmin && p.estado === 'BORRADOR' && !closed && (
-                <Button
-                  loading={busy}
-                  className="w-full sm:w-auto min-h-[44px]"
-                  onClick={() => run(() => tallerApi.enviar(p.id_presupuesto), 'Presupuesto enviado')}
-                >
-                  Enviar al cliente
-                </Button>
-              )}
-
-              {canAnswer && p.estado === 'ENVIADO' && !closed && (
-                <div className="flex flex-col sm:flex-row flex-wrap gap-2">
-                  <Button disabled={busy} className="min-h-[44px]" onClick={() => decide(p, 'APROBADO_TOTAL')}>
-                    Aprobar todo
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    className="min-h-[44px]"
-                    disabled={busy || !approved.some(itemId => p.items.some(i => i.id_item === itemId))}
-                    onClick={() => decide(p, 'APROBADO_PARCIAL')}
-                  >
-                    Aprobar seleccionados
-                  </Button>
-                  <Button variant="danger" className="min-h-[44px]" disabled={busy} onClick={() => decide(p, 'RECHAZADO')}>
-                    Rechazar
-                  </Button>
-                </div>
-              )}
-            </Card>
-          ))}
-
-          {isAdmin && !closed && (!budget || budget.estado === 'RECHAZADO') && (
-            <Card title="Nuevo presupuesto">
-              {!flow.diagnosticos.length ? (
-                <p className="text-sm opacity-70">Registra el diagnóstico primero.</p>
-              ) : (
-                <form
-                  className="space-y-4"
-                  onSubmit={e => {
-                    e.preventDefault();
-                    const v = values(e.currentTarget);
-                    run(
-                      () =>
-                        tallerApi.presupuesto({
-                          id_registro: orderId,
-                          id_vehiculo: r.id_vehiculo,
-                          id_diagnostico: flow.diagnosticos[0]?.id_diagnostico,
-                          id_usuario: r.id_cliente,
-                          descuento: Number(v.descuento),
-                          costo_diagnostico: Number(v.costo_diagnostico),
-                          observaciones: v.observaciones,
-                          items,
-                        }),
-                      'Presupuesto creado',
-                    );
-                  }}
-                >
-                  {items.map((item, i) => (
-                    <div key={i} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 space-y-2.5">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <label className="text-sm font-medium block">
-                          Tipo
-                          <select
-                            className="gm-input-d block w-full mt-1 min-h-[44px]"
-                            value={item.tipo_item}
-                            onChange={e => setItems(old => old.map((x, n) => (n === i ? { ...draft(), tipo_item: e.target.value } : x)))}
-                          >
-                            <option value="MANO_OBRA">Mano de obra</option>
-                            <option value="REPUESTO">Repuesto</option>
-                          </select>
-                        </label>
-                        {item.tipo_item === 'REPUESTO' && (
-                          <label className="text-sm font-medium block">
-                            Producto
-                            <select
-                              className="gm-input-d block w-full mt-1 min-h-[44px]"
-                              value={item.id_producto ?? ''}
-                              onChange={e => {
-                                const p = productos.find(prod => prod.id_producto === Number(e.target.value));
-                                setItems(old =>
-                                  old.map((x, n) =>
-                                    n === i
-                                      ? { ...x, id_producto: p?.id_producto, descripcion: p?.nombre ?? '', precio_unitario: p?.pvp ?? 0 }
-                                      : x,
-                                  ),
-                                );
-                              }}
-                            >
-                              <option value="">Externo / manual</option>
-                              {productos
-                                .filter(p => p.activo !== false)
-                                .map(p => (
-                                  <option key={p.id_producto} value={p.id_producto}>
-                                    {p.nombre} · Disp. {p.stock_disponible ?? Math.max(0, p.stock - (p.stock_reservado ?? 0))}
-                                  </option>
-                                ))}
-                            </select>
-                          </label>
-                        )}
-                      </div>
-
-                      <label className="text-sm font-medium block">
-                        Descripción
-                        <input
-                          required
-                          className="gm-input-d block w-full mt-1 min-h-[44px]"
-                          value={item.descripcion}
-                          onChange={e => setItems(old => old.map((x, n) => (n === i ? { ...x, descripcion: e.target.value } : x)))}
-                        />
-                      </label>
-
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <label className="text-sm font-medium block">
-                          Cantidad
-                          <input
-                            type="number"
-                            required
-                            min={item.id_producto ? 1 : 0.01}
-                            step={item.id_producto ? 1 : 0.01}
-                            className="gm-input-d block w-full mt-1 min-h-[44px]"
-                            value={item.cantidad}
-                            onChange={e => setItems(old => old.map((x, n) => (n === i ? { ...x, cantidad: Number(e.target.value) } : x)))}
-                          />
-                        </label>
-                        <label className="text-sm font-medium block">
-                          Precio
-                          <input
-                            type="number"
-                            required
-                            min={0}
-                            step="0.01"
-                            className="gm-input-d block w-full mt-1 min-h-[44px]"
-                            value={item.precio_unitario}
-                            onChange={e =>
-                              setItems(old => old.map((x, n) => (n === i ? { ...x, precio_unitario: Number(e.target.value) } : x)))
-                            }
-                          />
-                        </label>
-                      </div>
-
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={items.length === 1}
-                        onClick={() => setItems(old => old.filter((_, n) => n !== i))}
-                      >
-                        Quitar
-                      </Button>
-                    </div>
-                  ))}
-
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Button type="button" variant="secondary" onClick={() => setItems(old => [...old, draft()])}>
-                      Agregar concepto
-                    </Button>
-                    <p className="text-sm font-bold">
-                      Subtotal: {fmtMoney(items.reduce((s, x) => s + x.cantidad * x.precio_unitario, 0))}
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Field name="descuento" label="Descuento" type="number" min={0} step={0.01} defaultValue={0} />
-                    <Field name="costo_diagnostico" label="Costo diagnóstico" type="number" min={0} step={0.01} defaultValue={0} />
-                  </div>
-                  <Field name="observaciones" label="Observaciones" />
-
-                  <Button type="submit" loading={busy} className="w-full sm:w-auto min-h-[44px]">
-                    Guardar presupuesto
-                  </Button>
-                </form>
-              )}
-            </Card>
-          )}
-        </div>
-      )}
-
-      {/* 4. REPARACIÓN */}
-      {tab === 'reparacion' && (
-        <div className="space-y-4">
-          <Card title="Tareas">
-            {!flow.trabajos?.length && <p className="text-sm opacity-60">Sin tareas.</p>}
+          {/* Tareas checklist */}
+          <Card title="Lista de tareas" subtitle="Opcional: divide el trabajo en tareas puntuales para seguir el avance.">
+            {!flow.trabajos?.length && <p className="text-sm opacity-60">Sin tareas registradas.</p>}
             {flow.trabajos?.map(t => (
               <div
                 key={t.id_trabajo}
@@ -1225,10 +1459,10 @@ export default function OrdenPage() {
                         run(() => tallerApi.actualizarTrabajo(orderId, t.id_trabajo, { estado: e.target.value }), 'Estado actualizado')
                       }
                     >
-                      <option value="PENDIENTE">PENDIENTE</option>
-                      <option value="EN_PROCESO">EN_PROCESO</option>
-                      <option value="COMPLETADO">COMPLETADO</option>
-                      <option value="CANCELADO">CANCELADO</option>
+                      <option value="PENDIENTE">Pendiente</option>
+                      <option value="EN_PROCESO">En proceso</option>
+                      <option value="COMPLETADO">Completado</option>
+                      <option value="CANCELADO">Cancelado</option>
                     </select>
                   ) : (
                     <span className="text-xs font-bold">{t.estado}</span>
@@ -1272,21 +1506,21 @@ export default function OrdenPage() {
                   });
                 }}
               >
-                <Field name="titulo" label="Tarea" required />
-                <Field name="descripcion" label="Detalle" />
-                <label className="text-sm font-medium block">
+                <Field name="titulo" label="Tarea" placeholder="Ej. Revisar frenos traseros" required />
+                <Field name="descripcion" label="Detalle (opcional)" />
+                <label className="text-sm font-medium block min-w-0">
                   Tipo
                   <select name="tipo" className="gm-input-d block w-full mt-1 min-h-[44px]">
-                    <option value="SOLICITADO">SOLICITADO</option>
-                    <option value="ADICIONAL">ADICIONAL</option>
-                    <option value="DIAGNOSTICO">DIAGNOSTICO</option>
+                    <option value="SOLICITADO">Solicitado</option>
+                    <option value="ADICIONAL">Adicional</option>
+                    <option value="DIAGNOSTICO">Diagnóstico</option>
                   </select>
                 </label>
                 <div className="flex gap-2 items-end">
-                  <div className="flex-1">
+                  <div className="flex-1 min-w-0">
                     <Field name="horas" label="Horas" type="number" min={0.5} step={0.5} />
                   </div>
-                  <Button type="submit" loading={busy} className="min-h-[44px]">
+                  <Button type="submit" loading={busy} className="min-h-[44px] shrink-0">
                     Agregar
                   </Button>
                 </div>
@@ -1294,541 +1528,949 @@ export default function OrdenPage() {
             )}
           </Card>
 
-          <Card title="Repuestos">
-            {consume && !closed && (
-              <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
-                {approvedBudget && (
-                  <Button
-                    loading={busy}
-                    className="w-full sm:w-auto min-h-[42px]"
-                    onClick={() => run(() => tallerApi.reservar(budget!.id_presupuesto), 'Repuestos reservados')}
-                  >
-                    Reservar repuestos
-                  </Button>
-                )}
-                {isAdmin && (
-                  <Link
-                    className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-xl border border-orange-500/40 bg-orange-500/10 text-orange-600 dark:text-orange-400 text-xs font-bold hover:bg-orange-500/20"
-                    to={`/inventario/escaneo?orden=${orderId}&tipo=salida`}
-                  >
-                    <ScanBarcode size={15} /> Escanear salida
-                  </Link>
-                )}
-                {isAdmin && (
-                  <Link
-                    className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-xl border border-sky-500/40 bg-sky-500/10 text-sky-600 dark:text-sky-400 text-xs font-bold hover:bg-sky-500/20"
-                    to={`/inventario/escaneo?orden=${orderId}&tipo=devolucion`}
-                  >
-                    <RotateCcw size={14} /> Devolver repuesto
-                  </Link>
-                )}
-              </div>
-            )}
-
-            {!flow.reservas.length && <p className="text-sm opacity-60">Sin repuestos reservados.</p>}
-            {flow.reservas.map(res => (
-              <div
-                key={res.id_reserva}
-                className="border border-slate-200 dark:border-white/10 rounded-xl p-3 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2.5"
-              >
-                <p className="text-sm">
-                  <strong>{res.producto_nombre || res.nombre_producto || `Producto #${res.id_producto}`}</strong> · {res.cantidad} u. ·{' '}
-                  <span className="font-semibold">
-                    {res.estado === 'RESERVADO' ? 'Reservado' : res.estado === 'RETIRADO' ? 'Retirado' : 'Liberado'}
-                  </span>
+          {/* Daños adicionales y Recomendaciones plegables para no saturar móvil */}
+          <details className="gm-card-d rounded-2xl overflow-hidden group" open={flow.danos.length > 0}>
+            <summary className="flex items-center justify-between px-4 py-3.5 text-sm font-bold cursor-pointer select-none list-none">
+              <span>Daños adicionales detectados ({flow.danos.length})</span>
+              <ChevronDown size={16} className="transition-transform group-open:rotate-180 opacity-60" />
+            </summary>
+            <div className="px-4 pb-4 pt-2 space-y-3 border-t border-slate-200/70 dark:border-white/10">
+              {!flow.danos.length && (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Si durante la reparación aparece un daño oculto que requiere aprobación del cliente con foto, repórtalo aquí.
                 </p>
-                {res.estado === 'RESERVADO' && !closed && (
-                  <div className="flex flex-wrap gap-2">
-                    {consume && (
-                      <Button
-                        disabled={busy}
-                        className="flex-1 sm:flex-none min-h-[40px]"
-                        onClick={() => run(() => tallerApi.retirar(res.id_reserva), 'Repuesto retirado')}
-                      >
-                        Retirar
+              )}
+              {flow.danos.map(d => (
+                <article key={d.id_dano} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 space-y-2 text-sm">
+                  <p>
+                    <strong>{d.descripcion}</strong> · {fmtMoney(d.costo_estimado)} · {d.estado}
+                  </p>
+                  <ImageList data={d.fotos_evidencia} />
+                  {canAnswer && d.estado === 'PENDIENTE' && !closed && (
+                    <div className="flex gap-2">
+                      <Button disabled={busy} className="flex-1 sm:flex-none min-h-[40px]" onClick={() => run(() => tallerApi.decidirDano(d.id_dano, true), 'Daño aprobado')}>
+                        Aprobar
                       </Button>
-                    )}
-                    {isAdmin && (
-                      <Button
-                        variant="secondary"
-                        disabled={busy}
-                        className="flex-1 sm:flex-none min-h-[40px]"
-                        onClick={() => run(() => tallerApi.liberar(res.id_reserva), 'Reserva liberada')}
-                      >
-                        Liberar
+                      <Button variant="secondary" disabled={busy} className="flex-1 sm:flex-none min-h-[40px]" onClick={() => run(() => tallerApi.decidirDano(d.id_dano, false), 'Daño rechazado')}>
+                        Rechazar
                       </Button>
-                    )}
-                  </div>
-                )}
-              </div>
-            ))}
+                    </div>
+                  )}
+                </article>
+              ))}
 
-            {!!flow.repuestos_consumidos?.length && (
-              <div className="border-t border-slate-200/70 dark:border-white/10 pt-3 space-y-1">
-                <p className="text-xs font-bold uppercase opacity-60">Consumidos</p>
-                {flow.repuestos_consumidos.map(rc => (
-                  <div key={rc.id_producto} className="flex justify-between text-sm">
-                    <span>
-                      {rc.nombre} ({rc.cantidad_consumida} {rc.unidad_medida ?? 'u.'})
-                    </span>
-                    <strong>{fmtMoney(rc.subtotal_estimado)}</strong>
+              {canWork && approvedBudget && (
+                <form
+                  className="space-y-3 pt-2 border-t border-slate-200/70 dark:border-white/10"
+                  onSubmit={e => {
+                    e.preventDefault();
+                    const form = e.currentTarget;
+                    const v = values(form);
+                    run(
+                      () =>
+                        tallerApi.dano({
+                          id_registro: orderId,
+                          descripcion: v.descripcion,
+                          costo_estimado: Number(v.costo),
+                          id_producto: v.producto ? Number(v.producto) : null,
+                          fotos_evidencia: danoFoto || null,
+                        }),
+                      'Daño reportado',
+                    ).then(ok => {
+                      if (ok) {
+                        form.reset();
+                        setDanoFoto('');
+                      }
+                    });
+                  }}
+                >
+                  <Field name="descripcion" label="Daño detectado" required />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Field name="costo" label="Costo adicional" type="number" min={0} step={0.01} defaultValue={0} />
+                    <label className="text-sm font-medium block min-w-0">
+                      Repuesto (opcional)
+                      <select name="producto" className="gm-input-d block w-full mt-1 min-h-[44px]">
+                        <option value="">No aplica</option>
+                        {productos.map(p => (
+                          <option key={p.id_producto} value={p.id_producto}>
+                            {p.nombre}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <Foto
+                    label="Foto del daño"
+                    endpoint="/reparaciones/fotos?tipo=dano"
+                    value={danoFoto}
+                    onChange={setDanoFoto}
+                    disabled={busy}
+                  />
+                  <Button type="submit" loading={busy} className="w-full sm:w-auto min-h-[44px]">
+                    Reportar daño
+                  </Button>
+                </form>
+              )}
+            </div>
+          </details>
+
+          <details className="gm-card-d rounded-2xl overflow-hidden group" open={(flow.recomendaciones?.length ?? 0) > 0}>
+            <summary className="flex items-center justify-between px-4 py-3.5 text-sm font-bold cursor-pointer select-none list-none">
+              <span>Recomendaciones para el cliente ({flow.recomendaciones?.length ?? 0})</span>
+              <ChevronDown size={16} className="transition-transform group-open:rotate-180 opacity-60" />
+            </summary>
+            <div className="px-4 pb-4 pt-2 space-y-3 border-t border-slate-200/70 dark:border-white/10">
+              {!flow.recomendaciones?.length && <p className="text-xs opacity-60">Sin recomendaciones registradas.</p>}
+              {flow.recomendaciones?.map(recItem => (
+                <div key={recItem.id_recomendacion} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 text-sm">
+                  <span
+                    className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded mr-2 ${
+                      recItem.prioridad === 'URGENTE'
+                        ? 'bg-red-100 text-red-700'
+                        : recItem.prioridad === 'PREVENTIVA'
+                          ? 'bg-amber-100 text-amber-700'
+                          : 'bg-blue-100 text-blue-700'
+                    }`}
+                  >
+                    {recItem.prioridad}
+                  </span>
+                  {recItem.descripcion}
+                </div>
+              ))}
+              {canWork && (
+                <form
+                  className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end pt-2 border-t border-slate-200/70 dark:border-white/10"
+                  onSubmit={e => {
+                    e.preventDefault();
+                    const form = e.currentTarget;
+                    const v = values(form);
+                    run(
+                      () =>
+                        tallerApi.crearRecomendacion(orderId, {
+                          prioridad: v.prioridad as 'INFORMATIVA' | 'PREVENTIVA' | 'URGENTE',
+                          descripcion: v.descripcion,
+                        }),
+                      'Recomendación guardada',
+                    ).then(ok => {
+                      if (ok) form.reset();
+                    });
+                  }}
+                >
+                  <label className="text-sm font-medium block min-w-0">
+                    Prioridad
+                    <select name="prioridad" className="gm-input-d block w-full mt-1 min-h-[44px]">
+                      <option value="PREVENTIVA">Preventiva</option>
+                      <option value="URGENTE">Urgente</option>
+                      <option value="INFORMATIVA">Informativa</option>
+                    </select>
+                  </label>
+                  <div className="sm:col-span-2">
+                    <Field name="descripcion" label="Detalle" required />
+                  </div>
+                  <Button type="submit" loading={busy} className="w-full sm:w-auto min-h-[44px]">
+                    Guardar
+                  </Button>
+                </form>
+              )}
+            </div>
+          </details>
+        </div>
+      )}
+
+      {/* ═══════════════════════════════════════════
+          FASE 3: PRESUPUESTO Y REPUESTOS (100% EDITABLE)
+         ═══════════════════════════════════════════ */}
+      {tab === 'presupuesto' && (
+        <div className="space-y-4">
+          {/* Presupuesto actual (cuando no está en modo edición) */}
+          {budget && editingBudgetId !== budget.id_presupuesto && (
+            <Card
+              title={`Presupuesto ${budget.numero_presupuesto}`}
+              subtitle={
+                hasPayments
+                  ? 'Bloqueado porque esta orden ya tiene pagos registrados.'
+                  : closed
+                    ? 'Orden cerrada y entregada.'
+                    : 'Puedes editar mano de obra, repuestos y precios en cualquier momento antes del pago.'
+              }
+              action={
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant={BUDGET_STATE_META[budget.estado]?.variant ?? 'default'}>
+                    {BUDGET_STATE_META[budget.estado]?.label ?? budget.estado}
+                  </Badge>
+                  {canEditBudget && budget.estado !== 'RECHAZADO' && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      icon={<Pencil size={14} />}
+                      onClick={() => abrirEditorPresupuesto(budget)}
+                    >
+                      Editar
+                    </Button>
+                  )}
+                </div>
+              }
+            >
+              {/* Vista móvil en tarjetas */}
+              <div className="space-y-2 sm:hidden">
+                {budget.items.map(item => (
+                  <div key={item.id_item} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 space-y-1 text-sm">
+                    <div className="flex items-start justify-between gap-2">
+                      <label className="flex items-start gap-2 font-semibold min-w-0">
+                        {canAnswer && budget.estado === 'ENVIADO' && (
+                          <input
+                            type="checkbox"
+                            className="mt-1 w-4 h-4 accent-red-600 shrink-0"
+                            aria-label={`Aprobar ${item.descripcion}`}
+                            checked={approved.includes(item.id_item)}
+                            onChange={e =>
+                              setApproved(ids =>
+                                e.target.checked ? [...ids, item.id_item] : ids.filter(x => x !== item.id_item),
+                              )
+                            }
+                          />
+                        )}
+                        <span className="break-words">{item.descripcion}</span>
+                      </label>
+                      <strong className="shrink-0 tabular-nums">{fmtMoney(item.subtotal)}</strong>
+                    </div>
+                    <p className="text-xs opacity-65">
+                      {item.tipo_item === 'MANO_OBRA' ? 'Mano de obra' : item.id_producto ? 'Repuesto bodega' : 'Repuesto externo'} ·{' '}
+                      {item.cantidad} × {fmtMoney(item.precio_unitario)} · {ITEM_STATE_LABEL[item.estado_aprobacion] ?? item.estado_aprobacion}
+                    </p>
                   </div>
                 ))}
               </div>
-            )}
-          </Card>
 
-          <Card title="Avances">
-            {!flow.bitacoras.length && <p className="text-sm opacity-60">Sin avances.</p>}
-            {flow.bitacoras.map(log => (
-              <article key={log.id_bitacora} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 space-y-2 text-sm">
-                <p className="text-xs opacity-65">
-                  {fmtDate(log.fecha)} · {log.horas_trabajadas} h
-                </p>
-                <p>{log.descripcion_trabajo}</p>
-                <ImageList data={log.fotos_evidencia} />
-              </article>
-            ))}
+              {/* Vista escritorio en tabla */}
+              <div className="hidden sm:block overflow-x-auto">
+                <table className="gm-table-d">
+                  <thead>
+                    <tr>
+                      <th>Concepto</th>
+                      <th>Tipo</th>
+                      <th>Cant.</th>
+                      <th>Precio</th>
+                      <th>Subtotal</th>
+                      <th>Estado</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {budget.items.map(item => (
+                      <tr key={item.id_item}>
+                        <td>
+                          {canAnswer && budget.estado === 'ENVIADO' && (
+                            <input
+                              type="checkbox"
+                              className="mr-2 accent-red-600"
+                              aria-label={`Aprobar ${item.descripcion}`}
+                              checked={approved.includes(item.id_item)}
+                              onChange={e =>
+                                setApproved(ids =>
+                                  e.target.checked ? [...ids, item.id_item] : ids.filter(x => x !== item.id_item),
+                                )
+                              }
+                            />
+                          )}
+                          {item.descripcion}
+                        </td>
+                        <td className="text-xs">
+                          {item.tipo_item === 'MANO_OBRA' ? 'Mano de obra' : item.id_producto ? 'Repuesto bodega' : 'Repuesto externo'}
+                        </td>
+                        <td>{item.cantidad}</td>
+                        <td>{fmtMoney(item.precio_unitario)}</td>
+                        <td><strong>{fmtMoney(item.subtotal)}</strong></td>
+                        <td>{ITEM_STATE_LABEL[item.estado_aprobacion] ?? item.estado_aprobacion}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
 
-            {canWork && approvedBudget && (
-              <form
-                className="space-y-3 pt-2 border-t border-slate-200/70 dark:border-white/10"
-                onSubmit={e => {
-                  e.preventDefault();
-                  const form = e.currentTarget;
-                  const v = values(form);
-                  run(
-                    () =>
-                      tallerApi.bitacora({
-                        id_registro: orderId,
-                        descripcion_trabajo: v.descripcion,
-                        horas_trabajadas: Number(v.horas),
-                        fotos_evidencia: trabajoFoto || null,
-                      }),
-                    'Avance guardado',
-                  ).then(ok => {
-                    if (ok) {
-                      form.reset();
-                      setTrabajoFoto('');
-                    }
-                  });
-                }}
-              >
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="sm:col-span-2">
-                    <Field name="descripcion" label="Trabajo realizado" required />
-                  </div>
-                  <Field name="horas" label="Horas" type="number" min={0} step={0.25} required defaultValue={0} />
+              <div className="rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10 p-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
+                  {Number(budget.descuento ?? 0) > 0 && (
+                    <span>Descuento: <strong>-{fmtMoney(budget.descuento ?? 0)}</strong></span>
+                  )}
+                  <span>Total cotizado: <strong>{fmtMoney(budget.total_presupuestado)}</strong></span>
                 </div>
-                <Foto
-                  label="Foto del trabajo"
-                  endpoint="/reparaciones/fotos?tipo=avance"
-                  value={trabajoFoto}
-                  onChange={setTrabajoFoto}
-                  disabled={busy}
-                />
-                <Button type="submit" loading={busy} className="w-full sm:w-auto min-h-[44px]">
-                  Guardar avance
-                </Button>
-              </form>
-            )}
-          </Card>
+                <span className="text-base font-extrabold text-slate-900 dark:text-white">
+                  Aprobado: {fmtMoney(budget.total_aprobado)}
+                </span>
+              </div>
 
-          <Card title="Daños adicionales">
-            {!flow.danos.length && <p className="text-sm opacity-60">Sin daños adicionales.</p>}
-            {flow.danos.map(d => (
-              <article key={d.id_dano} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 space-y-2 text-sm">
-                <p>
-                  <strong>{d.descripcion}</strong> · {fmtMoney(d.costo_estimado)} · {d.estado}
-                </p>
-                <ImageList data={d.fotos_evidencia} />
-                {canAnswer && d.estado === 'PENDIENTE' && !closed && (
-                  <div className="flex gap-2">
-                    <Button disabled={busy} className="flex-1 sm:flex-none min-h-[40px]" onClick={() => run(() => tallerApi.decidirDano(d.id_dano, true), 'Daño aprobado')}>
-                      Aprobar
-                    </Button>
-                    <Button variant="secondary" disabled={busy} className="flex-1 sm:flex-none min-h-[40px]" onClick={() => run(() => tallerApi.decidirDano(d.id_dano, false), 'Daño rechazado')}>
-                      Rechazar
-                    </Button>
+              {budget.observaciones && <p className="text-xs opacity-75">{budget.observaciones}</p>}
+
+              {/* Acciones según estado */}
+              {isAdmin && budget.estado === 'BORRADOR' && !closed && (
+                <div className="flex flex-col sm:flex-row flex-wrap gap-2">
+                  <Button
+                    loading={busy}
+                    className="min-h-[44px]"
+                    onClick={() =>
+                      run(
+                        () => tallerApi.actualizarPresupuesto(budget.id_presupuesto, { aprobar_inmediatamente: true }),
+                        'Presupuesto aprobado',
+                      )
+                    }
+                  >
+                    Aprobar ahora (cliente autorizó)
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    loading={busy}
+                    className="min-h-[44px]"
+                    onClick={() => run(() => tallerApi.enviar(budget.id_presupuesto), 'Presupuesto enviado al cliente')}
+                  >
+                    Enviar al cliente para revisión
+                  </Button>
+                </div>
+              )}
+
+              {canAnswer && budget.estado === 'ENVIADO' && !closed && (
+                <div className="flex flex-col sm:flex-row flex-wrap gap-2">
+                  <Button disabled={busy} className="min-h-[44px]" onClick={() => decide(budget, 'APROBADO_TOTAL')}>
+                    Aprobar todo
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    className="min-h-[44px]"
+                    disabled={busy || !approved.some(itemId => budget.items.some(i => i.id_item === itemId))}
+                    onClick={() => decide(budget, 'APROBADO_PARCIAL')}
+                  >
+                    Aprobar seleccionados
+                  </Button>
+                  <Button variant="danger" className="min-h-[44px]" disabled={busy} onClick={() => decide(budget, 'RECHAZADO')}>
+                    Rechazar
+                  </Button>
+                </div>
+              )}
+            </Card>
+          )}
+
+          {/* Editor de presupuesto (crear o editar existente) */}
+          {showBudgetEditor && (
+            <Card
+              title={editingBudgetId ? 'Editar presupuesto y repuestos' : 'Armar presupuesto y repuestos'}
+              subtitle="Agrega mano de obra y repuestos. Si luego cambia algo durante el trabajo, puedes volver a editarlo antes de cobrar."
+            >
+              {!receptionReady || !hasDiag ? (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-sm text-slate-600 dark:text-slate-300">
+                    {!receptionReady
+                      ? 'Completa primero la recepción del vehículo.'
+                      : 'Registra primero el diagnóstico inicial en Ingreso.'}
+                  </p>
+                  <Button type="button" onClick={() => setTab('ingreso')}>
+                    Ir a Ingreso
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {items.map((item, i) => (
+                    <div key={i} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 space-y-2.5 bg-slate-50/40 dark:bg-white/[0.02]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          {item.tipo_item === 'MANO_OBRA' ? 'Mano de obra' : 'Repuesto'} #{i + 1}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={items.length === 1}
+                          onClick={() => setItems(old => old.filter((_, n) => n !== i))}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 dark:text-red-400 disabled:opacity-30"
+                        >
+                          <Trash2 size={13} /> Quitar
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <label className="text-sm font-medium block min-w-0">
+                          Tipo
+                          <select
+                            className="gm-input-d block w-full mt-1 min-h-[44px]"
+                            value={item.tipo_item}
+                            onChange={e =>
+                              setItems(old =>
+                                old.map((x, n) =>
+                                  n === i
+                                    ? {
+                                        ...draftItem(e.target.value as 'MANO_OBRA' | 'REPUESTO'),
+                                        descripcion: e.target.value === 'MANO_OBRA' ? x.descripcion : '',
+                                        precio_unitario: e.target.value === 'MANO_OBRA' ? x.precio_unitario : 0,
+                                      }
+                                    : x,
+                                ),
+                              )
+                            }
+                          >
+                            <option value="MANO_OBRA">Mano de obra</option>
+                            <option value="REPUESTO">Repuesto</option>
+                          </select>
+                        </label>
+
+                        {item.tipo_item === 'REPUESTO' && (
+                          <label className="text-sm font-medium block min-w-0">
+                            Producto de bodega
+                            <select
+                              className="gm-input-d block w-full mt-1 min-h-[44px]"
+                              value={item.id_producto ?? ''}
+                              onChange={e => {
+                                const p = productos.find(prod => prod.id_producto === Number(e.target.value));
+                                setItems(old =>
+                                  old.map((x, n) =>
+                                    n === i
+                                      ? {
+                                          ...x,
+                                          id_producto: p?.id_producto,
+                                          descripcion: p ? p.nombre : x.descripcion,
+                                          precio_unitario: p ? Number(p.pvp ?? 0) : x.precio_unitario,
+                                        }
+                                      : x,
+                                  ),
+                                );
+                              }}
+                            >
+                              <option value="">Externo / compra manual</option>
+                              {productos
+                                .filter(p => p.activo !== false)
+                                .map(p => (
+                                  <option key={p.id_producto} value={p.id_producto}>
+                                    {p.nombre} · Disp. {p.stock_disponible ?? Math.max(0, p.stock - (p.stock_reservado ?? 0))} · {fmtMoney(p.pvp)}
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
+                        )}
+                      </div>
+
+                      <label className="text-sm font-medium block min-w-0">
+                        Descripción
+                        <input
+                          required
+                          placeholder={item.tipo_item === 'MANO_OBRA' ? 'Ej. Cambio de aceite y filtros' : 'Ej. Aceite 5W-30 sintético'}
+                          className="gm-input-d block w-full mt-1 min-h-[44px]"
+                          value={item.descripcion}
+                          onChange={e => setItems(old => old.map((x, n) => (n === i ? { ...x, descripcion: e.target.value } : x)))}
+                        />
+                      </label>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 items-end">
+                        <label className="text-sm font-medium block min-w-0">
+                          Cantidad
+                          <input
+                            type="number"
+                            required
+                            min={item.id_producto ? 1 : 0.01}
+                            step={item.id_producto ? 1 : 0.01}
+                            className="gm-input-d block w-full mt-1 min-h-[44px]"
+                            value={item.cantidad}
+                            onChange={e => setItems(old => old.map((x, n) => (n === i ? { ...x, cantidad: Number(e.target.value) } : x)))}
+                          />
+                        </label>
+                        <label className="text-sm font-medium block min-w-0">
+                          Precio unit. ($)
+                          <input
+                            type="number"
+                            required
+                            min={0}
+                            step="0.01"
+                            className="gm-input-d block w-full mt-1 min-h-[44px]"
+                            value={item.precio_unitario}
+                            onChange={e =>
+                              setItems(old => old.map((x, n) => (n === i ? { ...x, precio_unitario: Number(e.target.value) } : x)))
+                            }
+                          />
+                        </label>
+                        <div className="col-span-2 sm:col-span-1 text-right sm:pb-2 text-sm font-bold tabular-nums">
+                          Subtotal: {fmtMoney((Number(item.cantidad) || 0) * (Number(item.precio_unitario) || 0))}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        icon={<Plus size={14} />}
+                        onClick={() => setItems(old => [...old, draftItem('MANO_OBRA')])}
+                      >
+                        Mano de obra
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        icon={<Package size={14} />}
+                        onClick={() => setItems(old => [...old, draftItem('REPUESTO')])}
+                      >
+                        Repuesto
+                      </Button>
+                    </div>
+                    <p className="text-base font-extrabold tabular-nums">
+                      Total: {fmtMoney(totalBorrador)}
+                    </p>
                   </div>
-                )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="block text-sm font-medium min-w-0">
+                      <span>Descuento ($)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={0.01}
+                        className="gm-input-d block w-full mt-1 min-h-[44px]"
+                        value={budgetDescuento}
+                        onChange={e => setBudgetDescuento(e.target.value)}
+                      />
+                    </label>
+                    <label className="block text-sm font-medium min-w-0">
+                      <span>Costo diagnóstico ($)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={0.01}
+                        className="gm-input-d block w-full mt-1 min-h-[44px]"
+                        value={budgetCostoDiag}
+                        onChange={e => setBudgetCostoDiag(e.target.value)}
+                      />
+                    </label>
+                  </div>
+
+                  <label className="block text-sm font-medium min-w-0">
+                    <span>Observaciones (opcional)</span>
+                    <input
+                      type="text"
+                      className="gm-input-d block w-full mt-1 min-h-[44px]"
+                      value={budgetObs}
+                      onChange={e => setBudgetObs(e.target.value)}
+                      placeholder="Notas sobre garantía, precios estimados o tiempos…"
+                    />
+                  </label>
+
+                  <div className="flex flex-col sm:flex-row flex-wrap gap-2 pt-1">
+                    {editingBudgetId && approvedBudget ? (
+                      <Button
+                        type="button"
+                        loading={busy}
+                        className="min-h-[44px]"
+                        onClick={() => guardarPresupuesto(true)}
+                      >
+                        Guardar cambios
+                      </Button>
+                    ) : (
+                      <>
+                        <Button
+                          type="button"
+                          loading={busy}
+                          className="min-h-[44px]"
+                          onClick={() => guardarPresupuesto(true)}
+                        >
+                          Guardar y aprobar
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          loading={busy}
+                          className="min-h-[44px]"
+                          onClick={() => guardarPresupuesto(false)}
+                        >
+                          Guardar borrador
+                        </Button>
+                      </>
+                    )}
+                    {editingBudgetId && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="min-h-[44px]"
+                        onClick={cerrarEditorPresupuesto}
+                      >
+                        Cancelar
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </Card>
+          )}
+
+          {!budget && !isAdmin && (
+            <Card title="Presupuesto">
+              <p className="text-sm opacity-60">El taller todavía no ha generado un presupuesto para esta orden.</p>
+            </Card>
+          )}
+
+          {pastBudgets.length > 0 && (
+            <details className="gm-card-d rounded-2xl overflow-hidden group">
+              <summary className="flex items-center justify-between px-4 py-3 text-xs font-bold uppercase tracking-wider opacity-70 cursor-pointer select-none list-none">
+                <span>Presupuestos anteriores ({pastBudgets.length})</span>
+                <ChevronDown size={15} className="transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="px-4 pb-4 pt-2 space-y-2 border-t border-slate-200/70 dark:border-white/10 text-xs">
+                {pastBudgets.map(pb => (
+                  <div key={pb.id_presupuesto} className="flex flex-wrap items-center justify-between gap-2 py-1.5 border-b last:border-0 border-slate-200/50 dark:border-white/10">
+                    <span>
+                      <strong>{pb.numero_presupuesto}</strong> · {BUDGET_STATE_META[pb.estado]?.label ?? pb.estado}
+                    </span>
+                    <span className="tabular-nums font-semibold">{fmtMoney(pb.total_presupuestado)}</span>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+        </div>
+      )}
+
+      {/* ═══════════════════════════════════════════
+          FASE 4: CIERRE (Calidad + Cobro + Entrega)
+         ═══════════════════════════════════════════ */}
+      {tab === 'cierre' && (
+        <div className="space-y-4">
+          {/* 1. Control de calidad */}
+          <Card
+            title="1. Control de calidad"
+            subtitle="Revisión final antes de pasar la orden a cobro y entrega."
+            action={
+              qualityPassed ? <Badge variant="success">Aprobado</Badge> : <Badge variant="warning">Pendiente</Badge>
+            }
+          >
+            {!flow.controles.length && <p className="text-sm opacity-60">Sin revisiones de calidad registradas.</p>}
+            {flow.controles.map(c => (
+              <article key={c.id_control} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 text-sm space-y-1">
+                <p className="text-xs opacity-65">
+                  {fmtDate(c.fecha)} · <strong>{c.paso_inspeccion ? 'Aprobado' : 'Requiere corrección'}</strong>
+                </p>
+                <p>{c.observaciones || c.motivo_devolucion}</p>
               </article>
             ))}
 
-            {canWork && approvedBudget && (
-              <form
-                className="space-y-3 pt-2 border-t border-slate-200/70 dark:border-white/10"
-                onSubmit={e => {
-                  e.preventDefault();
-                  const form = e.currentTarget;
-                  const v = values(form);
-                  run(
-                    () =>
-                      tallerApi.dano({
-                        id_registro: orderId,
-                        descripcion: v.descripcion,
-                        costo_estimado: Number(v.costo),
-                        id_producto: v.producto ? Number(v.producto) : null,
-                        fotos_evidencia: danoFoto || null,
-                      }),
-                    'Daño reportado',
-                  ).then(ok => {
-                    if (ok) {
-                      form.reset();
-                      setDanoFoto('');
-                    }
-                  });
-                }}
-              >
-                <Field name="descripcion" label="Daño detectado" required />
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Field name="costo" label="Costo adicional" type="number" min={0} step={0.01} defaultValue={0} />
-                  <label className="text-sm font-medium block">
-                    Repuesto
-                    <select name="producto" className="gm-input-d block w-full mt-1 min-h-[44px]">
-                      <option value="">No aplica</option>
-                      {productos.map(p => (
-                        <option key={p.id_producto} value={p.id_producto}>
-                          {p.nombre}
-                        </option>
-                      ))}
+            {canWork && !qualityPassed && (
+              !approvedBudget || flow.bitacoras.length === 0 ? (
+                <div className="rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200 dark:border-white/10 p-3 text-xs text-slate-600 dark:text-slate-300 space-y-2">
+                  <p>Para aprobar el control de calidad primero necesitas:</p>
+                  <ul className="list-disc pl-5 space-y-1">
+                    {!approvedBudget && <li>Tener el presupuesto aprobado (puedes aprobarlo en la pestaña Presupuesto).</li>}
+                    {flow.bitacoras.length === 0 && <li>Registrar al menos un avance en la pestaña Trabajo.</li>}
+                  </ul>
+                </div>
+              ) : (
+                <form
+                  className="space-y-3 pt-2 border-t border-slate-200/70 dark:border-white/10"
+                  onSubmit={e => {
+                    e.preventDefault();
+                    const v = values(e.currentTarget);
+                    run(
+                      () =>
+                        tallerApi.calidad({
+                          id_registro: orderId,
+                          paso_inspeccion: v.resultado === 'si',
+                          observaciones: v.observaciones,
+                          motivo_devolucion: v.motivo || null,
+                          escaner_utilizado: v.escaner || null,
+                          codigos_dtc_detectados: v.dtc || 'Sin códigos',
+                        }),
+                      'Control de calidad guardado',
+                    );
+                  }}
+                >
+                  <label className="block text-sm font-medium min-w-0">
+                    Resultado
+                    <select name="resultado" className="gm-input-d block w-full mt-1 min-h-[44px]">
+                      <option value="si">Aprobado — listo para cobro y entrega</option>
+                      <option value="no">Requiere corrección</option>
                     </select>
                   </label>
-                </div>
-                <Foto
-                  label="Foto del daño"
-                  endpoint="/reparaciones/fotos?tipo=dano"
-                  value={danoFoto}
-                  onChange={setDanoFoto}
-                  disabled={busy}
-                />
-                <Button type="submit" loading={busy} className="w-full sm:w-auto min-h-[44px]">
-                  Reportar daño
-                </Button>
-              </form>
+                  <Field name="observaciones" label="Observaciones" placeholder="Ej. Prueba de manejo correcta, sin fugas ni alertas" required />
+                  <details className="text-xs">
+                    <summary className="cursor-pointer font-semibold opacity-70 select-none">
+                      Campos opcionales (escáner / devolución)
+                    </summary>
+                    <div className="space-y-3 pt-2">
+                      <Field name="motivo" label="Motivo de devolución (si requiere corrección)" />
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <Field name="escaner" label="Escáner (opcional)" />
+                        <Field name="dtc" label="Códigos DTC" />
+                      </div>
+                    </div>
+                  </details>
+                  <Button type="submit" loading={busy} icon={<ClipboardCheck size={15} />} className="w-full sm:w-auto min-h-[44px]">
+                    Guardar control de calidad
+                  </Button>
+                </form>
+              )
             )}
           </Card>
 
-          <Card title="Recomendaciones">
-            {!flow.recomendaciones?.length && <p className="text-sm opacity-60">Sin recomendaciones.</p>}
-            {flow.recomendaciones?.map(recItem => (
-              <div key={recItem.id_recomendacion} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 text-sm">
-                <span
-                  className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded mr-2 ${
-                    recItem.prioridad === 'URGENTE'
-                      ? 'bg-red-100 text-red-700'
-                      : recItem.prioridad === 'PREVENTIVA'
-                        ? 'bg-amber-100 text-amber-700'
-                        : 'bg-blue-100 text-blue-700'
-                  }`}
-                >
-                  {recItem.prioridad}
-                </span>
-                {recItem.descripcion}
+          {/* 2. Cobro directo en 1 paso */}
+          <Card
+            title="2. Cobro"
+            subtitle="Registra abonos o el pago total. El sistema prepara la liquidación automáticamente."
+            action={<Badge variant={pagoBadgeVariant}>{pagoLabel}</Badge>}
+          >
+            <div className="grid grid-cols-3 gap-2 text-center text-xs">
+              <div className="rounded-xl bg-slate-100/70 dark:bg-white/[0.03] p-2.5">
+                <span className="block opacity-60">Total</span>
+                <strong className="text-sm tabular-nums">{fmtMoney(r.costo_total)}</strong>
               </div>
-            ))}
-            {canWork && (
+              <div className="rounded-xl bg-slate-100/70 dark:bg-white/[0.03] p-2.5">
+                <span className="block opacity-60">Cobrado</span>
+                <strong className="text-sm text-emerald-600 tabular-nums">{fmtMoney(r.monto_pagado ?? 0)}</strong>
+              </div>
+              <div className="rounded-xl bg-slate-100/70 dark:bg-white/[0.03] p-2.5">
+                <span className="block opacity-60">Saldo</span>
+                <strong className="text-sm text-gm-red tabular-nums">{fmtMoney(saldoPendiente)}</strong>
+              </div>
+            </div>
+
+            {!!r.pagos?.length && (
+              <div className="space-y-1.5 text-sm">
+                {r.pagos.map(p => (
+                  <p key={p.id_pago} className="flex justify-between border-b border-slate-200/60 dark:border-white/10 pb-1.5">
+                    <span>
+                      {fmtDate(p.fecha)} · {p.metodo}
+                    </span>
+                    <strong className="tabular-nums">{fmtMoney(p.monto)}</strong>
+                  </p>
+                ))}
+              </div>
+            )}
+
+            {isAdmin && !closed && r.estado < 2 && (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Aprueba el control de calidad arriba para habilitar el cobro. Si necesitas ajustar precios o repuestos, aún puedes editarlos en la pestaña <strong>Presupuesto</strong>.
+              </p>
+            )}
+
+            {isAdmin && !closed && r.estado === 2 && saldoPendiente > 0 && (
               <form
-                className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end pt-2 border-t border-slate-200/70 dark:border-white/10"
-                onSubmit={e => {
-                  e.preventDefault();
-                  const form = e.currentTarget;
-                  const v = values(form);
-                  run(
-                    () =>
-                      tallerApi.crearRecomendacion(orderId, {
-                        prioridad: v.prioridad as 'INFORMATIVA' | 'PREVENTIVA' | 'URGENTE',
-                        descripcion: v.descripcion,
-                      }),
-                    'Recomendación guardada',
-                  ).then(ok => {
-                    if (ok) form.reset();
-                  });
+                key={`pago-${r.costo_total}-${saldoPendiente}`}
+                className="space-y-3 border-t border-slate-200/70 dark:border-white/10 pt-4"
+                onChange={() => {
+                  paymentKey.current = crypto.randomUUID();
                 }}
+                onSubmit={registrarPagoDirecto}
               >
-                <label className="text-sm font-medium block">
-                  Prioridad
-                  <select name="prioridad" className="gm-input-d block w-full mt-1 min-h-[44px]">
-                    <option value="PREVENTIVA">PREVENTIVA</option>
-                    <option value="URGENTE">URGENTE</option>
-                    <option value="INFORMATIVA">INFORMATIVA</option>
-                  </select>
-                </label>
-                <div className="sm:col-span-2">
-                  <Field name="descripcion" label="Detalle" required />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <Field name="monto" label="Monto a cobrar ($)" type="number" min={0.01} step={0.01} defaultValue={saldoPendiente} required />
+                  <label className="text-sm font-medium block min-w-0">
+                    Método de pago
+                    <select name="metodo" className="gm-input-d block w-full mt-1 min-h-[44px]">
+                      <option value="EFECTIVO">Efectivo</option>
+                      <option value="TRANSFERENCIA">Transferencia</option>
+                      <option value="TARJETA">Tarjeta</option>
+                    </select>
+                  </label>
+                  <Field name="referencia" label="Referencia (opcional)" placeholder="Nro. comprobante" />
                 </div>
+
+                <details className="text-xs">
+                  <summary className="cursor-pointer font-semibold opacity-70 select-none">
+                    Tarifa interna de mecánico/hora (${tarifaHora}/h)
+                  </summary>
+                  <div className="pt-2 max-w-[200px]">
+                    <input
+                      type="number"
+                      min={0}
+                      step={0.5}
+                      className="gm-input-d w-full min-h-[40px]"
+                      value={tarifaHora}
+                      onChange={e => setTarifaHora(e.target.value)}
+                    />
+                  </div>
+                </details>
+
                 <Button type="submit" loading={busy} className="w-full sm:w-auto min-h-[44px]">
-                  Guardar
+                  Registrar pago
                 </Button>
               </form>
+            )}
+
+            {paidComplete && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                  Pago completado al 100%.
+                </p>
+                <Link
+                  to={`/invoice/${orderId}`}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-gm-red underline"
+                >
+                  <FileText size={14} /> Ver comprobante
+                </Link>
+              </div>
+            )}
+          </Card>
+
+          {/* 3. Entrega del vehículo */}
+          <Card
+            title="3. Entrega del vehículo"
+            subtitle="Se habilita cuando la orden pasa calidad y el pago está completo."
+            action={flow.entrega ? <Badge variant="success">Entregado</Badge> : undefined}
+          >
+            {flow.entrega ? (
+              <div className="space-y-3 text-sm">
+                <p>
+                  Recibió: <strong>{flow.entrega.persona_recibe}</strong> · {fmtDate(flow.entrega.fecha_entrega)}
+                </p>
+                <ImageList data={flow.entrega.firma_cliente_entrega} />
+                <Link
+                  to={`/invoice/${orderId}`}
+                  className="inline-flex items-center gap-1.5 text-sm font-bold text-gm-red underline"
+                >
+                  <FileText size={15} /> Ver comprobante
+                </Link>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {r.estado < 2 || saldoPendiente > 0 ? (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {r.estado < 2
+                      ? 'Primero aprueba el control de calidad y completa el cobro.'
+                      : `Falta cobrar ${fmtMoney(saldoPendiente)} antes de confirmar la entrega.`}
+                  </p>
+                ) : null}
+
+                {isAdmin && r.estado === 2 && (
+                  <form
+                    className="space-y-3"
+                    onSubmit={e => {
+                      e.preventDefault();
+                      const v = values(e.currentTarget);
+                      const errPersona = validarSoloLetras(v.persona ?? '', 'quien recibe', true);
+                      if (errPersona) {
+                        toast.error(errPersona);
+                        return;
+                      }
+                      const errCed = validarCedulaRuc(v.cedula ?? '', false);
+                      if (errCed) {
+                        toast.error(errCed);
+                        return;
+                      }
+                      run(
+                        () =>
+                          tallerApi.entregar({
+                            id_registro: orderId,
+                            persona_recibe: v.persona.trim(),
+                            cedula_recibe: v.cedula?.trim() || null,
+                            kilometraje_salida: Number(v.kilometraje),
+                            firma_cliente_entrega: firmaEntrega,
+                            observaciones: v.observaciones,
+                          }),
+                        'Vehículo entregado',
+                      );
+                    }}
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className="block text-sm font-medium min-w-0">
+                        <span>Quién recibe</span>
+                        <input
+                          name="persona"
+                          type="text"
+                          required
+                          placeholder="Nombre y apellido"
+                          defaultValue={r.nombre_cliente !== 'Cliente General' ? r.nombre_cliente : ''}
+                          className="gm-input-d block w-full mt-1 min-h-[44px]"
+                          onInput={e => {
+                            e.currentTarget.value = filtrarSoloLetras(e.currentTarget.value);
+                          }}
+                        />
+                      </label>
+                      <label className="block text-sm font-medium min-w-0">
+                        <span>Cédula (opcional)</span>
+                        <input
+                          name="cedula"
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={13}
+                          placeholder="10 o 13 dígitos"
+                          defaultValue={r.cliente_cedula ?? ''}
+                          className="gm-input-d block w-full mt-1 min-h-[44px]"
+                          onInput={e => {
+                            e.currentTarget.value = filtrarSoloDigitos(e.currentTarget.value, 13);
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <Field
+                        name="kilometraje"
+                        label="Km de salida"
+                        type="number"
+                        min={r.kilometraje ?? 0}
+                        defaultValue={r.kilometraje ?? 0}
+                        required
+                      />
+                      <Field name="observaciones" label="Observaciones (opcional)" />
+                    </div>
+                    <Firma value={firmaEntrega} onChange={setFirmaEntrega} disabled={busy} />
+                    <Button
+                      type="submit"
+                      loading={busy}
+                      className="w-full sm:w-auto min-h-[44px]"
+                      disabled={!firmaEntrega || saldoPendiente > 0}
+                    >
+                      Confirmar entrega
+                    </Button>
+                  </form>
+                )}
+              </div>
             )}
           </Card>
         </div>
       )}
 
-      {/* 5. CALIDAD */}
-      {tab === 'calidad' && (
-        <Card title="Control de calidad">
-          {!flow.controles.length && <p className="text-sm opacity-60">Sin controles.</p>}
-          {flow.controles.map(c => (
-            <article key={c.id_control} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 text-sm space-y-1">
-              <p className="text-xs opacity-65">
-                {fmtDate(c.fecha)} · <strong>{c.paso_inspeccion ? 'Aprobado' : 'Devuelto'}</strong>
-              </p>
-              <p>{c.observaciones || c.motivo_devolucion}</p>
-            </article>
-          ))}
-
-          {canWork && approvedBudget && (
-            <form
-              className="space-y-3 pt-2 border-t border-slate-200/70 dark:border-white/10"
-              onSubmit={e => {
-                e.preventDefault();
-                const v = values(e.currentTarget);
-                run(
-                  () =>
-                    tallerApi.calidad({
-                      id_registro: orderId,
-                      paso_inspeccion: v.resultado === 'si',
-                      observaciones: v.observaciones,
-                      motivo_devolucion: v.motivo || null,
-                      escaner_utilizado: v.escaner || null,
-                      codigos_dtc_detectados: v.dtc || 'Sin códigos',
-                    }),
-                  'Control guardado',
-                );
-              }}
+      <Modal
+        open={confirmDeleteOpen}
+        onClose={() => { if (!deletingOrder) setConfirmDeleteOpen(false); }}
+        title={`Eliminar orden #${r.id_registro}`}
+        description="Esta acción es irreversible y solo aplica a órdenes en estado Pendiente o En proceso."
+        size="md"
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              variant="secondary"
+              disabled={deletingOrder}
+              onClick={() => setConfirmDeleteOpen(false)}
             >
-              <label className="block text-sm font-medium">
-                Resultado
-                <select name="resultado" className="gm-input-d block w-full mt-1 min-h-[44px]">
-                  <option value="si">Aprobado</option>
-                  <option value="no">Requiere corrección</option>
-                </select>
-              </label>
-              <Field name="observaciones" label="Observaciones" required />
-              <Field name="motivo" label="Motivo de devolución (si aplica)" />
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Field name="escaner" label="Escáner (opcional)" />
-                <Field name="dtc" label="Códigos DTC" />
-              </div>
-              <Button type="submit" loading={busy} className="w-full sm:w-auto min-h-[44px]">
-                Guardar control
-              </Button>
-            </form>
-          )}
-        </Card>
-      )}
-
-      {/* 6. COBRO */}
-      {tab === 'cobro' && (
-        <Card title="Cobro">
-          <div className="grid grid-cols-3 gap-2 text-center text-xs">
-            <div className="rounded-xl bg-slate-100/70 dark:bg-white/[0.03] p-2.5">
-              <span className="block opacity-60">Total</span>
-              <strong className="text-sm">{fmtMoney(r.costo_total)}</strong>
+              Cancelar
+            </Button>
+            <Button
+              variant="danger"
+              loading={deletingOrder}
+              icon={<Trash2 size={15} />}
+              onClick={() => { void handleDeleteOrder(); }}
+            >
+              Eliminar orden
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3 text-sm">
+          <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] p-3.5 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Placa</span>
+              <span className="font-bold text-slate-900 dark:text-white">{r.placa}</span>
             </div>
-            <div className="rounded-xl bg-slate-100/70 dark:bg-white/[0.03] p-2.5">
-              <span className="block opacity-60">Cobrado</span>
-              <strong className="text-sm text-emerald-600">{fmtMoney(r.monto_pagado ?? 0)}</strong>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Cliente</span>
+              <span className="text-slate-800 dark:text-slate-200">{r.nombre_cliente}</span>
             </div>
-            <div className="rounded-xl bg-slate-100/70 dark:bg-white/[0.03] p-2.5">
-              <span className="block opacity-60">Saldo</span>
-              <strong className="text-sm text-gm-red">{fmtMoney(saldoPendiente)}</strong>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Estado actual</span>
+              <OrderStatusBadge estado={r.estado} />
             </div>
           </div>
-
-          {!!r.pagos?.length && (
-            <div className="space-y-1.5 text-sm">
-              {r.pagos.map(p => (
-                <p key={p.id_pago} className="flex justify-between border-b border-slate-200/60 dark:border-white/10 pb-1.5">
-                  <span>
-                    {fmtDate(p.fecha)} · {p.metodo}
-                  </span>
-                  <strong>{fmtMoney(p.monto)}</strong>
-                </p>
-              ))}
-            </div>
-          )}
-
-          {isAdmin && !closed && r.estado === 2 && (
-            <>
-              <form
-                className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end pt-2 border-t border-slate-200/70 dark:border-white/10"
-                onSubmit={e => {
-                  e.preventDefault();
-                  const v = values(e.currentTarget);
-                  run(
-                    () => tallerApi.prepararCobro({ id_registro: orderId, tarifa_hora_mecanico: Number(v.tarifa) }),
-                    'Liquidación lista',
-                  ).then(ok => {
-                    if (ok) setPrepared(true);
-                  });
-                }}
-              >
-                <Field name="tarifa" label="Tarifa mecánico / hora" type="number" min={0} step={0.01} defaultValue={10} />
-                <Button loading={busy} type="submit" className="w-full sm:w-auto min-h-[44px]">
-                  Preparar liquidación
-                </Button>
-              </form>
-
-              <form
-                className="space-y-3 border-t border-slate-200/70 dark:border-white/10 pt-4"
-                onChange={() => {
-                  paymentKey.current = crypto.randomUUID();
-                }}
-                onSubmit={e => {
-                  e.preventDefault();
-                  const v = values(e.currentTarget);
-                  run(
-                    () =>
-                      registrosApi.pagar(
-                        orderId,
-                        Number(v.monto),
-                        v.metodo,
-                        v.referencia || undefined,
-                        paymentKey.current,
-                      ),
-                    'Pago registrado',
-                  ).then(ok => {
-                    if (ok) {
-                      paymentKey.current = crypto.randomUUID();
-                      setPrepared(false);
-                    }
-                  });
-                }}
-              >
-                <p className="text-xs opacity-70">{prepared ? 'Liquidación lista.' : 'Prepara la liquidación primero.'}</p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <Field name="monto" label="Monto" type="number" min={0.01} step={0.01} defaultValue={saldoPendiente} required />
-                  <label className="text-sm font-medium block">
-                    Método
-                    <select name="metodo" className="gm-input-d block w-full mt-1 min-h-[44px]">
-                      <option>EFECTIVO</option>
-                      <option>TRANSFERENCIA</option>
-                      <option>TARJETA</option>
-                    </select>
-                  </label>
-                  <Field name="referencia" label="Referencia" />
-                </div>
-                <Button
-                  type="submit"
-                  loading={busy}
-                  className="w-full sm:w-auto min-h-[44px]"
-                  disabled={!prepared || saldoPendiente <= 0}
-                >
-                  Registrar pago
-                </Button>
-              </form>
-            </>
-          )}
-        </Card>
-      )}
-
-      {/* 7. ENTREGA */}
-      {tab === 'entrega' && (
-        <Card title="Entrega">
-          {flow.entrega ? (
-            <div className="space-y-3 text-sm">
-              <p>
-                Recibió: <strong>{flow.entrega.persona_recibe}</strong> · {fmtDate(flow.entrega.fecha_entrega)}
-              </p>
-              <ImageList data={flow.entrega.firma_cliente_entrega} />
-              <Link
-                to={`/invoice/${orderId}`}
-                className="inline-flex items-center gap-1.5 text-sm font-bold text-gm-red underline"
-              >
-                <FileText size={15} /> Ver comprobante
-              </Link>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <p className="text-xs opacity-70">Requiere orden finalizada, pago completo y firma.</p>
-              {isAdmin && r.estado === 2 && (
-                <form
-                  className="space-y-3"
-                  onSubmit={e => {
-                    e.preventDefault();
-                    const v = values(e.currentTarget);
-                    const errPersona = validarSoloLetras(v.persona ?? '', 'quien recibe', true);
-                    if (errPersona) {
-                      toast.error(errPersona);
-                      return;
-                    }
-                    const errCed = validarCedulaRuc(v.cedula ?? '', false);
-                    if (errCed) {
-                      toast.error(errCed);
-                      return;
-                    }
-                    run(
-                      () =>
-                        tallerApi.entregar({
-                          id_registro: orderId,
-                          persona_recibe: v.persona.trim(),
-                          cedula_recibe: v.cedula?.trim() || null,
-                          kilometraje_salida: Number(v.kilometraje),
-                          firma_cliente_entrega: firmaEntrega,
-                          observaciones: v.observaciones,
-                        }),
-                      'Vehículo entregado',
-                    );
-                  }}
-                >
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="block text-sm font-medium">
-                      <span>Quién recibe</span>
-                      <input
-                        name="persona"
-                        type="text"
-                        required
-                        placeholder="Nombre y apellido"
-                        className="gm-input-d block w-full mt-1 min-h-[44px]"
-                        onInput={e => {
-                          e.currentTarget.value = filtrarSoloLetras(e.currentTarget.value);
-                        }}
-                      />
-                    </label>
-                    <label className="block text-sm font-medium">
-                      <span>Cédula</span>
-                      <input
-                        name="cedula"
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={13}
-                        placeholder="10 o 13 dígitos"
-                        className="gm-input-d block w-full mt-1 min-h-[44px]"
-                        onInput={e => {
-                          e.currentTarget.value = filtrarSoloDigitos(e.currentTarget.value, 13);
-                        }}
-                      />
-                    </label>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Field
-                      name="kilometraje"
-                      label="Km de salida"
-                      type="number"
-                      min={r.kilometraje ?? 0}
-                      defaultValue={r.kilometraje ?? 0}
-                      required
-                    />
-                    <Field name="observaciones" label="Observaciones" />
-                  </div>
-                  <Firma value={firmaEntrega} onChange={setFirmaEntrega} disabled={busy} />
-                  <Button
-                    type="submit"
-                    loading={busy}
-                    className="w-full sm:w-auto min-h-[44px]"
-                    disabled={!firmaEntrega || saldoPendiente > 0}
-                  >
-                    Confirmar entrega
-                  </Button>
-                </form>
-              )}
-            </div>
-          )}
-        </Card>
-      )}
+          <div className="flex items-start gap-2.5 rounded-xl border border-amber-300/60 bg-amber-50 dark:border-amber-500/30 dark:bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
+            <AlertCircle size={16} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+            <p>
+              Se eliminará la orden junto con su recepción, diagnóstico y presupuestos asociados, liberando las reservas activas de repuestos. No se permitirá eliminar si existen pagos, movimientos de caja o salidas registradas en Kardex.
+            </p>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -88,53 +88,6 @@ export function useAuthProviderState(): AuthCtx {
   }, [logout]);
 
   useEffect(() => {
-    const token   = localStorage.getItem(TOKEN_KEY);
-    const userStr = localStorage.getItem(USER_KEY);
-    if (!token || !userStr) return;
-
-    let stored: { id_usuario?: number } | null;
-    try { stored = JSON.parse(userStr); } catch { return; }
-    if (!stored?.id_usuario) return;
-
-    const API = resolveAuthApiBase();
-    let cancelled = false;
-    const idEsperado = stored.id_usuario;
-
-    fetch(`${API}/usuarios/${stored.id_usuario}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(async res => {
-        if (cancelled) return;
-        if (res.status === 404 || res.status === 401) {
-          if (res.status === 401 && !tokenVencido(token)) {
-            const errBody = await res.clone().json().catch(() => null) as { detail?: string } | null;
-            const detail = (errBody?.detail ?? '').toLowerCase();
-            const revoked = detail.includes('suspendida') || detail.includes('invalidada') || detail.includes('cerrada');
-            if (!revoked) return;
-          }
-          localStorage.removeItem(TOKEN_KEY);
-          localStorage.removeItem(USER_KEY);
-          localStorage.removeItem(ACTIVITY_KEY);
-          setState({ user: null, token: null, loading: false });
-          window.location.replace('/login');
-          return;
-        }
-        if (!res.ok) return;
-        const data = await res.json() as Record<string, unknown>;
-        const tokenVigente = localStorage.getItem(TOKEN_KEY);
-        if (!tokenVigente || tokenVigente !== token) return;
-        if (data?.id_usuario === idEsperado) {
-          delete data.contrasena;
-          localStorage.setItem(USER_KEY, JSON.stringify(data));
-          setState(s => ({ ...s, user: data as unknown as Usuario }));
-        }
-      })
-      .catch(() => {});
-
-    return () => { cancelled = true; };
-  }, []);
-
-  useEffect(() => {
     let cancelled = false;
     let lastRefresh = 0;
 
@@ -183,8 +136,8 @@ export function useAuthProviderState(): AuthCtx {
       }
     };
 
-    const onFocus = () => { void refresh(true); };
-    const onVisible = () => { if (document.visibilityState === 'visible') void refresh(true); };
+    const onFocus = () => { void refresh(false); };
+    const onVisible = () => { if (document.visibilityState === 'visible') void refresh(false); };
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisible);
     const interval = window.setInterval(() => { void refresh(false); }, PERMISSION_REFRESH_MS);

@@ -106,10 +106,10 @@ export function useNotifications() {
     refreshingRef.current = true;
     setLoading(true);
     try {
-      /* No-admin/no-mecánico (incluye usuarios sin rol) → solo SUS carros */
+      /* Solo clientes necesitan listar sus propios vehículos; admin/mecánico usa alertasAceite del servidor */
       const carrosReq = !canManage
         ? carrosApi.byUser(user.id_usuario)
-        : carrosApi.list();
+        : Promise.resolve({ data: [] as Carro[] });
       const registrosReq = isAdmin
         ? registrosApi.summary()
         : isMecanico

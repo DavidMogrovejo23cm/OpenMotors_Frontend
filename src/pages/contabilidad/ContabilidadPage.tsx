@@ -5,7 +5,6 @@ import { cobrosDeOrdenes } from '../../lib/utils';
    ───────────────────────────────────────────── */
 
 import { useEffect, useState, useMemo, useCallback, useRef, useLayoutEffect } from 'react';
-import XLSX from 'xlsx-js-style';
 import { sanitizarMatrizAoa } from '../../lib/excelSafe';
 import {
   TrendingUp, DollarSign, Wallet, Plus, Trash2,
@@ -252,9 +251,11 @@ const XS = {
   numCellRed:   { alignment:{horizontal:'right'}, numFmt:'"$"#,##0.00', font:{bold:true,color:{rgb:'FF7F1D1D'},sz:9}, fill:{patternType:'solid',fgColor:{rgb:'FFFEF2F2'}} },
 };
 type CellStyle = Record<string, unknown>;
+type XlsxModule = typeof import('xlsx-js-style');
 
 /* ─── Helper: construye una WorkSheet para un sub-período de datos ─── */
 function buildReportSheet(
+  XLSX: XlsxModule,
   ingresos: RegistroDetalle[],
   gastos:   PagoEmpleadoAPI[],
   empleados: Usuario[],
@@ -494,7 +495,7 @@ function buildReportSheet(
 /* Cuando filtroTipo === 'anio' → hoja "Resumen" + una hoja por mes con datos.
    Cuando filtroTipo === 'semana' → hoja "Resumen" + una hoja por día con datos.
    Demás filtros → solo hoja "Resumen". */
-function exportarExcel(
+async function exportarExcel(
   ingresos: RegistroDetalle[], gastos: PagoEmpleadoAPI[],
   empleados: Usuario[], label: string,
   detallesMap?: Map<number, DetalleFila[]>,
@@ -505,6 +506,8 @@ function exportarExcel(
   filtroFecha: string = '',
   movimientosCobro: RegistroDetalle[] = cobrosDeOrdenes(ingresos)
 ) {
+  const mod = await import('xlsx-js-style');
+  const XLSX: XlsxModule = (mod as unknown as { default?: XlsxModule }).default ?? mod;
   const hoy = new Date().toISOString().slice(0, 10);
   const wb  = XLSX.utils.book_new();
 
@@ -512,16 +515,16 @@ function exportarExcel(
   const pendientes = ingresos.filter(r => (r.saldo_pendiente ?? r.costo_total) > 0);
   const activas = ingresos.filter(r => r.estado < 3);
 
-  XLSX.utils.book_append_sheet(wb, buildReportSheet(cobrados, gastos, empleados, label, detallesMap, productos, 'resumen', proveedores), 'Resumen');
-  XLSX.utils.book_append_sheet(wb, buildReportSheet(cobrados, gastos, empleados, label, detallesMap, productos, 'ingresos', proveedores), 'Ingresos');
-  XLSX.utils.book_append_sheet(wb, buildReportSheet(cobrados, gastos, empleados, label, detallesMap, productos, 'gastos', proveedores), 'Gastos');
-  XLSX.utils.book_append_sheet(wb, buildReportSheet(cobrados, gastos, empleados, label, detallesMap, productos, 'inventario', proveedores), 'Inventario');
+  XLSX.utils.book_append_sheet(wb, buildReportSheet(XLSX, cobrados, gastos, empleados, label, detallesMap, productos, 'resumen', proveedores), 'Resumen');
+  XLSX.utils.book_append_sheet(wb, buildReportSheet(XLSX, cobrados, gastos, empleados, label, detallesMap, productos, 'ingresos', proveedores), 'Ingresos');
+  XLSX.utils.book_append_sheet(wb, buildReportSheet(XLSX, cobrados, gastos, empleados, label, detallesMap, productos, 'gastos', proveedores), 'Gastos');
+  XLSX.utils.book_append_sheet(wb, buildReportSheet(XLSX, cobrados, gastos, empleados, label, detallesMap, productos, 'inventario', proveedores), 'Inventario');
 
   if (pendientes.length > 0) {
-    XLSX.utils.book_append_sheet(wb, buildReportSheet(pendientes, [], empleados, label, detallesMap, productos, 'pendientes', proveedores), 'Pendientes');
+    XLSX.utils.book_append_sheet(wb, buildReportSheet(XLSX, pendientes, [], empleados, label, detallesMap, productos, 'pendientes', proveedores), 'Pendientes');
   }
   if (activas.length > 0) {
-    XLSX.utils.book_append_sheet(wb, buildReportSheet(activas, [], empleados, label, detallesMap, productos, 'activas', proveedores), 'Vehículos activos');
+    XLSX.utils.book_append_sheet(wb, buildReportSheet(XLSX, activas, [], empleados, label, detallesMap, productos, 'activas', proveedores), 'Vehículos activos');
   }
 
   if (filtroTipo === 'anio') {
@@ -531,7 +534,7 @@ function exportarExcel(
       const mGas = gastos.filter(g  => toIsoStr(g.fecha).slice(5, 7) === mStr);
       if (!mIng.length && !mGas.length) continue;
       XLSX.utils.book_append_sheet(wb,
-        buildReportSheet(mIng, mGas, empleados, `${MES_LABELS[m - 1]} ${filtroAnio}`, detallesMap, productos, 'all', proveedores),
+        buildReportSheet(XLSX, mIng, mGas, empleados, `${MES_LABELS[m - 1]} ${filtroAnio}`, detallesMap, productos, 'all', proveedores),
         MES_SHORT[m - 1]
       );
     }
@@ -547,7 +550,7 @@ function exportarExcel(
       const dGas   = gastos.filter(g  => toIsoStr(g.fecha) === dayStr);
       if (!dIng.length && !dGas.length) continue;
       XLSX.utils.book_append_sheet(wb,
-        buildReportSheet(dIng, dGas, empleados, `${DIA_FULL[d]} ${dayStr}`, detallesMap, productos, 'all', proveedores),
+        buildReportSheet(XLSX, dIng, dGas, empleados, `${DIA_FULL[d]} ${dayStr}`, detallesMap, productos, 'all', proveedores),
         `${DIA_SHORT[d]} ${dayStr.slice(8)}`
       );
     }
@@ -1046,7 +1049,7 @@ export default function ContabilidadPage() {
                   } as RegistroDetalle;
                 });
 
-                exportarExcel([...filtrar(registros), ...mockRegistros], filtrar(gastos), empleados,
+                await exportarExcel([...filtrar(registros), ...mockRegistros], filtrar(gastos), empleados,
                   filtroLabel(filtroTipo, filtroFecha, filtroMes, filtroAnio), detallesMap, productos, proveedores,
                   filtroTipo, filtroAnio, filtroFecha, [...filtrar(cobrosDeOrdenes(registros)), ...mockRegistros]);
                 setExportLoading(false);

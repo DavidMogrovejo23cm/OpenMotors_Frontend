@@ -6,7 +6,6 @@ import { VEHICLE_TYPES } from '../../lib/constants';
    ───────────────────────────────────────────── */
 
 import { useEffect, useState, useCallback, useRef } from 'react';
-import XLSX from 'xlsx-js-style';
 import { sanitizarFilaObjeto } from '../../lib/excelSafe';
 import { matchesSearch } from '../../lib/search';
 import { paginateItems } from '../../lib/pagination';
@@ -15,7 +14,7 @@ import {
   Search, Wrench, ChevronRight,
   Plus, Printer, Phone, Package, History, X, Gauge,
   UserPlus, Zap, AlertTriangle, CreditCard, MapPin,
-  Download, MessageCircle, Calendar, Car, User,
+  Download, MessageCircle, Calendar, Car, User, Trash2,
 } from 'lucide-react';
 import { registrosApi, usuariosApi, carrosApi, tiposApi, alertasApi, productosApi, type ReporteTrabajosResp, type EstadoAceiteAPI } from '../../lib/api';
 import { buildOrderWhatsappUrl } from '../../lib/whatsapp';
@@ -103,22 +102,22 @@ function SearchDropdown<T>({
   );
 
   return (
-    <div className="relative">
+    <div className="relative min-w-0 w-full">
       <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">
         {label}
       </label>
       {selected ? (
-        <div className="flex items-center justify-between p-3 rounded-xl bg-gm-red/10 border border-gm-red/30">
-          <div>
-            <p className="text-sm font-bold dark:text-white/90 text-slate-900/90">{getLabel(selected)}</p>
-            {getSubLabel && <p className="text-xs dark:text-white/40 text-slate-900/40">{getSubLabel(selected)}</p>}
+        <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-gm-red/10 border border-gm-red/30 min-w-0">
+          <div className="min-w-0">
+            <p className="text-sm font-bold dark:text-white/90 text-slate-900/90 truncate">{getLabel(selected)}</p>
+            {getSubLabel && <p className="text-xs dark:text-white/40 text-slate-900/40 truncate">{getSubLabel(selected)}</p>}
           </div>
-          <button type="button" onClick={() => { onSelect(null as unknown as T); setQ(''); }} aria-label="Quitar selección" className="text-slate-500 dark:text-white/40 hover:text-[#C81E2B] transition-colors">
+          <button type="button" onClick={() => { onSelect(null as unknown as T); setQ(''); }} aria-label="Quitar selección" className="text-slate-500 dark:text-white/40 hover:text-[#C81E2B] transition-colors shrink-0">
             <X size={14} />
           </button>
         </div>
       ) : (
-        <div className="relative">
+        <div className="relative min-w-0">
           <input
             className="gm-input-d w-full has-suffix !pr-9"
             placeholder={placeholder}
@@ -131,7 +130,7 @@ function SearchDropdown<T>({
         </div>
       )}
       {open && !selected && filtered.length > 0 && (
-        <div className="absolute z-50 w-full mt-1 rounded-xl overflow-hidden dark-scroll max-h-48 overflow-y-auto"
+        <div className="absolute left-0 right-0 z-50 w-full mt-1 rounded-xl overflow-hidden dark-scroll max-h-48 overflow-y-auto"
           style={{
             background: isDark ? '#1C1C24' : '#FFFFFF',
             border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid #E4E7EC',
@@ -235,6 +234,32 @@ export default function RecordsPage() {
 
   /* ─── Expandir info de cliente ─── */
   const [expandedRecords, setExpandedRecords] = useState<number[]>([]);
+
+  /* ─── Eliminación controlada de orden (solo Pendiente o En proceso) ─── */
+  const [deleteTarget,  setDeleteTarget]  = useState<RegistroDetalle | null>(null);
+  const [deletingOrder, setDeletingOrder] = useState(false);
+
+  const canDeleteOrder = useCallback(
+    (r: RegistroDetalle) => isAdmin && (r.estado === 0 || r.estado === 1),
+    [isAdmin],
+  );
+
+  const confirmarEliminarOrden = async () => {
+    if (!deleteTarget) return;
+    setDeletingOrder(true);
+    try {
+      const targetId = deleteTarget.id_registro;
+      await registrosApi.remove(targetId);
+      setRegistros(prev => prev.filter(item => item.id_registro !== targetId));
+      setDeleteTarget(null);
+      window.dispatchEvent(new CustomEvent('gm:notifications:refresh'));
+      toast.success(`Orden #${targetId} eliminada correctamente`);
+    } catch (err) {
+      toast.error(getErrorMsg(err));
+    } finally {
+      setDeletingOrder(false);
+    }
+  };
 
   /* ─── Carga de datos (con reintento para Render cold start) ─── */
   const fetchData = useCallback(async (silent = false) => {
@@ -833,11 +858,13 @@ export default function RecordsPage() {
     }
   }, [repInicio, repFin, repEstado, repMecanico, repTipo, toast]);
 
-  const exportarReporteExcel = () => {
+  const exportarReporteExcel = async () => {
     if (!repData || !repData.items.length) {
       toast.error('No hay registros en el reporte para exportar');
       return;
     }
+    const mod = await import('xlsx-js-style');
+    const XLSX = (mod as unknown as { default?: typeof mod }).default ?? mod;
     const filas = repData.items.map(it => sanitizarFilaObjeto({
       'N° Orden': `ORD-${String(it.id_registro).padStart(6, '0')}`,
       'Fecha Ingreso': it.fecha,
@@ -1260,6 +1287,17 @@ export default function RecordsPage() {
                       <Printer size={16} />
                     </button>
                   )}
+                  {canDeleteOrder(r) && (
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(r)}
+                      className="inline-flex items-center justify-center min-h-[42px] min-w-[42px] rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300 dark:hover:bg-red-500/25 transition-colors"
+                      title="Eliminar orden"
+                      aria-label={`Eliminar orden #${r.id_registro}`}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  )}
                 </div>
               </article>
             );
@@ -1487,6 +1525,17 @@ export default function RecordsPage() {
                                 <Printer size={14} />
                               </button>
                             )}
+                            {canDeleteOrder(r) && (
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget(r)}
+                                className="icon-btn !text-red-600 hover:!bg-red-50 dark:!text-red-400 dark:hover:!bg-red-500/15"
+                                title="Eliminar orden"
+                                aria-label={`Eliminar orden #${r.id_registro}`}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -1533,10 +1582,10 @@ export default function RecordsPage() {
           </>
         }
       >
-        <div className="space-y-5">
+        <div className="space-y-5 min-w-0">
           {/* 1 · Buscar vehículo por placa */}
           {!nCarro ? (
-            <div>
+            <div className="min-w-0">
               <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">
                 Placa del vehículo <span className="text-gm-red">*</span>
               </label>
@@ -1681,15 +1730,15 @@ export default function RecordsPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+            <div className="min-w-0">
               <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">
                 Fecha de ingreso <span className="text-gm-red">*</span>
               </label>
               <input type="date" className="gm-input-d w-full" value={nFecha}
                 onChange={e => setNFecha(e.target.value)} required />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">
                 Entrega estimada
               </label>
@@ -1878,6 +1927,61 @@ export default function RecordsPage() {
             })
           )}
         </div>
+      </Modal>
+
+      {/* ══════ MODAL CONFIRMAR ELIMINACIÓN DE ORDEN ══════ */}
+      <Modal
+        open={deleteTarget !== null}
+        onClose={() => { if (!deletingOrder) setDeleteTarget(null); }}
+        title={deleteTarget ? `Eliminar orden #${deleteTarget.id_registro}` : 'Eliminar orden'}
+        description="Esta acción es irreversible y solo aplica a órdenes en estado Pendiente o En proceso."
+        size="md"
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              variant="secondary"
+              disabled={deletingOrder}
+              onClick={() => setDeleteTarget(null)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant="danger"
+              loading={deletingOrder}
+              icon={<Trash2 size={15} />}
+              onClick={() => { void confirmarEliminarOrden(); }}
+            >
+              Eliminar orden
+            </Button>
+          </div>
+        }
+      >
+        {deleteTarget && (
+          <div className="space-y-3 text-sm">
+            <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] p-3.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Vehículo</span>
+                <span className="font-bold text-slate-900 dark:text-white">
+                  {deleteTarget.placa} · {`${deleteTarget.marca_vehiculo} ${deleteTarget.modelo_vehiculo}`.trim()}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Cliente</span>
+                <span className="text-slate-800 dark:text-slate-200">{deleteTarget.nombre_cliente}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Estado actual</span>
+                <OrderStatusBadge estado={deleteTarget.estado} />
+              </div>
+            </div>
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-300/60 bg-amber-50 dark:border-amber-500/30 dark:bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
+              <AlertTriangle size={16} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+              <p>
+                Se eliminará la orden junto con su recepción, diagnóstico y presupuestos asociados, y se liberarán las reservas activas de repuestos. No se permitirá eliminar si ya tiene pagos, movimientos de caja o salidas registradas en Kardex.
+              </p>
+            </div>
+          </div>
+        )}
       </Modal>
 
     </div>

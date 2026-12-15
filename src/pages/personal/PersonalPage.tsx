@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import XLSX from 'xlsx-js-style';
 import { sanitizarFilaObjeto } from '../../lib/excelSafe';
 import { BarChart2, Calendar, Clock, Download, Edit3, Plus, Users } from 'lucide-react';
 import {
@@ -228,11 +227,13 @@ export default function PersonalPage() {
     }
   };
 
-  const exportarDesempenoExcel = () => {
+  const exportarDesempenoExcel = async () => {
     if (!desempeno?.mecanicos.length) {
       toast.error('No hay datos de desempeño para exportar');
       return;
     }
+    const mod = await import('xlsx-js-style');
+    const XLSX = (mod as unknown as { default?: typeof mod }).default ?? mod;
     const filas = desempeno.mecanicos.map(m => sanitizarFilaObjeto({
       Mecánico: m.nombre_mecanico,
       'Órdenes asignadas': m.ordenes_asignadas,
