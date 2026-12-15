@@ -139,16 +139,19 @@ body {
   color: var(--om-ink);
 }
 
-/* Bloqueo de scroll cuando hay modal abierto */
+/* Bloqueo estricto de scroll del fondo cuando hay modal abierto */
+html.modal-open,
 body.modal-open {
   overflow: hidden !important;
   overscroll-behavior: none !important;
-  touch-action: none;
+  touch-action: none !important;
 }
 body.modal-open main,
-body.modal-open .gallery-content {
+body.modal-open .gallery-content,
+body.modal-open .gallery-sidebar nav {
   overflow: hidden !important;
-  pointer-events: none;
+  overscroll-behavior: none !important;
+  pointer-events: none !important;
 }
 
 /* Foco accesible y visible */

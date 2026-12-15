@@ -793,7 +793,7 @@ export default function CombustiblePage() {
       >
         <div className="space-y-3.5">
           {/* Fila 1: Carro + Fecha */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                 Vehículo *
@@ -851,7 +851,7 @@ export default function CombustiblePage() {
           </div>
 
           {/* Fila 3: Galones + Costo */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                 Galones *
@@ -888,7 +888,7 @@ export default function CombustiblePage() {
           </div>
 
           {/* Fila 4: Km anterior + Km actual */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                 Km anterior

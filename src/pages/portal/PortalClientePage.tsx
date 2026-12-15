@@ -15,6 +15,7 @@ import {
   ChevronRight,
   Clock,
   FileImage,
+  Plus,
   Search,
   Wrench,
   X,
@@ -177,12 +178,20 @@ export default function PortalClientePage() {
           </Badge>
         }
         actions={
-          <Link
-            to="/mi-carro"
-            className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-lg text-sm font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#242D3D]"
-          >
-            <Car size={16} /> Ver mis vehículos ({carros.length})
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to="/mi-carro?nuevo=1"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 rounded-lg text-sm font-semibold bg-[#C81E2B] !text-white hover:bg-[#A11520] transition-colors"
+            >
+              <Plus size={16} /> Registrar vehículo
+            </Link>
+            <Link
+              to="/mi-carro"
+              className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-lg text-sm font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#242D3D]"
+            >
+              <Car size={16} /> Ver mis vehículos ({carros.length})
+            </Link>
+          </div>
         }
       />
 
@@ -364,10 +373,10 @@ export default function PortalClientePage() {
           <StateBlock
             kind="empty"
             icon={Car}
-            title="Aún no tienes vehículos vinculados"
-            description="Cuando el taller registre tu vehículo en tu cuenta, podrás ver aquí su estado de mantenimiento."
-            actionLabel="Ir a Mis vehículos"
-            actionTo="/mi-carro"
+            title="Aún no tienes vehículos registrados"
+            description="Registra tu vehículo en tu cuenta para consultar su historial y llevar el control de mantenimiento."
+            actionLabel="Registrar vehículo"
+            actionTo="/mi-carro?nuevo=1"
           />
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">

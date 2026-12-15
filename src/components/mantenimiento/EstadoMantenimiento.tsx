@@ -148,8 +148,18 @@ export function ModalRegistroAceite({
       onClose={() => !saving && onClose()}
       title={`Registrar cambio de aceite${placa ? ` · ${placa}` : ''}`}
       size="md"
+      footer={
+        <>
+          <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
+            Cancelar
+          </Button>
+          <Button type="submit" form="form-registro-aceite" loading={saving} icon={<Droplet size={15} />}>
+            Guardar cambio de aceite
+          </Button>
+        </>
+      }
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form id="form-registro-aceite" onSubmit={handleSubmit} className="space-y-4">
         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
           Indica a qué kilometraje se realizó el cambio, el aceite colocado y cada cuántos kilómetros toca el próximo.
           El cliente recibirá un aviso con la nueva proyección.
@@ -289,15 +299,6 @@ export function ModalRegistroAceite({
             {errorMsg}
           </div>
         )}
-
-        <div className="flex justify-end gap-2 pt-2">
-          <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
-            Cancelar
-          </Button>
-          <Button type="submit" loading={saving} icon={<Droplet size={15} />}>
-            Guardar cambio de aceite
-          </Button>
-        </div>
       </form>
     </Modal>
   );

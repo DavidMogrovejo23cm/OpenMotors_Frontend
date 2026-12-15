@@ -30,6 +30,16 @@ export default function TermsModal({ onAccept }: Props) {
     return () => clearTimeout(t);
   }, []);
 
+  useEffect(() => {
+    if (!visible) return;
+    document.documentElement.classList.add('modal-open');
+    document.body.classList.add('modal-open');
+    return () => {
+      document.documentElement.classList.remove('modal-open');
+      document.body.classList.remove('modal-open');
+    };
+  }, [visible]);
+
   const handleAccept = () => {
     setChecking(true);
     setTimeout(() => {

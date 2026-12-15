@@ -1,133 +1,212 @@
-import { VEHICLE_TYPES } from '../../lib/constants';
 /* ─────────────────────────────────────────────
-   OpenMotors — Mi Carro (vista cliente)
-   Muestra los carros del cliente o formulario para registrar la primera.
-   Incluye sección para completar datos personales (cédula / teléfono).
+   OpenMotors — Mis vehículos (vista cliente)
+   Permite al cliente registrar sus vehículos, actualizar odómetro/foto
+   y gestionar sus datos personales con modales inmóviles y bien cuadrados.
    ───────────────────────────────────────────── */
 
 import { useEffect, useRef, useState, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import {
-  Car, Camera, Plus, User, Phone, CreditCard,
-  CheckCircle, Pencil, X, Save,
-  Gauge, Activity,
+  Car, Camera, Plus, User, Phone, CreditCard, MapPin,
+  CheckCircle, Pencil, X, Save, Gauge, Activity, Image as ImageIcon,
 } from 'lucide-react';
+import { VEHICLE_TYPES } from '../../lib/constants';
 import { alertasApi, carrosApi, usuariosApi, type AlertaAceiteVehiculoAPI } from '../../lib/api';
 import { usePolling } from '../../hooks/usePolling';
 import { comprimirImagen, imagenCarro } from '../../lib/fotos';
 import { esNativo, tomarFotoNativa } from '../../lib/camara';
 import { useAuth } from '../../contexts/AuthContext';
-import { useTheme } from '../../lib/theme';
 import { useToast } from '../../components/ui/Toast';
 import { getErrorMsg } from '../../lib/utils';
+import {
+  filtrarCelularEc,
+  filtrarPlaca,
+  prepararDocumentoIdentidad,
+  prepararNombrePersona,
+  validarCedulaRuc,
+  validarCelular,
+  validarNombreYApellido,
+  validarPlacaVehiculo,
+} from '../../lib/validaciones';
 import Input from '../../components/ui/Input';
+import Button from '../../components/ui/Button';
+import Badge from '../../components/ui/Badge';
+import Modal from '../../components/ui/Modal';
+import { PageHeader, StateBlock } from '../../components/ui/WorkshopUI';
 import type { Carro } from '../../types';
 import { EstadoCarroLive } from '../../components/mantenimiento/EstadoMantenimiento';
 
-/* ─── Tipos de carro usados en Ecuador (igual que CarrosPage) ─── */
 const TIPOS = VEHICLE_TYPES;
+const CURRENT_YEAR = new Date().getFullYear();
 
-const TIPO_COLOR: Record<string, string> = {
-  'Sedán': '#1D4ED8',
-  'Coupé': '#C81E2B',
-  Pickup: '#B45309',
-  SUV: '#15803D',
-  Van: '#0F766E',
-  Otro: '#64748B',
-};
-
-/* ─── Schema formulario carro ─── */
+/* ─── Schema formulario vehículo ─── */
 const carroSchema = z.object({
-  placa:       z.string().min(6, 'Mínimo 6 caracteres').transform(v => v.toUpperCase()),
-  anio:        z.coerce.number().int().min(1980, 'Año desde 1980').max(new Date().getFullYear() + 1, 'Año inválido'),
-  marca:       z.string().min(2, 'Ingresa la marca'),
-  modelo:      z.string().min(1, 'Ingresa el modelo'),
-  nombre_vehiculo: z.string().optional(),
-  tipo_vehiculo:   z.string().min(1, 'Selecciona el tipo'),
-  kilometraje: z.coerce.number().int().nonnegative('Ingresa los kilómetros'),
+  placa: z
+    .string()
+    .trim()
+    .transform(v => filtrarPlaca(v))
+    .superRefine((val, ctx) => {
+      const err = validarPlacaVehiculo(val);
+      if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+    }),
+  anio: z.coerce
+    .number()
+    .int('Ingresa un año entero')
+    .min(1980, 'Año desde 1980')
+    .max(CURRENT_YEAR + 1, `Año máximo ${CURRENT_YEAR + 1}`),
+  marca: z.string().trim().min(2, 'Ingresa la marca').max(100),
+  modelo: z.string().trim().min(1, 'Ingresa el modelo').max(100),
+  nombre_vehiculo: z.string().trim().max(150).optional().or(z.literal('')),
+  tipo_vehiculo: z.string().trim().min(1, 'Selecciona el tipo de vehículo'),
+  kilometraje: z.coerce.number().int('Ingresa un número entero').min(0, 'No puede ser negativo').max(5_000_000, 'Kilometraje fuera de rango'),
+  color: z.string().trim().max(60).optional().or(z.literal('')),
 });
 type CarroForm = z.infer<typeof carroSchema>;
 
 /* ─── Schema perfil personal ─── */
 const perfilSchema = z.object({
-  nombre_completo: z.string().min(3, 'Nombre completo requerido').max(100),
-  cedula:    z.string().min(8, 'Cédula/ID mínimo 8 dígitos').max(20),
-  telefono:  z.string().min(7, 'Teléfono mínimo 7 dígitos').max(15),
-  direccion: z.string().max(300).optional().or(z.literal('')),
+  nombre_completo: z
+    .string()
+    .trim()
+    .superRefine((val, ctx) => {
+      const err = validarNombreYApellido(val);
+      if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+    }),
+  cedula: z
+    .string()
+    .trim()
+    .superRefine((val, ctx) => {
+      const err = validarCedulaRuc(val, true);
+      if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+    }),
+  telefono: z
+    .string()
+    .trim()
+    .superRefine((val, ctx) => {
+      const err = validarCelular(val, true);
+      if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+    }),
+  direccion: z.string().trim().max(300).optional().or(z.literal('')),
 });
 type PerfilForm = z.infer<typeof perfilSchema>;
 
-/* ══════════════════════════════════════════════════════════════ */
 export default function MiCarroPage() {
   const { user, updateUser } = useAuth();
-  const toast      = useToast();
-  const [theme]    = useTheme();
-  const isDark     = theme === 'dark';
+  const toast = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [carros,        setCarros]       = useState<Carro[]>([]);
+  const [carros, setCarros] = useState<Carro[]>([]);
   const [loadingCarros, setLoadingCarros] = useState(true);
-  const [addingCarro,   setAddingCarro]  = useState(false);
-  const [savingCarro,   setSavingCarro]  = useState(false);
+  const [addingCarro, setAddingCarro] = useState(false);
+  const [savingCarro, setSavingCarro] = useState(false);
 
-  const [photoFile,    setPhotoFile]   = useState<File | null>(null);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
-  /* Cuando la foto viene de la cámara nativa ya es un dataURL comprimido. */
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
   const [savingPhotoId, setSavingPhotoId] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
   const [editingPerfil, setEditingPerfil] = useState(false);
-  const [savingPerfil,  setSavingPerfil]  = useState(false);
-  /* Override local de los datos personales recién guardados.
-     El AuthContext no expone setUser, así que tras guardar el perfil el
-     `user.descripcion` en memoria queda viejo y `perfilOk` seguiría en false,
-     trabando el registro del carro. Con este override la UI refleja al
-     instante la cédula/teléfono recién guardados sin recargar la página. */
+  const [savingPerfil, setSavingPerfil] = useState(false);
   const [perfilLocal, setPerfilLocal] = useState<{ cedula: string; telefono: string; direccion: string } | null>(null);
 
-  /* Actualización de km */
-  const [kmCarro,       setKmCarro]       = useState<Record<number, string>>({});
-  const [savingKm,     setSavingKm]     = useState<number | null>(null);
-  const [uploadMsg,    setUploadMsg]    = useState<string | null>(null);
-  const [aceiteMap,    setAceiteMap]    = useState<Record<number, AlertaAceiteVehiculoAPI>>({});
+  const [kmCarro, setKmCarro] = useState<Record<number, string>>({});
+  const [savingKm, setSavingKm] = useState<number | null>(null);
+  const [aceiteMap, setAceiteMap] = useState<Record<number, AlertaAceiteVehiculoAPI>>({});
 
   const desc = user?.descripcion ?? '';
-  const parsedCedula   = user?.cedula || desc.match(/CEDULA:\s*([^\s|]+)/)?.[1]?.replace('N/A', '') || '';
+  const parsedCedula = user?.cedula || desc.match(/CEDULA:\s*([^\s|]+)/)?.[1]?.replace('N/A', '') || '';
   const parsedTelefono = user?.telefono || desc.match(/TELEFONO:\s*([^\s|]+)/)?.[1]?.replace('N/A', '') || '';
   const parsedDireccion = user?.direccion || '';
   const nombreCompleto = user?.nombre_completo || '';
 
-  const cedula    = (perfilLocal?.cedula    ?? parsedCedula)   || null;
-  const telefono  = (perfilLocal?.telefono  ?? parsedTelefono) || null;
+  const cedula = (perfilLocal?.cedula ?? parsedCedula) || null;
+  const telefono = (perfilLocal?.telefono ?? parsedTelefono) || null;
   const direccion = (perfilLocal?.direccion ?? parsedDireccion) || null;
-
   const perfilOk = !!cedula && !!telefono && !!nombreCompleto;
 
   const {
     register: regCarro,
     handleSubmit: handleCarro,
     reset: resetCarro,
+    setValue: setCarroValue,
     formState: { errors: errCarro },
-  } = useForm<CarroForm>({ resolver: zodResolver(carroSchema) as Resolver<CarroForm> });
+  } = useForm<CarroForm>({
+    resolver: zodResolver(carroSchema) as Resolver<CarroForm>,
+    defaultValues: {
+      placa: '',
+      marca: '',
+      modelo: '',
+      anio: CURRENT_YEAR,
+      kilometraje: 0,
+      tipo_vehiculo: 'Sedán',
+      nombre_vehiculo: '',
+      color: '',
+    },
+  });
 
   const {
     register: regPerfil,
     handleSubmit: handlePerfil,
+    reset: resetPerfil,
+    setValue: setPerfilValue,
     formState: { errors: errPerfil },
   } = useForm<PerfilForm>({
     resolver: zodResolver(perfilSchema),
-    defaultValues: { nombre_completo: nombreCompleto, cedula: cedula || '', telefono: telefono || '', direccion: direccion || '' }
+    defaultValues: {
+      nombre_completo: nombreCompleto,
+      cedula: cedula || '',
+      telefono: telefono || '',
+      direccion: direccion || '',
+    },
   });
+
+  const openAddModal = useCallback(() => {
+    resetCarro({
+      placa: '',
+      marca: '',
+      modelo: '',
+      anio: CURRENT_YEAR,
+      kilometraje: 0,
+      tipo_vehiculo: 'Sedán',
+      nombre_vehiculo: '',
+      color: '',
+    });
+    setPhotoFile(null);
+    setPhotoDataUrl(null);
+    setPhotoPreview(null);
+    setAddingCarro(true);
+  }, [resetCarro]);
+
+  const openPerfilModal = useCallback(() => {
+    resetPerfil({
+      nombre_completo: nombreCompleto,
+      cedula: cedula || '',
+      telefono: telefono || '',
+      direccion: direccion || '',
+    });
+    setEditingPerfil(true);
+  }, [resetPerfil, nombreCompleto, cedula, telefono, direccion]);
+
+  useEffect(() => {
+    if (searchParams.get('nuevo') === '1') {
+      openAddModal();
+      const next = new URLSearchParams(searchParams);
+      next.delete('nuevo');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams, openAddModal]);
 
   const cargarCarros = useCallback(async (silent = false) => {
     if (!user?.id_usuario) return;
     if (!silent) setLoadingCarros(true);
     try {
       const { data } = await carrosApi.byUser(user.id_usuario);
-      const lista = Array.isArray(data) ? data as Carro[] : [];
+      const lista = Array.isArray(data) ? (data as Carro[]) : [];
       setCarros(lista);
       setKmCarro(prev => {
         const next = { ...prev };
@@ -136,26 +215,36 @@ export default function MiCarroPage() {
         });
         return next;
       });
-      const { data: alertasData } = await alertasApi.aceite().catch(() => ({ data: [] as AlertaAceiteVehiculoAPI[] }));
+      const { data: alertasData } = await alertasApi
+        .aceite()
+        .catch(() => ({ data: [] as AlertaAceiteVehiculoAPI[] }));
       const map: Record<number, AlertaAceiteVehiculoAPI> = {};
       (Array.isArray(alertasData) ? alertasData : []).forEach((a) => {
         map[a.id_vehiculo] = a;
       });
       setAceiteMap(map);
-    } catch { setCarros([]); }
-    finally { if (!silent) setLoadingCarros(false); }
+    } catch {
+      if (!silent) setCarros([]);
+    } finally {
+      if (!silent) setLoadingCarros(false);
+    }
   }, [user?.id_usuario]);
 
-  useEffect(() => { cargarCarros(false); }, [cargarCarros]);
+  useEffect(() => {
+    cargarCarros(false);
+  }, [cargarCarros]);
   usePolling(() => cargarCarros(true), { intervalMs: 30_000 });
 
   const actualizarKm = async (carro: Carro) => {
-    const km = parseInt(kmCarro[carro.id_vehiculo] ?? '');
-    if (isNaN(km) || km < 0) { toast.error('Ingresa un kilómetro válido', 'Error'); return; }
+    const km = parseInt(kmCarro[carro.id_vehiculo] ?? '', 10);
+    if (Number.isNaN(km) || km < 0) {
+      toast.error('Ingresa un kilometraje válido', 'Error');
+      return;
+    }
     setSavingKm(carro.id_vehiculo);
     try {
       await carrosApi.update(carro.id_vehiculo, { kilometraje: km });
-      setCarros(prev => prev.map(m => m.id_vehiculo === carro.id_vehiculo ? { ...m, kilometraje: km } : m));
+      setCarros(prev => prev.map(m => (m.id_vehiculo === carro.id_vehiculo ? { ...m, kilometraje: km } : m)));
       toast.success('Kilometraje actualizado · Control de aceite recalculado', 'Mis vehículos');
       void cargarCarros(true);
     } catch (err) {
@@ -190,7 +279,7 @@ export default function MiCarroPage() {
     try {
       const base64 = await comprimirImagen(file);
       await carrosApi.update(carro.id_vehiculo, { ruta_imagen_vehiculo: base64 });
-      setCarros(prev => prev.map(m => m.id_vehiculo === carro.id_vehiculo ? { ...m, ruta_imagen_vehiculo: base64 } : m));
+      setCarros(prev => prev.map(m => (m.id_vehiculo === carro.id_vehiculo ? { ...m, ruta_imagen_vehiculo: base64 } : m)));
       toast.success('Foto actualizada', 'Mis vehículos');
     } catch {
       toast.error('No se pudo guardar la foto.', 'Foto');
@@ -200,6 +289,7 @@ export default function MiCarroPage() {
   };
 
   const handleCancelCarro = () => {
+    if (savingCarro) return;
     setAddingCarro(false);
     resetCarro();
     setPhotoFile(null);
@@ -213,33 +303,46 @@ export default function MiCarroPage() {
     try {
       let fotoBase64: string | null = photoDataUrl;
       if (!fotoBase64 && photoFile) {
-        try { fotoBase64 = await comprimirImagen(photoFile); } catch { /* usa la imagen original */ }
+        try {
+          fotoBase64 = await comprimirImagen(photoFile);
+        } catch {
+          /* continúa sin foto si la compresión falla */
+        }
       }
       const { data: nuevoCarro } = await carrosApi.create({
-        ...data,
+        placa: data.placa,
+        marca: data.marca,
+        modelo: data.modelo,
+        anio: data.anio,
+        tipo_vehiculo: data.tipo_vehiculo,
+        kilometraje: data.kilometraje,
+        nombre_vehiculo: data.nombre_vehiculo || undefined,
+        color: data.color || undefined,
         id_usuario: user.id_usuario,
+        ...(fotoBase64 ? { ruta_imagen_vehiculo: fotoBase64 } : {}),
       });
       const creada = nuevoCarro as Carro;
-      if (fotoBase64 && creada?.id_vehiculo) {
+      if (fotoBase64 && creada?.id_vehiculo && !creada.ruta_imagen_vehiculo) {
         try {
           await carrosApi.update(creada.id_vehiculo, { ruta_imagen_vehiculo: fotoBase64 });
           creada.ruta_imagen_vehiculo = fotoBase64;
         } catch {
-          toast.error('El vehículo se creó, pero la foto no se guardó.', 'Foto');
+          toast.error('El vehículo se registró, pero la foto no se pudo guardar.', 'Foto');
         }
       }
       setCarros(prev => [...prev, creada]);
+      setKmCarro(prev => ({ ...prev, [creada.id_vehiculo]: String(creada.kilometraje ?? data.kilometraje) }));
       resetCarro();
       setAddingCarro(false);
       setPhotoFile(null);
       setPhotoDataUrl(null);
       setPhotoPreview(null);
-      toast.success('¡Vehículo registrado correctamente!', 'Mis vehículos');
+      toast.success('Vehículo registrado correctamente', 'Mis vehículos');
+      void cargarCarros(true);
     } catch (err) {
       toast.error(getErrorMsg(err), 'Error al guardar');
     } finally {
       setSavingCarro(false);
-      setUploadMsg(null);
     }
   };
 
@@ -249,8 +352,8 @@ export default function MiCarroPage() {
     try {
       const payload: Record<string, string> = {
         nombre_completo: data.nombre_completo.trim(),
-        cedula:    data.cedula.trim(),
-        telefono:  data.telefono.trim(),
+        cedula: data.cedula.trim(),
+        telefono: data.telefono.trim(),
         descripcion: `CEDULA: ${data.cedula.trim()} | TELEFONO: ${data.telefono.trim()}`,
       };
       if (data.direccion && data.direccion.trim()) {
@@ -260,7 +363,11 @@ export default function MiCarroPage() {
       const descStr = `CEDULA: ${data.cedula.trim()} | TELEFONO: ${data.telefono.trim()}`;
       toast.success('Datos personales guardados', 'Perfil');
       setEditingPerfil(false);
-      setPerfilLocal({ cedula: data.cedula.trim(), telefono: data.telefono.trim(), direccion: data.direccion ?? '' });
+      setPerfilLocal({
+        cedula: data.cedula.trim(),
+        telefono: data.telefono.trim(),
+        direccion: data.direccion?.trim() ?? '',
+      });
       updateUser({
         nombre_completo: data.nombre_completo.trim(),
         cedula: data.cedula.trim(),
@@ -268,18 +375,17 @@ export default function MiCarroPage() {
         direccion: data.direccion?.trim() || user.direccion,
         descripcion: descStr,
       });
-      // Actualizar localStorage para que perfilOk sea true sin recargar
       const storedUser = JSON.parse(localStorage.getItem('gm_user') ?? '{}');
-      storedUser.descripcion    = descStr;
+      storedUser.descripcion = descStr;
       storedUser.nombre_completo = data.nombre_completo.trim();
-      storedUser.cedula          = data.cedula.trim();
-      storedUser.telefono        = data.telefono.trim();
+      storedUser.cedula = data.cedula.trim();
+      storedUser.telefono = data.telefono.trim();
       if (data.direccion && data.direccion.trim()) storedUser.direccion = data.direccion.trim();
       localStorage.setItem('gm_user', JSON.stringify(storedUser));
     } catch (err: unknown) {
       const status = (err as { response?: { status?: number } })?.response?.status;
       if (status === 404) {
-        toast.error('Sesión inválida o usuario eliminado. Por favor inicia sesión nuevamente.', 'Error de sesión');
+        toast.error('Sesión inválida o usuario eliminado. Inicia sesión nuevamente.', 'Error de sesión');
         localStorage.removeItem('gm_token');
         localStorage.removeItem('gm_user');
         window.dispatchEvent(new Event('gm:unauthorized'));
@@ -291,402 +397,457 @@ export default function MiCarroPage() {
     }
   };
 
-  const card: React.CSSProperties = {
-    background: isDark ? '#111117' : '#FFFFFF',
-    border: `1px solid ${isDark ? 'rgba(255,255,255,0.07)' : '#E4E7EC'}`,
-    borderRadius: 16,
-    padding: '20px 22px',
-  };
-
-  const label: React.CSSProperties = {
-    fontSize: 11, fontWeight: 700, letterSpacing: '0.1em',
-    textTransform: 'uppercase', color: isDark ? 'rgba(255,255,255,0.28)' : 'rgba(21,21,27,0.42)',
-    marginBottom: 6, display: 'block',
-  };
-
   return (
-    <div style={{ maxWidth: 760, margin: '0 auto' }}>
-      <div style={{ marginBottom: 28 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 6 }}>
-          <div style={{
-            width: 40, height: 40, borderRadius: 12,
-            background: 'linear-gradient(135deg,rgba(225,20,40,0.2),rgba(120,0,20,0.3))',
-            border: '1px solid rgba(225,20,40,0.3)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}>
-            <Car size={20} color="#E11428" />
-          </div>
-          <div>
-            <h1 style={{ color: isDark ? '#EBEBEB' : '#15151B', fontWeight: 800, fontSize: 22, margin: 0, letterSpacing: '-0.03em' }}>
-              Mis vehículos
-            </h1>
-            <p style={{ color: isDark ? 'rgba(255,255,255,0.3)' : 'rgba(21,21,27,0.6)', fontSize: 12.5, margin: 0 }}>
-              Gestiona tu vehículo y datos de perfil
-            </p>
-          </div>
-        </div>
-      </div>
+    <div className="max-w-4xl mx-auto space-y-6 pb-8">
+      <PageHeader
+        section="Mi cuenta"
+        title="Mis vehículos"
+        description="Registra tus vehículos, mantén el kilometraje al día y revisa tu control de aceite."
+        actions={
+          <Button variant="primary" icon={<Plus size={16} />} onClick={openAddModal}>
+            Registrar vehículo
+          </Button>
+        }
+      />
 
-      <div style={{ ...card, marginBottom: 20 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: editingPerfil ? 18 : 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <User size={16} color={perfilOk ? '#10B981' : '#F59E0B'} />
-            <span style={{ color: isDark ? '#EBEBEB' : '#15151B', fontWeight: 700, fontSize: 14 }}>Datos personales</span>
-            {perfilOk
-              ? <span style={{ fontSize: 10, color: '#10B981', background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.2)', borderRadius: 99, padding: '2px 8px', fontWeight: 700 }}>Completo</span>
-              : <span style={{ fontSize: 10, color: '#F59E0B', background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.2)', borderRadius: 99, padding: '2px 8px', fontWeight: 700 }}>Incompleto</span>}
+      {/* Datos personales */}
+      <section className="om-surface p-4 sm:p-5 space-y-3" aria-label="Datos personales">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <User size={16} className={perfilOk ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'} />
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Datos personales</h2>
+            <Badge variant={perfilOk ? 'success' : 'warning'}>
+              {perfilOk ? 'Completo' : 'Incompleto'}
+            </Badge>
           </div>
-          {!editingPerfil && (
-            <button
-              onClick={() => setEditingPerfil(true)}
-              style={{
-                display: 'flex', alignItems: 'center', gap: 6,
-                fontSize: 12, fontWeight: 600, color: isDark ? 'rgba(255,255,255,0.5)' : 'rgba(21,21,27,0.6)',
-                background: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)', border: `1px solid ${isDark ? 'rgba(255,255,255,0.1)' : '#E4E7EC'}`,
-                borderRadius: 8, padding: '5px 12px', cursor: 'pointer',
-              }}
-            >
-              <Pencil size={12} /> Editar
-            </button>
-          )}
+          <Button variant="secondary" size="sm" icon={<Pencil size={13} />} onClick={openPerfilModal}>
+            Editar
+          </Button>
         </div>
 
-        {!editingPerfil && (
-          <div style={{ display: 'flex', gap: 24, marginTop: 12, flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <User size={13} color={isDark ? 'rgba(255,255,255,0.3)' : 'rgba(0,0,0,0.3)'} />
-              <span style={{ fontSize: 13, color: isDark ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.5)' }}>
-                Nombre: <span style={{ color: nombreCompleto ? (isDark ? '#EBEBEB' : '#15151B') : '#F59E0B', fontWeight: 600 }}>{nombreCompleto || 'No registrado'}</span>
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <CreditCard size={13} color={isDark ? 'rgba(255,255,255,0.3)' : 'rgba(0,0,0,0.3)'} />
-              <span style={{ fontSize: 13, color: isDark ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.5)' }}>
-                Cédula: <span style={{ color: cedula ? (isDark ? '#EBEBEB' : '#15151B') : '#F59E0B', fontWeight: 600 }}>{cedula ?? 'No registrada'}</span>
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Phone size={13} color={isDark ? 'rgba(255,255,255,0.3)' : 'rgba(0,0,0,0.3)'} />
-              <span style={{ fontSize: 13, color: isDark ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.5)' }}>
-                Teléfono: <span style={{ color: telefono ? (isDark ? '#EBEBEB' : '#15151B') : '#F59E0B', fontWeight: 600 }}>{telefono ?? 'No registrado'}</span>
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 13, color: isDark ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.5)' }}>
-                Dirección: <span style={{ color: direccion ? (isDark ? '#EBEBEB' : '#15151B') : '#F59E0B', fontWeight: 600 }}>{direccion ?? 'No registrada'}</span>
-              </span>
-            </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <User size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
+            <span className="text-slate-500 dark:text-slate-400 shrink-0">Nombre:</span>
+            <span className={`font-semibold truncate ${nombreCompleto ? 'text-slate-900 dark:text-white' : 'text-amber-700 dark:text-amber-300'}`}>
+              {nombreCompleto || 'No registrado'}
+            </span>
           </div>
-        )}
+          <div className="flex items-center gap-2 min-w-0">
+            <CreditCard size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
+            <span className="text-slate-500 dark:text-slate-400 shrink-0">Cédula:</span>
+            <span className={`font-semibold truncate font-mono ${cedula ? 'text-slate-900 dark:text-white' : 'text-amber-700 dark:text-amber-300'}`}>
+              {cedula ?? 'No registrada'}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 min-w-0">
+            <Phone size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
+            <span className="text-slate-500 dark:text-slate-400 shrink-0">Teléfono:</span>
+            <span className={`font-semibold truncate tabular-nums ${telefono ? 'text-slate-900 dark:text-white' : 'text-amber-700 dark:text-amber-300'}`}>
+              {telefono ?? 'No registrado'}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 min-w-0">
+            <MapPin size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
+            <span className="text-slate-500 dark:text-slate-400 shrink-0">Dirección:</span>
+            <span className={`font-semibold truncate ${direccion ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}`}>
+              {direccion ?? 'Opcional'}
+            </span>
+          </div>
+        </div>
+      </section>
 
-        {editingPerfil && (
-          <form onSubmit={handlePerfil(onSavePerfil)} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-              <div style={{ flex: '1 1 140px' }}>
-                <Input
-                  label="Nombres completos *"
-                  type="text"
-                  placeholder="Juan Pérez"
-                  prefix={<User size={14} />}
-                  error={errPerfil.nombre_completo?.message}
-                  {...regPerfil('nombre_completo')}
-                />
-              </div>
-              <div style={{ flex: '1 1 140px' }}>
-                <Input
-                  label="Cédula / ID *"
-                  type="text"
-                  placeholder="1234567890"
-                  prefix={<CreditCard size={14} />}
-                  error={errPerfil.cedula?.message}
-                  {...regPerfil('cedula')}
-                />
-              </div>
-              <div style={{ flex: '1 1 140px' }}>
-                <Input
-                  label="Teléfono / WhatsApp *"
-                  type="tel"
-                  placeholder="0987 654 321"
-                  prefix={<Phone size={14} />}
-                  error={errPerfil.telefono?.message}
-                  {...regPerfil('telefono')}
-                />
-              </div>
-            </div>
-            <div style={{ flex: '1 1 100%' }}>
-              <Input
-                label="Dirección de casa (opcional)"
-                placeholder="Av. Principal y Secundaria"
-                error={errPerfil.direccion?.message}
-                {...regPerfil('direccion')}
-              />
-            </div>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button type="button" onClick={() => setEditingPerfil(false)}
-                style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: isDark ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.4)', background: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)', border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : '#E4E7EC'}`, borderRadius: 8, padding: '7px 14px', cursor: 'pointer' }}>
-                <X size={12} /> Cancelar
-              </button>
-              <button type="submit" disabled={savingPerfil}
-                style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: '#fff', background: '#E11428', border: 'none', borderRadius: 8, padding: '7px 16px', cursor: savingPerfil ? 'not-allowed' : 'pointer', opacity: savingPerfil ? 0.6 : 1 }}>
-                <Save size={12} /> {savingPerfil ? 'Guardando…' : 'Guardar'}
-              </button>
-            </div>
-          </form>
-        )}
-      </div>
-
+      {/* Listado de vehículos */}
       {loadingCarros ? (
-        <div style={{ display: 'flex', justifyContent: 'center', padding: 48 }}>
-          <svg style={{ animation: 'spin .8s linear infinite' }} width="28" height="28" viewBox="0 0 24 24" fill="none">
-            <circle cx="12" cy="12" r="10" stroke="rgba(225,20,40,0.2)" strokeWidth="3"/>
-            <path d="M12 2a10 10 0 0 1 10 10" stroke="#E11428" strokeWidth="3" strokeLinecap="round"/>
-          </svg>
-        </div>
-      ) : carros.length === 0 && !addingCarro ? (
-        <div style={{ ...card, textAlign: 'center', padding: '48px 24px' }}>
-          <div style={{
-            width: 72, height: 72, borderRadius: '50%',
-            background: 'rgba(225,20,40,0.07)',
-            border: '1px solid rgba(225,20,40,0.15)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            margin: '0 auto 16px',
-          }}>
-            <Car size={32} color="rgba(225,20,40,0.5)" />
-          </div>
-          <p style={{ color: isDark ? '#EBEBEB' : '#15151B', fontWeight: 700, fontSize: 17, margin: '0 0 6px' }}>
-            Aún no tienes vehículos registrados
-          </p>
-          <p style={{ color: isDark ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.4)', fontSize: 13, margin: '0 0 24px', lineHeight: 1.6 }}>
-            Solicita al taller que registre tu vehículo para consultar su historial.
-          </p>
-          
-        </div>
+        <StateBlock kind="loading" title="Cargando tus vehículos…" />
+      ) : carros.length === 0 ? (
+        <StateBlock
+          kind="empty"
+          icon={Car}
+          title="Aún no tienes vehículos registrados"
+          description="Registra tu vehículo para consultar tu historial de taller y recibir recordatorios de mantenimiento."
+          actionLabel="Registrar vehículo"
+          onAction={openAddModal}
+        />
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div className="space-y-4">
           {carros.map(carro => {
-            const color   = TIPO_COLOR[carro.tipo_vehiculo ?? 'Otro'] ?? '#8A8A9E';
             const aceiteSt = aceiteMap[carro.id_vehiculo];
             const hasVenc = aceiteSt?.registrado && aceiteSt.estado === 'VENCIDO';
-            const hasPrx  = aceiteSt?.registrado && aceiteSt.estado === 'PROXIMO';
-            const hasReg  = Boolean(aceiteSt?.registrado);
+            const hasPrx = aceiteSt?.registrado && aceiteSt.estado === 'PROXIMO';
+            const hasReg = Boolean(aceiteSt?.registrado);
+            const foto = imagenCarro(carro);
+
             return (
-              <div key={carro.id_vehiculo} style={{ ...card, borderLeft: `3px solid ${color}` }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap', marginBottom: 16 }}>
-                  <label style={{ position: 'relative', flexShrink: 0, cursor: 'pointer', display: 'block', width: 56, height: 56 }}
-                         title="Cambiar foto de tu vehículo">
-                    {imagenCarro(carro) ? (
-                      <img src={imagenCarro(carro)!} alt={`${carro.marca} ${carro.modelo}`} style={{ width: 56, height: 56, borderRadius: 12, objectFit: 'cover', border: `1px solid ${color}30`, display: 'block' }} />
-                    ) : (
-                      <div style={{ width: 56, height: 56, borderRadius: 12, background: `${color}18`, border: `1px solid ${color}30`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <Car size={24} color={color} />
+              <article key={carro.id_vehiculo} className="om-surface p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <label
+                      className="relative shrink-0 cursor-pointer block w-16 h-16"
+                      title="Cambiar foto de tu vehículo"
+                    >
+                      {foto ? (
+                        <img
+                          src={foto}
+                          alt={`${carro.marca} ${carro.modelo}`}
+                          className="w-16 h-16 rounded-xl object-cover border border-slate-200 dark:border-white/10 block"
+                        />
+                      ) : (
+                        <div className="w-16 h-16 rounded-xl bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 dark:text-slate-300">
+                          <Car size={24} aria-hidden="true" />
+                        </div>
+                      )}
+                      <span className="absolute -right-1 -bottom-1 w-6 h-6 rounded-full bg-[#C81E2B] text-white flex items-center justify-center border-2 border-white dark:border-[#161B24] shadow-sm">
+                        <Camera size={11} />
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={savingPhotoId === carro.id_vehiculo}
+                        onChange={e => {
+                          const f = e.target.files?.[0];
+                          if (f) void cambiarFotoCarro(carro, f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="plate-tag">{carro.placa}</span>
+                        <Badge variant="default">{carro.tipo_vehiculo || 'Vehículo'}</Badge>
                       </div>
-                    )}
-                    <span style={{ position: 'absolute', right: -4, bottom: -4, width: 20, height: 20, borderRadius: '50%', background: savingPhotoId === carro.id_vehiculo ? 'rgba(225,20,40,0.5)' : '#E11428', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '2px solid #16161E' }}>
-                      <Camera size={10} color="#fff" />
-                    </span>
-                    <input type="file" accept="image/*" style={{ display: 'none' }}
-                           disabled={savingPhotoId === carro.id_vehiculo}
-                           onChange={e => { const f = e.target.files?.[0]; if (f) cambiarFotoCarro(carro, f); e.target.value = ''; }} />
-                  </label>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <p style={{ color: isDark ? '#EBEBEB' : '#15151B', fontWeight: 800, fontSize: 16, margin: '0 0 2px', letterSpacing: '-0.02em' }}>
-                      {carro.marca} {carro.modelo}
-                      {carro.nombre_vehiculo && <span style={{ color: isDark ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.4)', fontWeight: 500, fontSize: 13 }}> — {carro.nombre_vehiculo}</span>}
-                    </p>
-                    <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 12, color: isDark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.5)' }}>Placa: <b style={{ color: isDark ? '#EBEBEB' : '#15151B' }}>{carro.placa}</b></span>
-                      <span style={{ fontSize: 12, color: isDark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.5)' }}>Año: <b style={{ color: isDark ? '#EBEBEB' : '#15151B' }}>{carro.anio}</b></span>
+                      <h3 className="text-base font-bold text-slate-900 dark:text-white leading-snug">
+                        {carro.marca} {carro.modelo}
+                        {carro.nombre_vehiculo && carro.nombre_vehiculo !== `${carro.marca} ${carro.modelo}` && (
+                          <span className="font-normal text-sm text-slate-500 dark:text-slate-400">
+                            {' '}— {carro.nombre_vehiculo}
+                          </span>
+                        )}
+                      </h3>
+                      <p className="text-xs text-slate-600 dark:text-slate-400">
+                        Año <strong className="text-slate-800 dark:text-slate-200">{carro.anio}</strong>
+                        {carro.color ? ` · ${carro.color}` : ''}
+                      </p>
                     </div>
                   </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
-                    <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color, padding: '3px 10px', background: `${color}15`, border: `1px solid ${color}25`, borderRadius: 99 }}>{carro.tipo_vehiculo}</span>
-                    {hasVenc && <span style={{ fontSize: 10, color: '#E11428', background: 'rgba(225,20,40,0.1)', border: '1px solid rgba(225,20,40,0.2)', borderRadius: 99, padding: '2px 8px', fontWeight: 700 }}>Aceite vencido</span>}
-                    {!hasVenc && hasPrx && <span style={{ fontSize: 10, color: '#F59E0B', background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.2)', borderRadius: 99, padding: '2px 8px', fontWeight: 700 }}>Cambio de aceite próximo</span>}
-                    {!hasVenc && !hasPrx && hasReg && <span style={{ fontSize: 10, color: '#10B981', background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.2)', borderRadius: 99, padding: '2px 8px', fontWeight: 700 }}><CheckCircle size={9} style={{ verticalAlign: 'middle', marginRight: 3 }} />Aceite al día</span>}
-                    {!hasReg && <span style={{ fontSize: 10, color: '#64748B', background: 'rgba(100,116,139,0.1)', border: '1px solid rgba(100,116,139,0.2)', borderRadius: 99, padding: '2px 8px', fontWeight: 700 }}>Sin registro de aceite</span>}
+
+                  <div className="shrink-0">
+                    {hasVenc && <Badge variant="danger">Aceite vencido</Badge>}
+                    {!hasVenc && hasPrx && <Badge variant="warning">Cambio próximo</Badge>}
+                    {!hasVenc && !hasPrx && hasReg && (
+                      <Badge variant="success" icon={<CheckCircle size={11} />}>
+                        Aceite al día
+                      </Badge>
+                    )}
+                    {!hasReg && <Badge variant="default">Sin registro de aceite</Badge>}
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '12px 14px', background: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.03)', borderRadius: 10, border: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid #E4E7EC', marginBottom: 14 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%' }}>
-                    <Gauge size={14} color={isDark ? 'rgba(255,255,255,0.4)' : 'rgba(21,21,27,0.45)'} />
-                    <span style={{ fontSize: 12, color: isDark ? 'rgba(255,255,255,0.5)' : 'rgba(21,21,27,0.6)', flexShrink: 0 }}>Odómetro:</span>
+                {/* Odómetro */}
+                <div className="rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200 dark:border-white/10 p-3 flex flex-col sm:flex-row sm:items-center gap-2.5">
+                  <div className="flex items-center gap-2 flex-1 min-w-0">
+                    <Gauge size={15} className="text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
+                    <label htmlFor={`km-${carro.id_vehiculo}`} className="text-xs font-semibold text-slate-700 dark:text-slate-300 shrink-0">
+                      Odómetro:
+                    </label>
                     <input
-                      type="number" min="0"
+                      id={`km-${carro.id_vehiculo}`}
+                      type="number"
+                      min={0}
                       value={kmCarro[carro.id_vehiculo] ?? ''}
                       onChange={e => setKmCarro(prev => ({ ...prev, [carro.id_vehiculo]: e.target.value }))}
-                      style={{ flex: 1, height: 34, borderRadius: 8, padding: '0 10px', background: isDark ? '#1A1A22' : '#FFFFFF', border: isDark ? '1px solid rgba(255,255,255,0.1)' : '1px solid #E4E7EC', color: isDark ? '#EBEBEB' : '#15151B', fontSize: 13, outline: 'none', minWidth: 0 }}
+                      className="gm-input-d flex-1 min-w-0 !h-9 !min-h-[36px]"
                     />
-                    <span style={{ fontSize: 12, color: isDark ? 'rgba(255,255,255,0.3)' : 'rgba(21,21,27,0.45)', flexShrink: 0 }}>km</span>
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400 shrink-0">km</span>
                   </div>
-                  <button
-                    onClick={() => actualizarKm(carro)}
-                    disabled={savingKm === carro.id_vehiculo}
-                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, fontSize: 13, fontWeight: 700, color: '#fff', background: savingKm === carro.id_vehiculo ? 'rgba(225,20,40,0.4)' : '#E11428', border: 'none', borderRadius: 8, padding: '9px 14px', cursor: savingKm === carro.id_vehiculo ? 'not-allowed' : 'pointer', width: '100%' }}>
-                    <Save size={14} /> {savingKm === carro.id_vehiculo ? 'Guardando…' : 'Actualizar Odómetro'}
-                  </button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    loading={savingKm === carro.id_vehiculo}
+                    icon={<Save size={14} />}
+                    onClick={() => void actualizarKm(carro)}
+                    className="w-full sm:w-auto shrink-0"
+                  >
+                    Actualizar odómetro
+                  </Button>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                  <Activity size={13} color={isDark ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.4)'} />
-                  <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: isDark ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.35)' }}>Cambio de aceite de motor</span>
+                {/* Cambio de aceite */}
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-400">
+                    <Activity size={13} aria-hidden="true" />
+                    <span>Cambio de aceite de motor</span>
+                  </div>
+                  <EstadoCarroLive carro={carro} onUpdated={() => void cargarCarros(true)} />
                 </div>
-                <EstadoCarroLive carro={carro} onUpdated={() => void cargarCarros(true)} />
-              </div>
+              </article>
             );
           })}
-
-          
         </div>
       )}
 
-      {addingCarro && (
-        <div style={{ ...card, marginTop: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Plus size={16} color="#E11428" />
-              <span style={{ color: isDark ? '#EBEBEB' : '#15151B', fontWeight: 700, fontSize: 15 }}>Registrar vehículo</span>
-            </div>
-            <button onClick={handleCancelCarro}
-              style={{ background: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)', border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid #E4E7EC', borderRadius: 8, width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: isDark ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.5)' }}>
-              <X size={14} />
-            </button>
-          </div>
-
-          <form onSubmit={handleCarro(onSaveCarro)} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {!perfilOk && (
+      {/* ══════ MODAL REGISTRAR VEHÍCULO ══════ */}
+      <Modal
+        open={addingCarro}
+        onClose={handleCancelCarro}
+        title="Registrar vehículo"
+        description="Completa los datos de tu vehículo para vincularlo a tu cuenta."
+        size="lg"
+        footer={
+          <>
+            <Button variant="secondary" onClick={handleCancelCarro} disabled={savingCarro}>
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              form="form-registrar-vehiculo"
+              loading={savingCarro}
+              icon={<Save size={15} />}
+            >
+              Guardar vehículo
+            </Button>
+          </>
+        }
+      >
+        <form id="form-registrar-vehiculo" onSubmit={handleCarro(onSaveCarro)} className="space-y-4">
+          {!perfilOk && (
+            <div className="flex items-start justify-between gap-3 rounded-xl border border-amber-300 dark:border-amber-500/35 bg-amber-50 dark:bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+              <p className="leading-relaxed">
+                Tus datos personales (cédula o teléfono) están incompletos. Puedes registrar tu vehículo ahora y completarlos después.
+              </p>
               <button
                 type="button"
-                onClick={() => { setEditingPerfil(true); setAddingCarro(false); try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch { /* WebView antiguo */ } }}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left',
-                  background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.28)',
-                  borderRadius: 12, padding: '11px 14px', cursor: 'pointer', width: '100%',
+                onClick={() => {
+                  setAddingCarro(false);
+                  openPerfilModal();
                 }}
+                className="font-bold underline shrink-0"
               >
-                <CreditCard size={16} color="#F59E0B" style={{ flexShrink: 0 }} />
-                <p style={{ color: isDark ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.5)', fontSize: 13, lineHeight: 1.5, margin: 0, paddingRight: 30 }}>
-                  Completa primero tus datos personales (cédula, nombres, teléfono y dirección). Toca aquí para llenarlos.
-                </p>
+                Completar
               </button>
-            )}
+            </div>
+          )}
 
-            <div>
-              <label style={label}>
-                Foto de tu vehículo <span style={{ color: 'rgba(255,255,255,0.2)', fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>(opcional)</span>
-              </label>
-              {(() => {
-                const boxStyle = {
-                  border: `1px dashed ${photoPreview ? 'rgba(225,20,40,0.35)' : 'rgba(255,255,255,0.1)'}`,
-                  borderRadius: 12, cursor: 'pointer', overflow: 'hidden',
-                  background: 'rgba(255,255,255,0.02)', transition: 'border-color 180ms',
-                  minHeight: 80, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                } as const;
-                const inner = photoPreview ? (
-                  <img src={photoPreview} alt="preview" style={{ width: '100%', maxHeight: 200, objectFit: 'cover', display: 'block' }} />
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: 20 }}>
-                    <Camera size={22} color="rgba(255,255,255,0.2)" />
-                    <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.25)' }}>
-                      {esNativo() ? 'Toca para tomar o elegir una foto' : 'Toca para subir una foto'}
-                    </span>
-                  </div>
-                );
-                // APK nativo → cámara/galería de Capacitor. Web → <label> + <input file>.
-                return esNativo() ? (
-                  <div role="button" onClick={onPickPhotoNative} style={boxStyle}>{inner}</div>
-                ) : (
-                  <label htmlFor="carro-photo-input" style={boxStyle}>{inner}</label>
-                );
-              })()}
-              {!esNativo() && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 8 }}>
-                  <button
-                    type="button"
-                    onClick={() => cameraInputRef.current?.click()}
-                    style={{
-                      display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-                      minHeight: 40, borderRadius: 10, fontSize: 12, fontWeight: 700, cursor: 'pointer',
-                      background: 'rgba(225,20,40,0.12)', border: '1px solid rgba(225,20,40,0.35)', color: '#E11428',
-                    }}
-                  >
-                    <Camera size={14} /> Tomar foto
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    style={{
-                      display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-                      minHeight: 40, borderRadius: 10, fontSize: 12, fontWeight: 700, cursor: 'pointer',
-                      background: isDark ? 'rgba(255,255,255,0.05)' : '#FFFFFF',
-                      border: isDark ? '1px solid rgba(255,255,255,0.14)' : '1px solid #D0D5DD',
-                      color: isDark ? 'rgba(255,255,255,0.85)' : '#344054',
-                    }}
-                  >
-                    Galería
-                  </button>
-                </div>
-              )}
-              {photoPreview && (
+          {/* Foto opcional */}
+          <div className="space-y-2">
+            <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Foto del vehículo <span className="font-normal text-slate-500 dark:text-slate-400">(opcional)</span>
+            </span>
+
+            {photoPreview ? (
+              <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-white/15 bg-slate-100 dark:bg-white/[0.03]">
+                <img
+                  src={photoPreview}
+                  alt="Vista previa del vehículo"
+                  className="w-full h-44 object-cover block"
+                />
                 <button
                   type="button"
-                  onClick={() => { setPhotoFile(null); setPhotoDataUrl(null); setPhotoPreview(null); if (fileInputRef.current) fileInputRef.current.value = ''; if (cameraInputRef.current) cameraInputRef.current.value = ''; }}
-                  style={{ fontSize: 11, color: 'rgba(255,255,255,0.35)', background: 'none', border: 'none', cursor: 'pointer', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}
-                >
-                  <X size={10} /> Quitar foto
-                </button>
-              )}
-              <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={onSelectPhoto} />
-              <input ref={fileInputRef} id="carro-photo-input" type="file" accept="image/*" style={{ display: 'none' }} onChange={onSelectPhoto} />
-            </div>
-
-            {/* Fila 1 */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 12 }}>
-              <Input label="Marca" type="text" placeholder="Ej. Toyota, Chevrolet…" error={errCarro.marca?.message} {...regCarro('marca')} />
-              <Input label="Modelo" type="text" placeholder="Ej. Corolla, Onix…" error={errCarro.modelo?.message} {...regCarro('modelo')} />
-            </div>
-            {/* Fila 2 */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: 12 }}>
-              <Input label="Placa" type="text" placeholder="ABC-1234" error={errCarro.placa?.message} {...regCarro('placa')} />
-              <Input label="Año" type="number" placeholder={String(new Date().getFullYear())} error={errCarro.anio?.message} {...regCarro('anio')} />
-              <Input label="Nombre (apodo)" type="text" placeholder="Opcional" error={errCarro.nombre_vehiculo?.message} {...regCarro('nombre_vehiculo')} />
-            </div>
-            {/* Fila 3 */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: 12 }}>
-              <Input label="Kilometraje" type="number" placeholder="0" error={errCarro.kilometraje?.message} {...regCarro('kilometraje')} />
-              {/* Tipo de carro */}
-              <div>
-                <label style={label}>Tipo de vehículo</label>
-                <select
-                  {...regCarro('tipo_vehiculo')}
-                  style={{
-                    width: '100%', height: 42, borderRadius: 10, padding: '0 12px',
-                    background: isDark ? '#1A1A22' : '#FFFFFF', border: `1px solid ${errCarro.tipo_vehiculo ? '#E11428' : (isDark ? 'rgba(255,255,255,0.1)' : '#E4E7EC')}`,
-                    color: isDark ? '#EBEBEB' : '#15151B', fontSize: 13, outline: 'none',
+                  onClick={() => {
+                    setPhotoFile(null);
+                    setPhotoDataUrl(null);
+                    setPhotoPreview(null);
+                    if (fileInputRef.current) fileInputRef.current.value = '';
+                    if (cameraInputRef.current) cameraInputRef.current.value = '';
                   }}
+                  className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900/80 text-white hover:bg-slate-900"
                 >
-                  <option value="">Selecciona…</option>
-                  {TIPOS.map(t => <option key={t} value={t}>{t}</option>)}
-                </select>
-                {errCarro.tipo_vehiculo && <p style={{ color: '#E11428', fontSize: 11, marginTop: 4 }}>{errCarro.tipo_vehiculo.message}</p>}
+                  <X size={13} /> Quitar foto
+                </button>
               </div>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
-              <button type="button" onClick={handleCancelCarro}
-                style={{ fontSize: 13, fontWeight: 600, color: 'rgba(255,255,255,0.45)', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 10, padding: '9px 18px', cursor: 'pointer' }}>
-                Cancelar
+            ) : esNativo() ? (
+              <button
+                type="button"
+                onClick={() => void onPickPhotoNative()}
+                className="w-full py-5 px-4 rounded-xl border border-dashed border-slate-300 dark:border-white/20 bg-slate-50 dark:bg-white/[0.03] hover:bg-slate-100 dark:hover:bg-white/[0.06] flex flex-col items-center justify-center gap-1.5 text-slate-600 dark:text-slate-300 transition-colors"
+              >
+                <Camera size={20} />
+                <span className="text-xs font-semibold">Toca para tomar o elegir una foto</span>
               </button>
-              <button type="submit" disabled={savingCarro}
-                style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700, color: '#fff', background: savingCarro ? 'rgba(225,20,40,0.4)' : '#E11428', border: 'none', borderRadius: 10, padding: '9px 22px', cursor: savingCarro ? 'not-allowed' : 'pointer' }}>
-                <Save size={14} /> {savingCarro ? (uploadMsg ?? 'Guardando…') : 'Guardar vehículo'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => cameraInputRef.current?.click()}
+                  className="inline-flex items-center justify-center gap-2 min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#242D3D] transition-colors"
+                >
+                  <Camera size={15} /> Tomar foto
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center justify-center gap-2 min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#242D3D] transition-colors"
+                >
+                  <ImageIcon size={15} /> Elegir de galería
+                </button>
+              </div>
+            )}
 
-      <style>{`@keyframes spin { from{transform:rotate(0deg)} to{transform:rotate(360deg)} }`}</style>
+            <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={onSelectPhoto} />
+            <input ref={fileInputRef} id="carro-photo-input" type="file" accept="image/*" className="hidden" onChange={onSelectPhoto} />
+          </div>
+
+          {/* Placa + Tipo */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <Input
+              label="Placa *"
+              type="text"
+              placeholder="Ej. ABC-1234"
+              className="font-mono uppercase"
+              error={errCarro.placa?.message}
+              {...regCarro('placa', {
+                onChange: e => setCarroValue('placa', filtrarPlaca(e.target.value), { shouldValidate: false }),
+              })}
+            />
+            <div className="w-full min-w-0">
+              <label htmlFor="cli-tipo-vehiculo" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                Tipo de vehículo *
+              </label>
+              <select
+                id="cli-tipo-vehiculo"
+                className="gm-select-d w-full"
+                aria-invalid={errCarro.tipo_vehiculo ? 'true' : undefined}
+                {...regCarro('tipo_vehiculo')}
+              >
+                <option value="">Selecciona…</option>
+                {TIPOS.map(t => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+              {errCarro.tipo_vehiculo && (
+                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{errCarro.tipo_vehiculo.message}</p>
+              )}
+            </div>
+          </div>
+
+          {/* Marca + Modelo */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <Input
+              label="Marca *"
+              type="text"
+              placeholder="Ej. Toyota, Chevrolet"
+              error={errCarro.marca?.message}
+              {...regCarro('marca')}
+            />
+            <Input
+              label="Modelo *"
+              type="text"
+              placeholder="Ej. Corolla, Onix"
+              error={errCarro.modelo?.message}
+              {...regCarro('modelo')}
+            />
+          </div>
+
+          {/* Año + Kilometraje */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <Input
+              label="Año *"
+              type="number"
+              min={1980}
+              max={CURRENT_YEAR + 1}
+              placeholder={String(CURRENT_YEAR)}
+              error={errCarro.anio?.message}
+              {...regCarro('anio')}
+            />
+            <Input
+              label="Kilometraje actual *"
+              type="number"
+              min={0}
+              placeholder="Ej. 45000"
+              error={errCarro.kilometraje?.message}
+              {...regCarro('kilometraje')}
+            />
+          </div>
+
+          {/* Color + Nombre/Apodo opcionales */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <Input
+              label="Color (opcional)"
+              type="text"
+              placeholder="Ej. Blanco, Gris"
+              error={errCarro.color?.message}
+              {...regCarro('color')}
+            />
+            <Input
+              label="Referencia o apodo (opcional)"
+              type="text"
+              placeholder="Ej. Auto familiar"
+              error={errCarro.nombre_vehiculo?.message}
+              {...regCarro('nombre_vehiculo')}
+            />
+          </div>
+        </form>
+      </Modal>
+
+      {/* ══════ MODAL EDITAR DATOS PERSONALES ══════ */}
+      <Modal
+        open={editingPerfil}
+        onClose={() => { if (!savingPerfil) setEditingPerfil(false); }}
+        title="Datos personales"
+        description="Mantén tu contacto actualizado para avisos del taller."
+        size="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setEditingPerfil(false)} disabled={savingPerfil}>
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              form="form-editar-perfil-cliente"
+              loading={savingPerfil}
+              icon={<Save size={15} />}
+            >
+              Guardar cambios
+            </Button>
+          </>
+        }
+      >
+        <form id="form-editar-perfil-cliente" onSubmit={handlePerfil(onSavePerfil)} className="space-y-3.5">
+          <Input
+            label="Nombres y apellidos *"
+            type="text"
+            placeholder="Juan Pérez"
+            prefix={<User size={14} />}
+            error={errPerfil.nombre_completo?.message}
+            {...regPerfil('nombre_completo', {
+              onChange: e => setPerfilValue('nombre_completo', prepararNombrePersona(e.target.value), { shouldValidate: false }),
+            })}
+          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <Input
+              label="Cédula, RUC o pasaporte *"
+              type="text"
+              placeholder="1234567890"
+              prefix={<CreditCard size={14} />}
+              error={errPerfil.cedula?.message}
+              {...regPerfil('cedula', {
+                onChange: e => setPerfilValue('cedula', prepararDocumentoIdentidad(e.target.value), { shouldValidate: false }),
+              })}
+            />
+            <Input
+              label="Teléfono / WhatsApp *"
+              type="tel"
+              maxLength={13}
+              placeholder="0991234567"
+              prefix={<Phone size={14} />}
+              error={errPerfil.telefono?.message}
+              {...regPerfil('telefono', {
+                onChange: e => setPerfilValue('telefono', filtrarCelularEc(e.target.value), { shouldValidate: false }),
+              })}
+            />
+          </div>
+          <Input
+            label="Dirección (opcional)"
+            type="text"
+            placeholder="Av. Principal y Secundaria"
+            prefix={<MapPin size={14} />}
+            error={errPerfil.direccion?.message}
+            {...regPerfil('direccion')}
+          />
+        </form>
+      </Modal>
     </div>
   );
 }
