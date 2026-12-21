@@ -143,12 +143,12 @@ export function MantenimientoPredictivoSimple({
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+        <div className="flex items-center gap-2 w-full sm:w-auto shrink-0 flex-wrap">
           {onAgregarSugerencia && (itemVivo.estado === 'VENCIDO' || itemVivo.estado === 'PROXIMO') && (
             <button
               type="button"
               onClick={() => onAgregarSugerencia(itemVivo.textoDiagnostico)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-[#C81E2B]/30 bg-[#C81E2B]/10 text-[#C81E2B] dark:text-red-300 hover:bg-[#C81E2B]/20"
+              className="inline-flex items-center justify-center gap-1 min-h-[44px] sm:min-h-[36px] w-full sm:w-auto px-3 py-1.5 rounded-lg text-xs font-bold border border-[#C81E2B]/30 bg-[#C81E2B]/10 text-[#C81E2B] dark:text-red-300 hover:bg-[#C81E2B]/20"
               title="Añadir al diagnóstico"
             >
               <Plus size={13} /> Añadir al diagnóstico
@@ -158,7 +158,7 @@ export function MantenimientoPredictivoSimple({
             <button
               type="button"
               onClick={() => setModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-300 dark:border-white/15 bg-white dark:bg-white/[0.05] text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-white/10"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[36px] w-full sm:w-auto px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-300 dark:border-white/15 bg-white dark:bg-white/[0.05] text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-white/10"
             >
               <Wrench size={12} /> Registrar cambio de aceite
             </button>

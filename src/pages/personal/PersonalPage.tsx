@@ -279,7 +279,7 @@ export default function PersonalPage() {
                 key={item.k}
                 type="button"
                 onClick={() => setTab(item.k)}
-                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
+                className={`flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
                   tab === item.k ? 'bg-gm-red text-white' : 'gm-card-d opacity-75 hover:opacity-100'
                 }`}
               >
@@ -411,7 +411,7 @@ export default function PersonalPage() {
             <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Total horas período</p><p className="text-2xl font-black text-emerald-400">{asistencia?.resumen.total_horas_trabajadas ?? 0} h</p></div>
             <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Presentes</p><p className="text-2xl font-black text-blue-400">{asistencia?.resumen.conteo_estados?.PRESENTE ?? 0}</p></div>
             <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Tardanzas</p><p className="text-2xl font-black text-amber-400">{asistencia?.resumen.conteo_estados?.TARDANZA ?? 0}</p></div>
-            <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Faltas / Permisos</p><p className="text-2xl font-black text-rose-400">{(asistencia?.resumen.conteo_estados?.FALTA ?? 0) + (asistencia?.resumen.conteo_estados?.PERMISO ?? 0)}</p></div>
+            <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Faltas / Permisos</p><p className="text-2xl font-black text-red-700 dark:text-rose-400">{(asistencia?.resumen.conteo_estados?.FALTA ?? 0) + (asistencia?.resumen.conteo_estados?.PERMISO ?? 0)}</p></div>
           </div>
 
           <div className="space-y-3 md:hidden">
@@ -568,7 +568,7 @@ export default function PersonalPage() {
                     <h3 className="font-bold text-base">{p.nombre_completo}</h3>
                     <p className="text-xs opacity-60">{p.roles.join(' · ')}</p>
                   </div>
-                  <Link to={`/perfiles/${p.id_usuario}`} className="text-xs font-bold text-gm-red hover:underline">
+                  <Link to={`/perfiles/${p.id_usuario}`} className="inline-flex items-center min-h-[44px] px-1 text-xs font-bold text-gm-red hover:underline">
                     Ver ficha →
                   </Link>
                 </div>
@@ -594,8 +594,19 @@ export default function PersonalPage() {
       )}
 
       {/* Modal Editor de Horario */}
-      <Modal open={horarioEmpId > 0} onClose={() => setHorarioEmpId(0)} title="Configurar horario semanal" size="lg">
-        <form onSubmit={guardarHorario} className="space-y-3">
+      <Modal
+        open={horarioEmpId > 0}
+        onClose={() => setHorarioEmpId(0)}
+        title="Configurar horario semanal"
+        size="lg"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setHorarioEmpId(0)}>Cancelar</Button>
+            <Button form="horario-semanal-form" type="submit" loading={savingHorario}>Guardar horario</Button>
+          </>
+        }
+      >
+        <form id="horario-semanal-form" onSubmit={guardarHorario} className="space-y-3">
           {semanaForm.map((d, idx) => (
             <div key={d.dia_semana} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 items-center border-b border-white/[0.06] pb-2">
               <label className="flex items-center gap-2 text-sm font-bold">
@@ -638,10 +649,6 @@ export default function PersonalPage() {
               />
             </div>
           ))}
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setHorarioEmpId(0)}>Cancelar</Button>
-            <Button type="submit" loading={savingHorario}>Guardar horario</Button>
-          </div>
         </form>
       </Modal>
 

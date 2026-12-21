@@ -3,13 +3,13 @@
    Design premium · framer-motion · multi-rol
    ───────────────────────────────────────────── */
 
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
 import { motion, AnimatePresence, type Variants } from "framer-motion";
 import {
   Search, Shield, Users, Mail, MapPin, UserPlus,
   ChevronRight, Wrench, Crown, User, X,
-  Lock, Zap, Star, Activity, Trash2, Ban, CheckCircle, KeyRound, Pencil, Save,
+  Lock, Zap, Star, Activity, Trash2, Ban, CheckCircle, KeyRound, Pencil, Save, MoreVertical, Eye,
 } from "lucide-react";
 import { usuariosApi, rolesApi, carrosApi, authApi } from "../../lib/api";
 import { useTheme } from "../../lib/theme";
@@ -137,14 +137,16 @@ function Avatar({ name, size = "md" }: { name: string; size?: "sm" | "md" | "lg"
 }
 
 /* ── Tarjeta de usuario premium ── */
-function UserCard({ u, roleName, onAssign, onEdit, onToggleActivo, onResetPwd, onDelete, onView, carrosCount = 0 }: {
-  u: Usuario; roleName: string; onAssign: (u: Usuario) => void; onEdit?: (u: Usuario) => void;
-  onToggleActivo?: (u: Usuario) => void; onResetPwd?: (u: Usuario) => void;
-  onDelete?: (u: Usuario) => void; onView?: (u: Usuario) => void; carrosCount?: number;
+function UserCard({ u, roleName, onAssign, onView, onOpenMenu, hasMenuActions = false, menuOpen = false, carrosCount = 0 }: {
+  u: Usuario; roleName: string; onAssign: (u: Usuario) => void;
+  onView?: (u: Usuario) => void;
+  onOpenMenu?: (u: Usuario, btn: HTMLButtonElement) => void;
+  hasMenuActions?: boolean;
+  menuOpen?: boolean;
+  carrosCount?: number;
 }) {
   const [theme] = useTheme();
   const isDark = theme === 'dark';
-  const isProtected = u.correo === 'OpenMotors2026@gmail.com';
   const isActivo = u.activo !== false;
   const tab    = TABS.find(t => t.key === roleName);
   const color  = tab?.color ?? "#8B8FA8";
@@ -203,7 +205,7 @@ function UserCard({ u, roleName, onAssign, onEdit, onToggleActivo, onResetPwd, o
                     {tab.label.replace(/s$/, "")}
                   </span>
                   {!isActivo && (
-                    <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-red-500/15 text-red-400 border border-red-500/30">
+                    <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-red-500/15 text-red-700 dark:text-red-300 border border-red-500/30">
                       Suspendida
                     </span>
                   )}
@@ -245,76 +247,45 @@ function UserCard({ u, roleName, onAssign, onEdit, onToggleActivo, onResetPwd, o
           </div>
 
           {/* Footer acciones */}
-          <div className="flex items-center justify-between pt-3 border-t border-white/[0.04] mt-auto">
-            <button
-              onClick={() => onAssign(u)}
-              className="flex items-center gap-1.5 text-[11px] font-bold transition-colors duration-150"
-              style={{ color: isDark ? "rgba(255,255,255,0.25)" : "rgba(21,21,27,0.42)" }}
-              onMouseEnter={e => (e.currentTarget as HTMLElement).style.color = color}
-              onMouseLeave={e => (e.currentTarget as HTMLElement).style.color = isDark ? "rgba(255,255,255,0.25)" : "rgba(21,21,27,0.42)"}
-            >
-              <Lock size={9} /> Cambiar rol
-            </button>
-            <div className="flex items-center gap-2">
-              {onView && (
-                <button
-                  onClick={() => onView(u)}
-                  className="flex items-center gap-1 text-[11px] font-bold transition-colors duration-150"
-                  style={{ color: `${color}90` }}
-                  onMouseEnter={e => (e.currentTarget as HTMLElement).style.color = color}
-                  onMouseLeave={e => (e.currentTarget as HTMLElement).style.color = `${color}90`}
-                >
-                  Ver detalle <ChevronRight size={10} />
-                </button>
-              )}
-              {roleName === "MECANICO" && (
+          <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-200/80 dark:border-white/[0.06] mt-auto">
+            <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+              <button
+                type="button"
+                onClick={() => onAssign(u)}
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-2.5 rounded-lg text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors"
+              >
+                <Lock size={12} /> Cambiar rol
+              </button>
+              {roleName === "MECANICO" ? (
                 <Link
                   to={`/perfiles/${u.id_usuario}`}
-                  className="flex items-center gap-1 text-[11px] font-bold transition-colors duration-150"
-                  style={{ color: `${color}80` }}
-                  onMouseEnter={e => (e.currentTarget as HTMLElement).style.color = color}
-                  onMouseLeave={e => (e.currentTarget as HTMLElement).style.color = `${color}80`}
+                  className="inline-flex items-center gap-1 min-h-[44px] px-2.5 rounded-lg text-xs font-bold text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-500/10 transition-colors"
                 >
-                  Ver ficha <ChevronRight size={10} />
+                  Ver ficha <ChevronRight size={12} />
                 </Link>
-              )}
-              {onEdit && (
+              ) : onView ? (
                 <button
-                  onClick={() => onEdit(u)}
-                  className="flex items-center gap-1 text-[11px] font-bold dark:text-white/35 text-slate-900/45 hover:text-blue-400 transition-colors duration-150"
-                  title="Editar datos de la cuenta"
+                  type="button"
+                  onClick={() => onView(u)}
+                  className="inline-flex items-center gap-1 min-h-[44px] px-2.5 rounded-lg text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors"
                 >
-                  <Pencil size={11} />
+                  Ver detalle <ChevronRight size={12} />
                 </button>
-              )}
-              {onResetPwd && (
-                <button
-                  onClick={() => onResetPwd(u)}
-                  className="flex items-center gap-1 text-[11px] font-bold dark:text-white/30 text-slate-900/35 hover:text-amber-400 transition-colors duration-150"
-                  title="Restablecer contraseña"
-                >
-                  <KeyRound size={11} />
-                </button>
-              )}
-              {onToggleActivo && !isProtected && (
-                <button
-                  onClick={() => onToggleActivo(u)}
-                  className={`flex items-center gap-1 text-[11px] font-bold transition-colors duration-150 ${isActivo ? "dark:text-white/30 text-slate-900/35 hover:text-amber-500" : "text-emerald-400 hover:text-emerald-300"}`}
-                  title={isActivo ? "Suspender cuenta" : "Reactivar cuenta"}
-                >
-                  {isActivo ? <Ban size={11} /> : <CheckCircle size={11} />}
-                </button>
-              )}
-              {onDelete && !isProtected && (
-                <button
-                  onClick={() => onDelete(u)}
-                  className="flex items-center gap-1 text-[11px] font-bold dark:text-white/20 text-slate-900/20 hover:text-red-400 transition-colors duration-150"
-                  title="Eliminar cuenta"
-                >
-                  <Trash2 size={10} />
-                </button>
-              )}
+              ) : null}
             </div>
+            {hasMenuActions && onOpenMenu && (
+              <button
+                type="button"
+                onClick={(e) => onOpenMenu(u, e.currentTarget)}
+                className="icon-btn !w-11 !h-11 !min-w-[44px] !min-h-[44px] shrink-0"
+                aria-label={`Más acciones para ${u.nombre_completo}`}
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                title="Más acciones"
+              >
+                <MoreVertical size={18} />
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -390,6 +361,46 @@ export default function ProfilesPage() {
   });
   const [editUserErrors, setEditUserErrors] = useState<Record<string, string>>({});
   const [addUserManualUsername, setAddUserManualUsername] = useState(false);
+  const [cardMenu, setCardMenu] = useState<{ user: Usuario; roleName: string; top: number; right: number; openUp: boolean } | null>(null);
+  const cardMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!cardMenu) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (cardMenuRef.current && !cardMenuRef.current.contains(e.target as Node)) {
+        setCardMenu(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCardMenu(null);
+    };
+    const onScroll = () => setCardMenu(null);
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, [cardMenu]);
+
+  const openCardMenu = (u: Usuario, roleName: string, btn: HTMLButtonElement) => {
+    if (cardMenu?.user.id_usuario === u.id_usuario) {
+      setCardMenu(null);
+      return;
+    }
+    const rect = btn.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < 240;
+    setCardMenu({
+      user: u,
+      roleName,
+      top: openUp ? rect.top - 6 : rect.bottom + 6,
+      right: Math.max(12, window.innerWidth - rect.right),
+      openUp,
+    });
+  };
 
   /* Carros agrupadas por id de propietario */
   const carrosByUser = useMemo(() => {
@@ -735,7 +746,7 @@ export default function ProfilesPage() {
             <button
               key={key}
               onClick={() => { setActiveTab(key); setSearch(""); setSearchEmail(""); }}
-              className="relative flex items-center gap-2 px-4 py-2.5 rounded-xl text-[13px] font-bold transition-all duration-200 border overflow-hidden"
+              className="relative flex items-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl text-[13px] font-bold transition-all duration-200 border overflow-hidden"
               style={isActive
                 ? { background: bg, borderColor: `${color}40`, color, boxShadow: `0 0 20px ${color}18` }
                 : { background: isDark ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.03)", borderColor: isDark ? "rgba(255,255,255,0.07)" : "#E4E7EC", color: isDark ? "rgba(255,255,255,0.38)" : "rgba(21,21,27,0.6)" }
@@ -808,7 +819,7 @@ export default function ProfilesPage() {
               exit={{ opacity: 0, scale: 0.85 }}
               transition={{ duration: 0.12 }}
               onClick={() => { setSearch(""); setSearchEmail(""); }}
-              className="flex items-center gap-1.5 text-[11px] dark:text-white/30 text-slate-900/30 hover:dark:text-white/70 text-slate-900/70 font-semibold transition-colors"
+              className="flex items-center gap-1.5 min-h-[44px] px-2.5 text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-semibold transition-colors"
             >
               <X size={12} /> Limpiar filtros
             </motion.button>
@@ -851,20 +862,23 @@ export default function ProfilesPage() {
             animate="show"
             className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4"
           >
-              {paginated.items.map(u => (
-                <UserCard
-                  key={u.id_usuario}
-                  u={u}
-                  roleName={getRolName((u.roles ?? []) as unknown[])}
-                  carrosCount={(carrosByUser.get(u.id_usuario) ?? []).length}
-                  onAssign={(uu: Usuario) => openRoleModal(uu)}
-                  onEdit={isAdmin ? openEditUser : undefined}
-                  onToggleActivo={isAdmin && me?.id_usuario !== u.id_usuario ? handleToggleActivo : undefined}
-                  onResetPwd={isAdmin ? (uu: Usuario) => { setResetTarget(uu); setResetPwd(""); setResetTempResult(null); } : undefined}
-                  onView={(uu: Usuario) => setViewClient(uu)}
-                  onDelete={isAdmin ? (uu: Usuario) => setDeleteTarget(uu) : undefined}
-                />
-              ))}
+              {paginated.items.map(u => {
+                const rn = getRolName((u.roles ?? []) as unknown[]);
+                const hasMenuActions = isAdmin || rn === "MECANICO";
+                return (
+                  <UserCard
+                    key={u.id_usuario}
+                    u={u}
+                    roleName={rn}
+                    carrosCount={(carrosByUser.get(u.id_usuario) ?? []).length}
+                    onAssign={(uu: Usuario) => openRoleModal(uu)}
+                    onView={(uu: Usuario) => setViewClient(uu)}
+                    hasMenuActions={hasMenuActions}
+                    menuOpen={cardMenu?.user.id_usuario === u.id_usuario}
+                    onOpenMenu={(uu, btn) => openCardMenu(uu, rn, btn)}
+                  />
+                );
+              })}
           </motion.div>
           <Pagination
             total={filtered.length}
@@ -893,8 +907,7 @@ export default function ProfilesPage() {
       >
         <div className="space-y-5">
           {roleModal && (
-            <div className="flex items-center gap-3 p-3.5 rounded-xl"
-                 style={{ background: isDark ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.03)", border: isDark ? "1px solid rgba(255,255,255,0.06)" : "1px solid #E4E7EC" }}>
+            <div className="flex items-center gap-3 p-3.5 rounded-xl om-surface-alt">
               <Avatar name={roleModal.user.nombre_completo} size="sm" />
               <div>
                 <p className="text-[13px] font-black dark:text-white/90 text-slate-900/90">{roleModal.user.nombre_completo}</p>
@@ -957,30 +970,30 @@ export default function ProfilesPage() {
                       {MECANICO_MODULES.map(m => {
                         const checked = selectedModulos.includes(m.key);
                         return (
-                          <label key={m.key} className="flex items-center gap-2.5 py-1.5 last:border-0 cursor-pointer group" style={{ borderBottom: isDark ? "1px solid rgba(255,255,255,0.04)" : "1px solid rgba(0,0,0,0.06)" }}>
+                          <label key={m.key} className="flex items-center gap-2.5 min-h-[44px] py-2 last:border-0 cursor-pointer group" style={{ borderBottom: isDark ? "1px solid rgba(255,255,255,0.04)" : "1px solid rgba(0,0,0,0.06)" }}>
                             <input
                               type="checkbox"
                               checked={checked}
                               onChange={() => setSelectedModulos(prev =>
                                 checked ? prev.filter(x => x !== m.key) : [...prev, m.key]
                               )}
-                              className="accent-blue-500 w-3.5 h-3.5 shrink-0"
+                              className="accent-blue-500 w-4 h-4 shrink-0"
                             />
                             <div className="flex-1 min-w-0">
-                              <span className="text-[12px] font-bold" style={{ color: checked ? (isDark ? "rgba(255,255,255,0.85)" : "#15151B") : (isDark ? "rgba(255,255,255,0.3)" : "rgba(21,21,27,0.55)") }}>
+                              <span className={`text-[12px] font-bold ${checked ? "text-slate-900 dark:text-white" : "text-slate-600 dark:text-slate-300"}`}>
                                 {m.label}
                               </span>
-                              <span className="text-[10px] ml-1.5" style={{ color: isDark ? "rgba(255,255,255,0.22)" : "rgba(21,21,27,0.45)" }}>{m.desc}</span>
+                              <span className="text-[11px] ml-1.5 text-slate-500 dark:text-slate-400">{m.desc}</span>
                             </div>
                           </label>
                         );
                       })}
-                      <div className="flex gap-2 pt-2">
-                        <button onClick={() => setSelectedModulos(MECANICO_MODULES.map(m => m.key))}
-                          className="text-[10px] text-blue-400/70 hover:text-blue-400 transition-colors font-bold">Todos</button>
-                        <span style={{ color: isDark ? "rgba(255,255,255,0.15)" : "rgba(21,21,27,0.2)" }}>·</span>
-                        <button onClick={() => setSelectedModulos([])}
-                          className="text-[10px] hover:opacity-80 transition-colors font-bold" style={{ color: isDark ? "rgba(255,255,255,0.25)" : "rgba(21,21,27,0.5)" }}>Ninguno</button>
+                      <div className="flex items-center gap-2 pt-2">
+                        <button type="button" onClick={() => setSelectedModulos(MECANICO_MODULES.map(m => m.key))}
+                          className="min-h-[44px] px-2.5 inline-flex items-center text-xs text-blue-700 dark:text-blue-300 hover:underline transition-colors font-bold">Todos</button>
+                        <span className="text-slate-300 dark:text-white/20">·</span>
+                        <button type="button" onClick={() => setSelectedModulos([])}
+                          className="min-h-[44px] px-2.5 inline-flex items-center text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors font-bold">Ninguno</button>
                       </div>
                     </div>
                   );
@@ -988,13 +1001,13 @@ export default function ProfilesPage() {
                 if (rolNombre === "ADMIN") {
                   return (
                     <div className="p-3 rounded-xl" style={{ background: "rgba(225,20,40,0.05)", border: "1px solid rgba(225,20,40,0.15)" }}>
-                      <p className="text-[11px] text-red-400/70">Acceso completo a todos los módulos.</p>
+                      <p className="text-xs font-medium text-red-700 dark:text-red-300">Acceso completo a todos los módulos.</p>
                     </div>
                   );
                 }
                 return (
                   <div className="p-3 rounded-xl" style={{ background: "rgba(16,185,129,0.05)", border: "1px solid rgba(16,185,129,0.15)" }}>
-                    <p className="text-[11px] text-emerald-400/70">Acceso solo a sus vehículos y portal personal.</p>
+                    <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">Acceso solo a sus vehículos y portal personal.</p>
                   </div>
                 );
               })()}
@@ -1223,7 +1236,7 @@ export default function ProfilesPage() {
             <p className="text-sm dark:text-white/80 text-slate-800">
               Nueva contraseña asignada para <strong>{resetTarget?.nombre_completo}</strong>:
             </p>
-            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 font-mono text-sm font-bold text-emerald-400 select-all">
+            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 font-mono text-sm font-bold text-emerald-700 dark:text-emerald-300 select-all">
               {resetTempResult}
             </div>
             <p className="text-xs opacity-60">
@@ -1295,50 +1308,48 @@ export default function ProfilesPage() {
                   { icon: Star,       label: "Teléfono", val: tel && tel !== "N/A" ? tel : "No registrado" },
                   { icon: MapPin,     label: "Ciudad",   val: viewClient.ciudad ?? "—" },
                 ].map(({ icon: Icon, label, val }) => (
-                  <div key={label} className="p-3 rounded-xl" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
-                    <p className="flex items-center gap-1.5 text-[10px] tracking-wider uppercase font-black dark:text-white/25 text-slate-900/25 mb-1">
+                  <div key={label} className="p-3 rounded-xl om-surface-alt">
+                    <p className="flex items-center gap-1.5 text-[10px] tracking-wider uppercase font-black text-slate-500 dark:text-slate-400 mb-1">
                       <Icon size={10} /> {label}
                     </p>
-                    <p className="text-[12.5px] dark:text-white/70 text-slate-900/70 font-semibold truncate">{val}</p>
+                    <p className="text-[12.5px] text-slate-800 dark:text-white/85 font-semibold truncate">{val}</p>
                   </div>
                 ))}
               </div>
 
               {/* Carros del usuario */}
               <div>
-                <p className="flex items-center gap-2 text-[10px] tracking-[0.2em] uppercase font-black dark:text-white/25 text-slate-900/25 mb-3">
+                <p className="flex items-center gap-2 text-[10px] tracking-[0.2em] uppercase font-black text-slate-500 dark:text-slate-400 mb-3">
                   <Car size={11} /> Vehículos registrados ({sus.length})
                 </p>
                 {sus.length === 0 ? (
-                  <div className="py-6 text-center rounded-xl" style={{ background: "rgba(255,255,255,0.02)", border: "1px dashed rgba(255,255,255,0.08)" }}>
-                    <p className="text-[12px] dark:text-white/30 text-slate-900/30">Este usuario no tiene vehículos registrados</p>
+                  <div className="py-6 text-center rounded-xl om-surface-alt border-dashed">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">Este usuario no tiene vehículos registrados</p>
                   </div>
                 ) : (
                   <div className="space-y-2">
                     {sus.map(m => (
                       <button
                         key={m.id_vehiculo}
+                        type="button"
                         onClick={() => { setViewClient(null); navigate(`/carros/${m.id_vehiculo}`); }}
-                        className="w-full flex items-center gap-3 p-3 rounded-xl text-left transition-all duration-150"
-                        style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}
-                        onMouseEnter={e => { (e.currentTarget as HTMLElement).style.borderColor = "rgba(59,130,246,0.4)"; (e.currentTarget as HTMLElement).style.background = "rgba(59,130,246,0.06)"; }}
-                        onMouseLeave={e => { (e.currentTarget as HTMLElement).style.borderColor = "rgba(255,255,255,0.07)"; (e.currentTarget as HTMLElement).style.background = "rgba(255,255,255,0.03)"; }}
+                        className="w-full flex items-center gap-3 p-3 rounded-xl text-left transition-all duration-150 om-surface-alt hover:border-blue-500/40 hover:bg-blue-500/5"
                       >
                         {m.ruta_imagen_vehiculo && m.ruta_imagen_vehiculo !== "Desconocido" ? (
                           <img src={m.ruta_imagen_vehiculo} alt={m.placa} className="w-11 h-11 rounded-lg object-cover shrink-0" />
                         ) : (
-                          <div className="w-11 h-11 rounded-lg flex items-center justify-center shrink-0" style={{ background: "rgba(255,255,255,0.05)" }}>
-                            <Car size={18} className="dark:text-white/30 text-slate-900/30" />
+                          <div className="w-11 h-11 rounded-lg flex items-center justify-center shrink-0 om-surface-alt">
+                            <Car size={18} className="text-slate-500 dark:text-slate-400" />
                           </div>
                         )}
                         <div className="flex-1 min-w-0">
-                          <p className="text-[13px] font-black dark:text-white/90 text-slate-900/90 truncate">{m.marca} {m.modelo}</p>
-                          <p className="flex items-center gap-2 text-[11px] dark:text-white/40 text-slate-900/40 mt-0.5">
+                          <p className="text-[13px] font-black text-slate-900 dark:text-white/90 truncate">{m.marca} {m.modelo}</p>
+                          <p className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
                             <span className="plate-tag">{m.placa}</span>
                             <span className="flex items-center gap-1"><Gauge size={9} /> {m.kilometraje.toLocaleString("es-EC")} km</span>
                           </p>
                         </div>
-                        <ChevronRight size={15} className="dark:text-white/25 text-slate-900/25 shrink-0" />
+                        <ChevronRight size={15} className="text-slate-400 dark:text-white/35 shrink-0" />
                       </button>
                     ))}
                   </div>
@@ -1348,6 +1359,107 @@ export default function ProfilesPage() {
           );
         })()}
       </Modal>
+
+      {/* ══ Menú contextual de tarjeta ══ */}
+      {cardMenu && (() => {
+        const u = cardMenu.user;
+        const isProtected = u.correo === "OpenMotors2026@gmail.com";
+        const isActivo = u.activo !== false;
+        const canToggle = isAdmin && me?.id_usuario !== u.id_usuario && !isProtected;
+        const canDelete = isAdmin && !isProtected;
+        return (
+          <div
+            ref={cardMenuRef}
+            role="menu"
+            className="fixed z-50 w-56 rounded-xl bg-white dark:bg-[#161B24] border border-slate-200 dark:border-white/10 shadow-modal py-1.5"
+            style={{
+              top: cardMenu.top,
+              right: cardMenu.right,
+              transform: cardMenu.openUp ? "translateY(-100%)" : undefined,
+            }}
+          >
+            {cardMenu.roleName === "MECANICO" && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setCardMenu(null);
+                  setViewClient(u);
+                }}
+                className="w-full min-h-[44px] flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors text-left"
+              >
+                <Eye size={14} className="text-slate-500 dark:text-slate-400 shrink-0" />
+                <span>Ver detalle</span>
+              </button>
+            )}
+            {isAdmin && (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setCardMenu(null);
+                    openEditUser(u);
+                  }}
+                  className="w-full min-h-[44px] flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors text-left"
+                >
+                  <Pencil size={14} className="text-blue-600 dark:text-blue-400 shrink-0" />
+                  <span>Editar datos</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setCardMenu(null);
+                    setResetTarget(u);
+                    setResetPwd("");
+                    setResetTempResult(null);
+                  }}
+                  className="w-full min-h-[44px] flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors text-left"
+                >
+                  <KeyRound size={14} className="text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span>Restablecer clave</span>
+                </button>
+                {(canToggle || canDelete) && (
+                  <div className="my-1 border-t border-slate-100 dark:border-white/10" />
+                )}
+                {canToggle && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setCardMenu(null);
+                      void handleToggleActivo(u);
+                    }}
+                    className={`w-full min-h-[44px] flex items-center gap-2.5 px-3 py-2 text-xs font-semibold transition-colors text-left ${
+                      isActivo
+                        ? "text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-500/10"
+                        : "text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10"
+                    }`}
+                  >
+                    {isActivo ? <Ban size={14} className="shrink-0" /> : <CheckCircle size={14} className="shrink-0" />}
+                    <span>{isActivo ? "Suspender cuenta" : "Reactivar cuenta"}</span>
+                  </button>
+                )}
+                {canDelete && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setCardMenu(null);
+                      setDeleteTarget(u);
+                    }}
+                    className="w-full min-h-[44px] flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15 transition-colors text-left"
+                  >
+                    <Trash2 size={14} className="shrink-0" />
+                    <span>Eliminar cuenta</span>
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }

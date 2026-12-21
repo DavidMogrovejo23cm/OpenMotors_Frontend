@@ -118,14 +118,14 @@ export default function PagosPage() {
         <button
           type="button"
           onClick={() => { setVista('ordenes'); setPage(1); }}
-          className={`px-3.5 py-2 text-xs font-bold ${vista === 'ordenes' ? 'bg-gm-red text-white' : 'text-slate-700 dark:text-slate-200'}`}
+          className={`min-h-[44px] sm:min-h-[36px] px-3.5 py-2 text-xs font-bold ${vista === 'ordenes' ? 'bg-gm-red text-white' : 'text-slate-700 dark:text-slate-200'}`}
         >
           Por órdenes
         </button>
         <button
           type="button"
           onClick={() => { setVista('deudas'); setPage(1); }}
-          className={`px-3.5 py-2 text-xs font-bold ${vista === 'deudas' ? 'bg-gm-red text-white' : 'text-slate-700 dark:text-slate-200'}`}
+          className={`min-h-[44px] sm:min-h-[36px] px-3.5 py-2 text-xs font-bold ${vista === 'deudas' ? 'bg-gm-red text-white' : 'text-slate-700 dark:text-slate-200'}`}
         >
           Deudas por cliente ({deudasClientes.length})
         </button>

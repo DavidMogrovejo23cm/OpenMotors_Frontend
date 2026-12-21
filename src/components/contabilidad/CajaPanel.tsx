@@ -161,9 +161,9 @@ export default function CajaPanel() {
         <div className="gm-card-d rounded-2xl p-5 min-w-0">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs uppercase font-bold opacity-60">Retiros hoy</span>
-            <ArrowDownRight size={16} className="text-rose-400 shrink-0" />
+            <ArrowDownRight size={16} className="text-red-700 dark:text-rose-400 shrink-0" />
           </div>
-          <p className="text-xl sm:text-2xl font-black text-rose-400 tabular-nums min-w-0 break-words">
+          <p className="text-xl sm:text-2xl font-black text-red-700 dark:text-rose-400 tabular-nums min-w-0 break-words">
             {fmtMoney(resumen?.retiros_hoy ?? 0)}
           </p>
         </div>
@@ -241,10 +241,10 @@ export default function CajaPanel() {
                 <span className="text-xs opacity-70">{fmtDate(m.fecha)} {m.fecha.slice(11, 16)}</span>
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                   m.tipo === 'INGRESO' || m.tipo === 'APERTURA'
-                    ? 'bg-emerald-500/15 text-emerald-500 dark:text-emerald-400'
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
                     : m.tipo === 'RETIRO'
-                      ? 'bg-rose-500/15 text-rose-500 dark:text-rose-400'
-                      : 'bg-blue-500/15 text-blue-500 dark:text-blue-400'
+                      ? 'bg-rose-500/15 text-red-700 dark:text-rose-400'
+                      : 'bg-blue-500/15 text-blue-700 dark:text-blue-400'
                 }`}>
                   {m.tipo}
                 </span>
@@ -254,7 +254,7 @@ export default function CajaPanel() {
               <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/60 dark:border-white/[0.06] text-xs">
                 <div>
                   <span className="block opacity-60">Monto</span>
-                  <strong className={`text-sm font-bold tabular-nums ${m.tipo === 'RETIRO' ? 'text-rose-500 dark:text-rose-400' : 'text-emerald-500 dark:text-emerald-400'}`}>
+                  <strong className={`text-sm font-bold tabular-nums ${m.tipo === 'RETIRO' ? 'text-red-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
                     {m.tipo === 'RETIRO' ? '-' : '+'}{fmtMoney(m.monto)}
                   </strong>
                 </div>
@@ -289,17 +289,17 @@ export default function CajaPanel() {
                   <td>
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                       m.tipo === 'INGRESO' || m.tipo === 'APERTURA'
-                        ? 'bg-emerald-500/15 text-emerald-400'
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
                         : m.tipo === 'RETIRO'
-                          ? 'bg-rose-500/15 text-rose-400'
-                          : 'bg-blue-500/15 text-blue-400'
+                          ? 'bg-rose-500/15 text-red-700 dark:text-rose-400'
+                          : 'bg-blue-500/15 text-blue-700 dark:text-blue-400'
                     }`}>
                       {m.tipo}
                     </span>
                   </td>
                   <td className="text-sm">{m.motivo}</td>
                   <td className="text-xs opacity-65">{m.referencia ?? '—'}</td>
-                  <td className={`text-right font-bold tabular-nums ${m.tipo === 'RETIRO' ? 'text-rose-400' : 'text-emerald-400'}`}>
+                  <td className={`text-right font-bold tabular-nums ${m.tipo === 'RETIRO' ? 'text-red-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
                     {m.tipo === 'RETIRO' ? '-' : '+'}{fmtMoney(m.monto)}
                   </td>
                   <td className="text-right font-black tabular-nums">{fmtMoney(m.saldo_resultante)}</td>
@@ -328,13 +328,13 @@ export default function CajaPanel() {
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-200/60 dark:border-white/[0.06]">
                   <div><span className="block opacity-60">Inicial</span><strong>{fmtMoney(c.monto_inicial)}</strong></div>
-                  <div><span className="block opacity-60">Ingresos</span><strong className="text-emerald-500 dark:text-emerald-400">{fmtMoney(c.total_ingresos)}</strong></div>
-                  <div><span className="block opacity-60">Retiros</span><strong className="text-rose-500 dark:text-rose-400">{fmtMoney(c.total_retiros)}</strong></div>
+                  <div><span className="block opacity-60">Ingresos</span><strong className="text-emerald-700 dark:text-emerald-400">{fmtMoney(c.total_ingresos)}</strong></div>
+                  <div><span className="block opacity-60">Retiros</span><strong className="text-red-700 dark:text-rose-400">{fmtMoney(c.total_retiros)}</strong></div>
                   <div><span className="block opacity-60">Esperado</span><strong>{fmtMoney(c.saldo_esperado)}</strong></div>
                   <div><span className="block opacity-60">Contado</span><strong>{c.monto_fisico_contado != null ? fmtMoney(c.monto_fisico_contado) : '—'}</strong></div>
                   <div>
                     <span className="block opacity-60">Diferencia</span>
-                    <strong className={c.diferencia != null && c.diferencia < 0 ? 'text-rose-500 dark:text-rose-400' : 'text-emerald-500 dark:text-emerald-400'}>
+                    <strong className={c.diferencia != null && c.diferencia < 0 ? 'text-red-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'}>
                       {c.diferencia != null ? fmtMoney(c.diferencia) : '—'}
                     </strong>
                   </div>
@@ -355,11 +355,11 @@ export default function CajaPanel() {
                     <td className="text-xs">{fmtDate(c.fecha_apertura)}</td>
                     <td className="text-xs">{c.fecha_cierre ? fmtDate(c.fecha_cierre) : '—'}</td>
                     <td>{fmtMoney(c.monto_inicial)}</td>
-                    <td className="text-emerald-400">{fmtMoney(c.total_ingresos)}</td>
-                    <td className="text-rose-400">{fmtMoney(c.total_retiros)}</td>
+                    <td className="text-emerald-700 dark:text-emerald-400">{fmtMoney(c.total_ingresos)}</td>
+                    <td className="text-red-700 dark:text-rose-400">{fmtMoney(c.total_retiros)}</td>
                     <td className="font-bold">{fmtMoney(c.saldo_esperado)}</td>
                     <td>{c.monto_fisico_contado != null ? fmtMoney(c.monto_fisico_contado) : '—'}</td>
-                    <td className={c.diferencia != null && c.diferencia < 0 ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>
+                    <td className={c.diferencia != null && c.diferencia < 0 ? 'text-red-700 dark:text-rose-400 font-bold' : 'text-emerald-700 dark:text-emerald-400 font-bold'}>
                       {c.diferencia != null ? fmtMoney(c.diferencia) : '—'}
                     </td>
                     <td>{c.estado}</td>
@@ -372,8 +372,19 @@ export default function CajaPanel() {
       )}
 
       {/* Modal Abrir Caja */}
-      <Modal open={openModal === 'apertura'} onClose={() => setOpenModal(null)} title="Apertura de caja" size="sm">
-        <form onSubmit={handleAbrir} className="space-y-4">
+      <Modal
+        open={openModal === 'apertura'}
+        onClose={() => setOpenModal(null)}
+        title="Apertura de caja"
+        size="sm"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setOpenModal(null)}>Cancelar</Button>
+            <Button form="caja-apertura-form" type="submit" loading={saving}>Confirmar apertura</Button>
+          </>
+        }
+      >
+        <form id="caja-apertura-form" onSubmit={handleAbrir} className="space-y-4">
           <label className="block text-sm">
             Monto inicial de efectivo ($)
             <input type="number" min={0} step="0.01" required className="gm-input-d w-full mt-1" value={montoInicial} onChange={e => setMontoInicial(e.target.value)} />
@@ -382,10 +393,6 @@ export default function CajaPanel() {
             Observaciones (opcional)
             <input type="text" className="gm-input-d w-full mt-1" value={obsApertura} onChange={e => setObsApertura(e.target.value)} placeholder="Ej. Turno mañana" />
           </label>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => setOpenModal(null)}>Cancelar</Button>
-            <Button type="submit" loading={saving}>Confirmar apertura</Button>
-          </div>
         </form>
       </Modal>
 
@@ -395,8 +402,16 @@ export default function CajaPanel() {
         onClose={() => setOpenModal(null)}
         title={movTipo === 'INGRESO' ? 'Registrar ingreso a caja' : 'Registrar retiro de efectivo'}
         size="sm"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setOpenModal(null)}>Cancelar</Button>
+            <Button form="caja-movimiento-form" type="submit" variant={movTipo === 'RETIRO' ? 'danger' : 'primary'} loading={saving}>
+              Confirmar {movTipo === 'INGRESO' ? 'ingreso' : 'retiro'}
+            </Button>
+          </>
+        }
       >
-        <form onSubmit={handleMovimiento} className="space-y-4">
+        <form id="caja-movimiento-form" onSubmit={handleMovimiento} className="space-y-4">
           <label className="block text-sm">
             Tipo de movimiento
             <select className="gm-select-d w-full mt-1" value={movTipo} onChange={e => setMovTipo(e.target.value as 'INGRESO' | 'RETIRO')}>
@@ -416,18 +431,23 @@ export default function CajaPanel() {
             Referencia / Comprobante (opcional)
             <input type="text" className="gm-input-d w-full mt-1" value={movRef} onChange={e => setMovRef(e.target.value)} />
           </label>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => setOpenModal(null)}>Cancelar</Button>
-            <Button type="submit" variant={movTipo === 'RETIRO' ? 'danger' : 'primary'} loading={saving}>
-              Confirmar {movTipo === 'INGRESO' ? 'ingreso' : 'retiro'}
-            </Button>
-          </div>
         </form>
       </Modal>
 
       {/* Modal Cierre / Arqueo */}
-      <Modal open={openModal === 'cierre'} onClose={() => setOpenModal(null)} title="Arqueo y cierre de caja" size="sm">
-        <form onSubmit={handleCerrar} className="space-y-4">
+      <Modal
+        open={openModal === 'cierre'}
+        onClose={() => setOpenModal(null)}
+        title="Arqueo y cierre de caja"
+        size="sm"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setOpenModal(null)}>Cancelar</Button>
+            <Button form="caja-cierre-form" type="submit" loading={saving}>Cerrar caja</Button>
+          </>
+        }
+      >
+        <form id="caja-cierre-form" onSubmit={handleCerrar} className="space-y-4">
           <p className="text-sm opacity-75">
             Saldo esperado en sistema: <strong>{fmtMoney(resumen?.saldo_actual ?? 0)}</strong>
           </p>
@@ -444,10 +464,6 @@ export default function CajaPanel() {
             Observaciones de cierre
             <input type="text" className="gm-input-d w-full mt-1" value={obsCierre} onChange={e => setObsCierre(e.target.value)} />
           </label>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => setOpenModal(null)}>Cancelar</Button>
-            <Button type="submit" loading={saving}>Cerrar caja</Button>
-          </div>
         </form>
       </Modal>
     </div>

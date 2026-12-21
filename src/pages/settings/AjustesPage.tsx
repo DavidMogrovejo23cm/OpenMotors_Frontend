@@ -86,12 +86,12 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-/* ── Fila de ajuste (usa div cuando tiene control interactivo en right) ── */
+/* ── Fila de ajuste (usa div cuando tiene control interactivo en right, o enlace nativo con href) ── */
 function Row({
-  icon, label, sub, right, onClick, color = '#C81E2B',
+  icon, label, sub, right, onClick, href, external = false, color = '#C81E2B',
 }: {
   icon: React.ReactNode; label: string; sub?: string;
-  right?: React.ReactNode; onClick?: () => void; color?: string; last?: boolean;
+  right?: React.ReactNode; onClick?: () => void; href?: string; external?: boolean; color?: string; last?: boolean;
 }) {
   const interactive = Boolean(onClick && !right);
   const content = (
@@ -103,17 +103,30 @@ function Row({
       </div>
       <div className="flex-1 min-w-0 text-left">
         <p className="text-sm font-semibold text-slate-900 dark:text-white">{label}</p>
-        {sub && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">{sub}</p>}
+        {sub && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 break-words">{sub}</p>}
       </div>
-      {right ?? (onClick ? <ChevronRight size={16} className="text-slate-400 shrink-0" /> : null)}
+      {right ?? ((onClick || href) ? <ChevronRight size={16} className="text-slate-400 shrink-0" /> : null)}
     </>
   );
+
+  if (href) {
+    return (
+      <a
+        href={href}
+        target={external ? '_blank' : undefined}
+        rel={external ? 'noopener noreferrer' : undefined}
+        className="w-full min-h-[44px] flex items-center gap-3 px-4 py-3.5 text-left hover:bg-slate-50 dark:hover:bg-white/[0.03] transition-colors"
+      >
+        {content}
+      </a>
+    );
+  }
 
   if (interactive) {
     return (
       <button
         type="button"
-        className="w-full flex items-center gap-3 px-4 py-3.5 text-left hover:bg-slate-50 dark:hover:bg-white/[0.03] transition-colors"
+        className="w-full min-h-[44px] flex items-center gap-3 px-4 py-3.5 text-left hover:bg-slate-50 dark:hover:bg-white/[0.03] transition-colors"
         onClick={onClick}
       >
         {content}
@@ -123,7 +136,7 @@ function Row({
 
   return (
     <div
-      className={`w-full flex items-center gap-3 px-4 py-3.5 ${onClick ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-white/[0.03]' : ''}`}
+      className={`w-full min-h-[44px] flex items-center gap-3 px-4 py-3.5 ${onClick ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-white/[0.03]' : ''}`}
       onClick={onClick}
     >
       {content}
@@ -292,32 +305,33 @@ export default function AjustesPage() {
 
       {/* ─── Header ─── */}
       <div className="pt-2">
-        <p className="text-[10px] tracking-[0.3em] uppercase font-semibold mb-1"
-           style={{ color: isDark ? 'rgba(255,255,255,0.25)' : 'rgba(21,21,27,0.42)' }}>
+        <p className="text-[10px] tracking-[0.3em] uppercase font-semibold mb-1 text-slate-500 dark:text-slate-400">
           Configuración
         </p>
-        <h1 className="text-[1.7rem] font-black dark:text-white text-slate-900">Ajustes</h1>
+        <h1 className="text-[1.7rem] font-black text-slate-900 dark:text-white">Ajustes</h1>
       </div>
 
       {/* ─── Perfil ─── */}
-      <div className="rounded-2xl p-5 flex items-center gap-4"
-           style={{ background: isDark ? 'linear-gradient(135deg,#17171E,#131318)' : '#FFFFFF', border: isDark ? '1px solid rgba(255,255,255,0.07)' : '1px solid #E4E7EC' }}>
-        <div className="w-14 h-14 rounded-2xl flex items-center justify-center font-black text-lg shrink-0"
-             style={{ background: 'rgba(225,20,40,0.15)', border: '1.5px solid rgba(225,20,40,0.3)', color: '#E11428' }}>
+      <div className="om-surface rounded-2xl p-5 flex items-center gap-4">
+        <div
+          className="w-14 h-14 rounded-2xl flex items-center justify-center font-black text-lg shrink-0"
+          style={{ background: 'rgba(225,20,40,0.15)', border: '1.5px solid rgba(225,20,40,0.3)', color: '#E11428' }}
+        >
           {(user?.nombre_completo ?? 'U').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase()}
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-[15px] font-black truncate" style={{ color: isDark ? '#FFFFFF' : '#15151B' }}>{user?.nombre_completo}</p>
-          <p className="text-[12px] truncate" style={{ color: isDark ? 'rgba(255,255,255,0.4)' : 'rgba(21,21,27,0.6)' }}>{user?.correo}</p>
-          {tel && <p className="text-[11px] mt-0.5" style={{ color: isDark ? 'rgba(255,255,255,0.3)' : 'rgba(21,21,27,0.42)' }}>{tel}</p>}
+          <p className="text-[15px] font-black truncate text-slate-900 dark:text-white">{user?.nombre_completo}</p>
+          <p className="text-[12px] truncate text-slate-500 dark:text-slate-400">{user?.correo}</p>
+          {tel && <p className="text-[11px] mt-0.5 text-slate-500 dark:text-slate-400 tabular-nums">{tel}</p>}
         </div>
-        <button
+        <Button
+          variant="secondary"
+          size="sm"
           onClick={openEditProfile}
-          className="shrink-0 px-3 py-1.5 rounded-xl text-[12px] font-bold transition-all"
-          style={{ background: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.03)', border: isDark ? '1px solid rgba(255,255,255,0.1)' : '1px solid #E4E7EC', color: isDark ? 'rgba(255,255,255,0.7)' : '#15151B' }}
+          className="shrink-0"
         >
           Editar
-        </button>
+        </Button>
       </div>
 
 
@@ -349,14 +363,15 @@ export default function AjustesPage() {
           color='#10B981'
           label="Contactar soporte"
           sub={`WhatsApp: ${WORKSHOP_CONTACT.telefonoSoporte}`}
-          onClick={() => window.open(`https://wa.me/${WORKSHOP_CONTACT.whatsappSoporte}?text=${encodeURIComponent('Hola, necesito ayuda con la app OpenMotors')}`, '_blank')}
+          href={`https://wa.me/${WORKSHOP_CONTACT.whatsappSoporte}?text=${encodeURIComponent('Hola, necesito ayuda con la app OpenMotors')}`}
+          external
         />
         <Row
           icon={<Phone size={18} />}
           color='#14B8A6'
           label="Llamar al taller"
           sub={`${WORKSHOP_CONTACT.telefonoSoporte} · OpenMotors`}
-          onClick={() => window.open(`tel:${WORKSHOP_CONTACT.telefonoSoporte.replace(/\s/g, '')}`, '_blank')}
+          href={`tel:${WORKSHOP_CONTACT.telefonoSoporte.replace(/\s/g, '')}`}
         />
         <Row
           icon={<ExternalLink size={18} />}

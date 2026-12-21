@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { isAxiosError } from 'axios';
 import {
   User, Mail, Lock, Phone, MapPin, Shield, ArrowRight, ArrowLeft,
-  Eye, EyeOff, Sparkles, CheckCircle2, AlertCircle,
+  Sparkles, CheckCircle2, AlertCircle,
 } from 'lucide-react';
 import { useToast } from '../../components/ui/Toast';
 import { AuthCarShowcase } from '../../components/3d/AuthCarShowcase';
@@ -111,7 +111,6 @@ export default function RegisterPage() {
   const navigate = useNavigate();
   const toast = useToast();
   const [submitting, setSubmitting] = useState(false);
-  const [showPwd, setShowPwd] = useState(false);
   const [userEditedUsername, setUserEditedUsername] = useState(false);
   const [usernameDisponible, setUsernameDisponible] = useState<boolean | null>(null);
   const [checkingUsername, setCheckingUsername] = useState(false);
@@ -264,8 +263,9 @@ export default function RegisterPage() {
           <img src="/brand/open-motor-logo.png" width="32" height="32" alt="" />
           OpenMotors
         </Link>
-        <Link to="/login" className="login-outline inline-flex items-center gap-1.5">
-          <ArrowLeft size={14} aria-hidden="true" /> Volver a iniciar sesión
+        <Link to="/login" className="login-outline min-h-[44px] inline-flex items-center gap-1.5">
+          <ArrowLeft size={14} aria-hidden="true" />
+          <span><span className="hidden sm:inline">Volver a </span>Iniciar sesión</span>
         </Link>
       </header>
 
@@ -366,7 +366,7 @@ export default function RegisterPage() {
                   <button
                     type="button"
                     onClick={() => void regenerarAutomatico()}
-                    className="text-[11px] font-semibold text-gm-red hover:underline"
+                    className="min-h-[44px] inline-flex items-center px-2 text-[11px] font-semibold text-gm-red hover:underline shrink-0"
                   >
                     Regenerar automático
                   </button>
@@ -398,26 +398,16 @@ export default function RegisterPage() {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
               <Input
                 label="Contraseña fuerte *"
-                type={showPwd ? 'text' : 'password'}
+                type="password"
                 autoComplete="new-password"
                 placeholder="Mín. 8 chars, Mayús y # "
                 prefix={<Lock size={16} />}
-                suffix={
-                  <button
-                    type="button"
-                    onClick={() => setShowPwd((v) => !v)}
-                    className="opacity-60 hover:opacity-100"
-                    aria-label={showPwd ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                  >
-                    {showPwd ? <EyeOff size={15} /> : <Eye size={15} />}
-                  </button>
-                }
                 error={errors.contrasena?.message}
                 {...register('contrasena')}
               />
               <Input
                 label="Confirmar contraseña *"
-                type={showPwd ? 'text' : 'password'}
+                type="password"
                 autoComplete="new-password"
                 placeholder="Repite tu contraseña"
                 prefix={<Lock size={16} />}

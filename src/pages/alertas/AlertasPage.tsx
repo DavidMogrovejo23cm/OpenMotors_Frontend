@@ -24,7 +24,7 @@ import { fmtDate } from '../../lib/utils';
 import { matchesSearch } from '../../lib/search';
 import { paginateItems } from '../../lib/pagination';
 import Pagination from '../../components/ui/Pagination';
-import { PageHeader } from '../../components/ui/WorkshopUI';
+import { PageHeader, StateBlock } from '../../components/ui/WorkshopUI';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
 import { ModalRegistroAceite } from '../../components/mantenimiento/EstadoMantenimiento';
@@ -47,6 +47,7 @@ export default function AlertasPage() {
 
   const [alertas, setAlertas] = useState<AlertaAceiteVehiculoAPI[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FiltroEstado>('all');
@@ -56,13 +57,20 @@ export default function AlertasPage() {
 
   const load = useCallback(async (silent = false) => {
     if (!user) return;
-    if (!silent) setLoading(true);
+    if (!silent) {
+      setLoading(true);
+      setLoadError(false);
+    }
     try {
       const { data } = await alertasApi.aceite();
       setAlertas(Array.isArray(data) ? data : []);
       setLastUpdated(new Date());
+      setLoadError(false);
     } catch {
-      if (!silent) setAlertas([]);
+      if (!silent) {
+        setAlertas([]);
+        setLoadError(true);
+      }
     } finally {
       if (!silent) setLoading(false);
     }
@@ -110,6 +118,25 @@ export default function AlertasPage() {
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="space-y-6 pb-8">
+        <PageHeader
+          section="Mantenimiento · Aceite de motor"
+          title="Alertas de cambio de aceite"
+          description="Seguimiento del cambio de aceite según el kilometraje, tipo de aceite e intervalo configurado por el mecánico."
+        />
+        <StateBlock
+          kind="error"
+          title="No se pudieron cargar las alertas de aceite"
+          description="Verifica tu conexión e inténtalo nuevamente."
+          actionLabel="Reintentar"
+          onAction={() => void load(false)}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 pb-8">
       <PageHeader
@@ -146,6 +173,7 @@ export default function AlertasPage() {
             <button
               key={key}
               type="button"
+              aria-pressed={active}
               onClick={() => setFilter(active ? 'all' : key)}
               className={`om-surface p-4 text-left transition-colors ${
                 active ? 'ring-2 ring-[#C81E2B]/50' : 'hover:border-slate-300 dark:hover:border-white/20'
@@ -165,13 +193,18 @@ export default function AlertasPage() {
         <div className="search-d w-full sm:w-80">
           <Search size={14} />
           <input
-            className="gm-input-d w-full"
+            className="gm-input-d w-full !pr-11"
             placeholder="Buscar placa, vehículo, cliente o aceite…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
           {search && (
-            <button type="button" onClick={() => setSearch('')} aria-label="Limpiar búsqueda">
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label="Limpiar búsqueda"
+              className="!right-0 min-h-[44px] min-w-[44px] flex items-center justify-center"
+            >
               <X size={14} />
             </button>
           )}
@@ -279,7 +312,7 @@ export default function AlertasPage() {
                           style={{ width: `${pct}%`, backgroundColor: cfg.color }}
                         />
                       </div>
-                      <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">
+                      <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">
                         <span>Último: {(a.ultimoCambioKm ?? 0).toLocaleString('es-EC')} km</span>
                         <span>Próximo: {a.proximoCambioKm.toLocaleString('es-EC')} km (c/{a.intervaloKm.toLocaleString('es-EC')})</span>
                       </div>
@@ -292,7 +325,7 @@ export default function AlertasPage() {
                 </div>
 
                 {/* Odómetro y acciones */}
-                <div className="flex items-center justify-between lg:justify-end gap-3 shrink-0">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between lg:justify-end gap-3 shrink-0">
                   <div className="text-left lg:text-right">
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">Odómetro</p>
                     <p className="text-base font-black text-slate-900 dark:text-white tabular-nums">
@@ -312,7 +345,7 @@ export default function AlertasPage() {
                     )}
                     <Link
                       to={canManage ? `/carros/${a.id_vehiculo}` : '/mi-carro'}
-                      className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
+                      className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-3 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
                     >
                       Ver <ChevronRight size={13} />
                     </Link>

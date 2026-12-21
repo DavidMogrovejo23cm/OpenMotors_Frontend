@@ -483,28 +483,30 @@ function TabPermisos({
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm dark:text-white/40 text-slate-900/40">
           El mecánico puede atender sus órdenes asignadas. Activa aquí las tareas adicionales que podrá realizar.
         </p>
-        <div className="flex gap-2 shrink-0">
+        <div className="flex flex-wrap gap-2 shrink-0">
           <button
+            type="button"
             onClick={() => {
               const all = {} as PermisosEmpleado;
               MODULOS.forEach(({ key }) => { all[key as ModuloKey] = true; });
               setPermisoState(all);
             }}
-            className="flex items-center gap-1.5 text-[11px] font-bold dark:text-white/40 text-slate-900/40 hover:dark:text-white/70 text-slate-900/70 transition-colors px-3 py-1.5 rounded-lg border border-white/[0.08] hover:border-white/[0.18]"
+            className="flex items-center gap-1.5 min-h-[44px] text-xs font-bold text-slate-700 dark:text-white/70 hover:text-slate-950 dark:hover:text-white transition-colors px-3 py-2 rounded-lg border border-slate-300 dark:border-white/[0.12] hover:border-slate-400 dark:hover:border-white/[0.22]"
           >
             <CheckSquare size={12} /> Seleccionar todo
           </button>
           <button
+            type="button"
             onClick={() => {
               const none = {} as PermisosEmpleado;
               MODULOS.forEach(({ key }) => { none[key as ModuloKey] = false; });
               setPermisoState(none);
             }}
-            className="flex items-center gap-1.5 text-[11px] font-bold dark:text-white/40 text-slate-900/40 hover:dark:text-white/70 text-slate-900/70 transition-colors px-3 py-1.5 rounded-lg border border-white/[0.08] hover:border-white/[0.18]"
+            className="flex items-center gap-1.5 min-h-[44px] text-xs font-bold text-slate-700 dark:text-white/70 hover:text-slate-950 dark:hover:text-white transition-colors px-3 py-2 rounded-lg border border-slate-300 dark:border-white/[0.12] hover:border-slate-400 dark:hover:border-white/[0.22]"
           >
             <Square size={12} /> Quitar todo
           </button>
@@ -516,14 +518,15 @@ function TabPermisos({
           const enabled = permisos[key as ModuloKey];
           return (
             <button
+              type="button"
               key={key}
               onClick={() => setPermisoState(p => ({ ...p, [key as ModuloKey]: !p[key as ModuloKey] }))}
               className={`gm-card-d rounded-xl p-4 flex items-center gap-4 text-left transition-all duration-200 ${
                 enabled ? 'border-gm-red/35 bg-gm-red/[0.05]' : 'hover:border-white/[0.1]'
               }`}
             >
-              <div className={`w-10 h-6 rounded-full relative transition-all duration-300 ${
-                enabled ? 'bg-gm-red shadow-[0_0_12px_rgba(225,20,40,0.5)]' : 'bg-white/[0.08]'
+              <div className={`w-10 h-6 rounded-full relative shrink-0 transition-all duration-300 ${
+                enabled ? 'bg-gm-red shadow-[0_0_12px_rgba(225,20,40,0.5)]' : 'bg-slate-300 dark:bg-white/[0.14]'
               }`}>
                 <div className={`absolute top-1 w-4 h-4 rounded-full bg-white shadow-md transition-all duration-300 ${
                   enabled ? 'left-5' : 'left-1'
@@ -872,23 +875,25 @@ export default function EmpleadoDetailPage() {
             {initials(empleado.nombre_completo)}
           </div>
 
-          <div>
+          <div className="min-w-0 flex-1">
             <p className="text-[10px] tracking-[0.3em] uppercase dark:text-white/25 text-slate-900/25 font-semibold mb-1">Ficha de empleado</p>
             <h1 className="text-2xl font-black dark:text-white text-slate-900 leading-tight">{empleado.nombre_completo}</h1>
-            <p className="dark:text-white/40 text-slate-900/40 text-sm mt-0.5 flex items-center gap-2">
-              <Wrench size={11} className="text-gm-red" /> Mecánico · {empleado.correo}
+            <p className="dark:text-white/40 text-slate-900/40 text-sm mt-0.5 flex items-start gap-2 min-w-0">
+              <Wrench size={11} className="text-gm-red shrink-0 mt-1" />
+              <span className="min-w-0 break-all">Mecánico · {empleado.correo}</span>
             </p>
           </div>
         </div>
       </div>
 
       {/* ─── Tabs ─── */}
-      <div className="section-enter tab-nav flex w-full max-w-full sm:max-w-lg overflow-x-auto no-scrollbar">
+      <div className="section-enter tab-nav grid grid-cols-2 sm:flex w-full max-w-full sm:max-w-lg gap-1">
         {TABS.map(({ id: tabId, label, icon: Icon }) => (
           <button
+            type="button"
             key={tabId}
             onClick={() => setTab(tabId)}
-            className={`tab-btn flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 sm:shrink ${tab === tabId ? 'active' : ''}`}
+            className={`tab-btn flex items-center justify-center gap-1.5 min-h-[44px] whitespace-nowrap ${tab === tabId ? 'active' : ''}`}
           >
             <Icon size={13} />
             {label}

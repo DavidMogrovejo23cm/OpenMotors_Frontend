@@ -261,8 +261,24 @@ export default function HerramientasPage() {
           if (!busy) setOpen(false);
         }}
         title={edit ? 'Editar herramienta' : 'Registrar herramienta'}
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => { if (!busy) setOpen(false); }}
+            >
+              Cancelar
+            </Button>
+            <Button form="herramienta-form" type="submit" loading={busy}>
+              Guardar
+            </Button>
+          </>
+        }
       >
         <form
+          id="herramienta-form"
           key={edit?.id_herramienta ?? 'nueva'}
           className="space-y-4"
           onSubmit={async (e) => {
@@ -347,18 +363,6 @@ export default function HerramientasPage() {
               defaultValue={edit?.observaciones ?? ''}
             />
           </label>
-          <div className="pt-2 flex justify-end gap-3">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setOpen(false)}
-            >
-              Cancelar
-            </Button>
-            <Button type="submit" loading={busy}>
-              Guardar
-            </Button>
-          </div>
         </form>
       </Modal>
     </div>

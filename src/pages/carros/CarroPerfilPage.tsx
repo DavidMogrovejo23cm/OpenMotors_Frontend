@@ -10,13 +10,14 @@ import {
   ArrowLeft, Car, Gauge, Calendar, User, Phone, Mail,
   ClipboardList, Plus, Clock, CheckCircle, AlertTriangle,
   XCircle, ChevronDown, ChevronUp, Cog, Link2, Shield,
-  Circle, ArrowUpDown, Droplets, Zap, Activity, Pencil, Save, type LucideIcon,
+  Circle, ArrowUpDown, Droplets, Zap, Activity, Pencil, Save, Search, X, type LucideIcon,
 } from 'lucide-react';
 import { carrosApi, diagnosticosApi, usuariosApi, registrosApi } from '../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { usePolling } from '../../hooks/usePolling';
 import { useToast } from '../../components/ui/Toast';
 import { nivelDiagnostico, fmtMoney, fmtDate, toIsoStr, getErrorMsg, extractPhone } from '../../lib/utils';
+import { matchesSearch } from '../../lib/search';
 import {
   filtrarSoloLetras,
   validarColorVehiculo,
@@ -27,7 +28,6 @@ import { VEHICLE_TYPES } from '../../lib/constants';
 import type { Carro, Usuario, DiagnosticoCarro, RegistroDetalle } from '../../types';
 import { EstadoCarroLive } from '../../components/mantenimiento/EstadoMantenimiento';
 import { imagenCarro } from '../../lib/fotos';
-import { useTheme } from '../../lib/theme';
 import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
@@ -35,10 +35,10 @@ import { OrderStatusBadge } from '../../components/ui/WorkshopUI';
 
 /* ── Constantes ── */
 const TIPO_COLOR: Record<string, string> = {
-  'Sedán': '#3B82F6', Hatchback: '#FF8C00', SUV: '#00E676', Pickup: '#F59E0B',
-  'Coupé': '#FF3B47', Van: '#00C9FF', Otro: '#8A8A9E',
+  'Sedán': '#2563EB', Hatchback: '#D97706', SUV: '#15803D', Pickup: '#D97706',
+  'Coupé': '#C81E2B', Van: '#0284C7', Otro: '#64748B',
 };
-const getTipoColor = (t: string) => TIPO_COLOR[t] ?? '#8A8A9E';
+const getTipoColor = (t: string) => TIPO_COLOR[t] ?? '#64748B';
 
 const PARTES_ICON: Record<string, LucideIcon> = {
   MOTOR: Cog, TRANSMISION: Link2, FRENOS: Shield, LLANTAS: Circle,
@@ -58,72 +58,79 @@ const ESTADO_CFG = {
 /* ── Sub-componente: card de un diagnóstico ── */
 function DiagCard({ d, usuarios }: { d: DiagnosticoCarro; usuarios: Usuario[] }) {
   const [open, setOpen] = useState(false);
-  const [theme] = useTheme();
-  const isDark = theme === 'dark';
   const mec  = usuarios.find(u => u.id_usuario === d.id_mecanico);
   const worst = (d.detalles ?? []).reduce((a, b) => Math.max(a, nivelDiagnostico(b.estado)), 1) as 1 | 2 | 3;
   const ec   = ESTADO_CFG[worst];
 
   return (
-    <div style={{ border: `1px solid ${ec.border}`, borderRadius: 12, overflow: 'hidden', background: isDark ? '#0E0E14' : '#FFFFFF' }}>
-      {/* Header colapsable */}
-      <div
-        style={{ padding: '13px 18px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 14 }}
+    <div
+      className="rounded-xl overflow-hidden bg-white dark:bg-[#0E0E14] border"
+      style={{ borderColor: ec.border }}
+    >
+      {/* Header colapsable accesible */}
+      <button
+        type="button"
+        aria-expanded={open}
         onClick={() => setOpen(o => !o)}
+        className="w-full text-left px-4 py-3.5 sm:px-5 flex items-center gap-3.5 cursor-pointer hover:bg-slate-50/80 dark:hover:bg-white/[0.03] transition-colors"
       >
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span style={{
-              fontSize: 10.5, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase',
-              color: ec.color, background: ec.bg, border: `1px solid ${ec.border}`, borderRadius: 99, padding: '2px 9px',
-            }}>
+        <div className="flex-1 min-w-0">
+          <div className="flex gap-2.5 items-center flex-wrap">
+            <span
+              className="text-[10.5px] font-extrabold tracking-wider uppercase rounded-full px-2.5 py-0.5 border"
+              style={{ color: ec.color, background: ec.bg, borderColor: ec.border }}
+            >
               {ec.label}
             </span>
-            <span style={{ fontSize: 11, color: isDark ? 'rgba(255,255,255,0.35)' : 'rgba(21,21,27,0.42)', display: 'flex', alignItems: 'center', gap: 4 }}>
-              <Clock size={10} />
+            <span className="text-xs text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
+              <Clock size={11} aria-hidden="true" />
               {d.fecha
                 ? new Date(d.fecha).toLocaleDateString('es-EC', { day: '2-digit', month: 'short', year: 'numeric' })
                 : '—'
               }
             </span>
-            <span style={{ fontSize: 11, color: isDark ? 'rgba(255,255,255,0.35)' : 'rgba(21,21,27,0.42)', display: 'flex', alignItems: 'center', gap: 4 }}>
-              <Gauge size={10} /> {d.kilometraje_ingreso?.toLocaleString() ?? '—'} km
+            <span className="text-xs text-slate-500 dark:text-slate-400 inline-flex items-center gap-1 tabular-nums">
+              <Gauge size={11} aria-hidden="true" /> {d.kilometraje_ingreso?.toLocaleString('es-EC') ?? '—'} km
             </span>
           </div>
           {d.observaciones_generales && (
-            <p style={{ fontSize: 12, color: isDark ? 'rgba(255,255,255,0.45)' : 'rgba(21,21,27,0.6)', margin: '5px 0 0', lineHeight: 1.55 }}>
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
               {d.observaciones_generales}
             </p>
           )}
-          <p style={{ fontSize: 10.5, color: isDark ? 'rgba(255,255,255,0.22)' : 'rgba(21,21,27,0.42)', margin: '4px 0 0', display: 'flex', alignItems: 'center', gap: 4 }}>
-            <User size={9} /> {mec?.nombre_completo ?? `Mecánico #${d.id_mecanico}`}
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1">
+            <User size={10} aria-hidden="true" /> {mec?.nombre_completo ?? `Mecánico #${d.id_mecanico}`}
           </p>
         </div>
-        {open ? <ChevronUp size={13} color={isDark ? 'rgba(255,255,255,0.3)' : 'rgba(21,21,27,0.42)'} /> : <ChevronDown size={13} color={isDark ? 'rgba(255,255,255,0.3)' : 'rgba(21,21,27,0.42)'} />}
-      </div>
+        {open ? (
+          <ChevronUp size={15} className="text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
+        ) : (
+          <ChevronDown size={15} className="text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
+        )}
+      </button>
 
       {/* Detalles expandidos */}
       {open && (d.detalles ?? []).length > 0 && (
-        <div className="gm-respgrid" style={{ borderTop: `1px solid ${isDark ? 'rgba(255,255,255,0.05)' : '#E4E7EC'}`, padding: '12px 18px 16px', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 8 }}>
+        <div className="gm-respgrid border-t border-slate-200 dark:border-white/10 px-4 py-3.5 sm:px-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
           {(d.detalles ?? []).map(det => {
             const pc   = ESTADO_CFG[nivelDiagnostico(det.estado)];
             const Icon = PARTES_ICON[det.parte] ?? Cog;
             const lbl  = PARTES_LABEL[det.parte] ?? det.parte;
             return (
-              <div key={det.parte} style={{ background: pc.bg, border: `1px solid ${pc.border}`, borderRadius: 9, padding: '9px 12px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 4 }}>
-                  <Icon size={13} color={isDark ? 'rgba(255,255,255,0.4)' : 'rgba(21,21,27,0.6)'} />
-                  <span style={{ fontSize: 11.5, fontWeight: 700, color: isDark ? '#EBEBEB' : '#15151B' }}>{lbl}</span>
+              <div key={det.parte} className="rounded-lg p-2.5 border" style={{ background: pc.bg, borderColor: pc.border }}>
+                <div className="flex items-center gap-2 mb-1">
+                  <Icon size={13} className="text-slate-600 dark:text-slate-300 shrink-0" aria-hidden="true" />
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">{lbl}</span>
                   {nivelDiagnostico(det.estado) === 1
-                    ? <CheckCircle  size={11} color="#10B981" style={{ marginLeft: 'auto' }} />
+                    ? <CheckCircle  size={12} color="#10B981" className="ml-auto shrink-0" aria-hidden="true" />
                     : nivelDiagnostico(det.estado) === 2
-                      ? <AlertTriangle size={11} color="#F59E0B" style={{ marginLeft: 'auto' }} />
-                      : <XCircle      size={11} color="#E11428" style={{ marginLeft: 'auto' }} />
+                      ? <AlertTriangle size={12} color="#F59E0B" className="ml-auto shrink-0" aria-hidden="true" />
+                      : <XCircle      size={12} color="#E11428" className="ml-auto shrink-0" aria-hidden="true" />
                   }
                 </div>
-                <span style={{ fontSize: 10, fontWeight: 700, color: pc.color }}>{pc.label}</span>
+                <span className="text-[11px] font-bold" style={{ color: pc.color }}>{pc.label}</span>
                 {det.observacion && (
-                  <p style={{ fontSize: 10.5, color: isDark ? 'rgba(255,255,255,0.4)' : 'rgba(21,21,27,0.6)', margin: '5px 0 0', lineHeight: 1.4 }}>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1 leading-snug">
                     {det.observacion}
                   </p>
                 )}
@@ -141,8 +148,6 @@ export default function CarroPerfilPage() {
   const { id }                     = useParams<{ id: string }>();
   const navigate                   = useNavigate();
   const location                   = useLocation();
-  const [theme]                    = useTheme();
-  const isDark                     = theme === 'dark';
   const { isAdmin, isMecanico, isCliente, user: me } = useAuth();
   const prevTarget                 = getPreviousNavTarget(location.pathname, location.search, isCliente);
   const prevTitle                  = getRouteTitle(prevTarget);
@@ -163,6 +168,7 @@ export default function CarroPerfilPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [editSaving, setEditSaving] = useState(false);
   const [editErrors, setEditErrors] = useState<Record<string, string>>({});
+  const [ownerQuery, setOwnerQuery] = useState('');
   const [editForm, setEditForm] = useState({
     placa: '',
     anio: new Date().getFullYear(),
@@ -180,6 +186,7 @@ export default function CarroPerfilPage() {
 
   const openEditCarro = () => {
     if (!carro) return;
+    setOwnerQuery('');
     setEditForm({
       placa: carro.placa ?? '',
       anio: carro.anio ?? new Date().getFullYear(),
@@ -320,8 +327,7 @@ export default function CarroPerfilPage() {
   if (loading) {
     return (
       <div style={{ maxWidth: 800, margin: '0 auto', padding: '40px 0', display: 'flex', justifyContent: 'center' }}>
-        <div style={{ width: 32, height: 32, borderRadius: '50%', border: '3px solid rgba(59,130,246,0.2)', borderTopColor: '#3B82F6', animation: 'spin .8s linear infinite' }} />
-        <style>{`@keyframes spin { from{transform:rotate(0deg)} to{transform:rotate(360deg)} }`}</style>
+        <div className="w-8 h-8 rounded-full border-[3px] border-slate-200 dark:border-white/15 border-t-[#C81E2B] animate-spin" />
       </div>
     );
   }
@@ -329,16 +335,25 @@ export default function CarroPerfilPage() {
   /* ── Error ── */
   if (error || !carro) {
     return (
-      <div style={{ maxWidth: 800, margin: '0 auto', textAlign: 'center', padding: '60px 20px' }}>
-        <p style={{ color: isDark ? 'rgba(255,255,255,0.4)' : 'rgba(21,21,27,0.6)', fontSize: 15 }}>{error || 'Vehículo no encontrado'}</p>
-        <button
-          type="button"
-          onClick={handleBack}
-          className="hidden md:inline-block"
-          style={{ marginTop: 18, fontSize: 13, color: '#3B82F6', background: 'none', border: 'none', cursor: 'pointer' }}
-        >
-          Volver a {prevTitle}
-        </button>
+      <div className="max-w-[800px] mx-auto text-center px-5 py-14 space-y-4">
+        <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
+          {error || 'Vehículo no encontrado'}
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleBack}
+            className="hidden md:inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#242D3D]"
+          >
+            <ArrowLeft size={15} /> Volver a {prevTitle}
+          </button>
+          <Link
+            to="/carros"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-lg bg-[#C81E2B] !text-white text-sm font-semibold hover:bg-[#A11520] transition-colors"
+          >
+            <Car size={15} /> Ir a vehículos
+          </Link>
+        </div>
       </div>
     );
   }
@@ -347,106 +362,95 @@ export default function CarroPerfilPage() {
   const anioActual = new Date().getFullYear();
   const antiguedad = anioActual - carro.anio;
 
-  const s: React.CSSProperties = {
-    background: isDark ? '#111117' : '#FFFFFF', border: `1px solid ${isDark ? 'rgba(255,255,255,0.07)' : '#E4E7EC'}`, borderRadius: 16, padding: '20px 24px',
-  };
-  // Color helpers para modo claro/oscuro en las tarjetas (fuera del hero)
-  const ct  = isDark ? '#EBEBEB' : '#15151B';           // texto principal
-  const cs  = isDark ? 'rgba(255,255,255,0.45)' : 'rgba(21,21,27,0.72)'; // texto secundario
-  const cm  = isDark ? 'rgba(255,255,255,0.32)' : 'rgba(21,21,27,0.58)'; // texto muted
-  const cbg = isDark ? 'rgba(255,255,255,0.03)' : '#F8FAFC';             // fondo tarjeta mini
-  const cbd = isDark ? 'rgba(255,255,255,0.06)' : '#E4E7EC';             // borde tarjeta mini
-
   return (
-    <div style={{ maxWidth: 800, margin: '0 auto' }}>
-      <style>{`@keyframes spin { from{transform:rotate(0deg)} to{transform:rotate(360deg)} }`}</style>
-
+    <div className="max-w-[800px] mx-auto space-y-4 pb-8">
       {/* ── Back ── */}
       <button
         type="button"
         onClick={handleBack}
-        className="hidden md:inline-flex items-center gap-[7px] mb-[22px] p-0 bg-transparent border-0 cursor-pointer text-[12.5px] font-bold"
-        style={{ color: isDark ? 'rgba(255,255,255,0.4)' : 'rgba(21,21,27,0.6)' }}
-        onMouseEnter={e => (e.currentTarget.style.color = isDark ? '#EBEBEB' : '#15151B')}
-        onMouseLeave={e => (e.currentTarget.style.color = isDark ? 'rgba(255,255,255,0.4)' : 'rgba(21,21,27,0.6)')}
+        className="hidden md:inline-flex items-center gap-1.5 min-h-[44px] text-xs font-bold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
       >
         <ArrowLeft size={14} /> Volver a {prevTitle}
       </button>
 
       {/* ── Hero: foto + info principal ── */}
-      <div style={{ ...s, marginBottom: 16, padding: 0, overflow: 'hidden' }}>
+      <div className="om-surface overflow-hidden">
         {/* Foto o placeholder */}
         {imagenCarro(carro) ? (
-          <div style={{ width: '100%', height: 200, overflow: 'hidden', position: 'relative' }}>
+          <div className="relative w-full h-48 sm:h-52 overflow-hidden">
             <img
               src={imagenCarro(carro)!}
               alt={`${carro.marca} ${carro.modelo}`}
-              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+              className="w-full h-full object-cover block"
             />
-            <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(to bottom, transparent 50%, ${isDark ? '#111117' : '#FFFFFF'} 100%)` }} />
+            <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-white dark:to-[#161B24]" />
           </div>
         ) : (
-          <div style={{ width: '100%', height: 120, background: `linear-gradient(135deg, ${tc}18, ${tc}08)`, borderBottom: `1px solid ${tc}20`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <Car size={48} color={`${tc}40`} />
+          <div
+            className="w-full h-28 flex items-center justify-center border-b"
+            style={{ background: `linear-gradient(135deg, ${tc}18, ${tc}08)`, borderColor: `${tc}20` }}
+          >
+            <Car size={44} color={`${tc}45`} />
           </div>
         )}
 
         {/* Info */}
-        <div style={{ padding: '18px 24px 22px' }}>
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+        <div className="p-4 sm:p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
             <div>
               {/* Tipo badge */}
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 10.5, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: tc, background: `${tc}15`, border: `1px solid ${tc}30`, borderRadius: 99, padding: '3px 10px', marginBottom: 10 }}>
-                <span style={{ width: 5, height: 5, borderRadius: '50%', background: tc, flexShrink: 0 }} />
+              <div
+                className="inline-flex items-center gap-1.5 text-[10.5px] font-bold tracking-wider uppercase rounded-full px-2.5 py-0.5 border mb-2.5"
+                style={{ color: tc, background: `${tc}15`, borderColor: `${tc}30` }}
+              >
+                <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: tc }} />
                 {carro.tipo_vehiculo}
               </div>
 
               {/* Placa + nombre */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
-                <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.12em', color: cs, background: cbg, border: `1px solid ${cbd}`, borderRadius: 6, padding: '2px 8px' }}>
-                  {carro.placa}
-                </span>
+              <div className="mb-1.5">
+                <span className="plate-tag">{carro.placa}</span>
               </div>
-              <h1 style={{ color: ct, fontWeight: 800, fontSize: 24, margin: '0 0 2px', letterSpacing: '-0.03em' }}>
-                {carro.marca} <span style={{ color: cm }}>{carro.modelo}</span>
+              <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                {carro.marca} <span className="text-slate-500 dark:text-slate-400 font-semibold">{carro.modelo}</span>
               </h1>
               {carro.nombre_vehiculo && (
-                <p style={{ color: cs, fontSize: 13, margin: 0 }}>
-                  "{carro.nombre_vehiculo}"
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  &ldquo;{carro.nombre_vehiculo}&rdquo;
                 </p>
               )}
             </div>
 
             {/* Acciones */}
             {canManage && (
-              <div style={{ display: 'flex', gap: 8, flexShrink: 0, flexWrap: 'wrap' }}>
+              <div className="flex flex-wrap gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={openEditCarro}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: ct, background: cbg, border: `1px solid ${cbd}`, borderRadius: 9, padding: '8px 14px', cursor: 'pointer' }}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-bold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#242D3D] transition-colors"
                 >
                   <Pencil size={13} /> Editar vehículo / propietario
                 </button>
                 <Link
                   to={`/diagnostico?carro_id=${carro.id_vehiculo}`}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: '#fff', background: '#3B82F6', border: 'none', borderRadius: 9, padding: '8px 16px', textDecoration: 'none', cursor: 'pointer' }}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg text-xs font-bold bg-[#C81E2B] !text-white hover:bg-[#A11520] transition-colors"
                 >
-                  <Plus size={13} /> Diagnóstico
+                  <Plus size={14} /> Diagnóstico
                 </Link>
               </div>
             )}
           </div>
 
           {/* Stats */}
-          <div style={{ display: 'flex', gap: 0, marginTop: 18, background: cbg, border: `1px solid ${cbd}`, borderRadius: 10, overflow: 'hidden' }}>
+          <div className="grid grid-cols-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] overflow-hidden divide-x divide-slate-200 dark:divide-white/10">
             {[
               { icon: <Zap size={13} />,      val: carro.kilometraje.toLocaleString('es-EC'), lbl: 'Kilómetros' },
               { icon: <Calendar size={13} />, val: carro.anio, lbl: antiguedad === 0 ? 'Nuevo' : `${antiguedad} años` },
             ].map((st, i) => (
-              <div key={i} style={{ flex: 1, padding: '14px 0', textAlign: 'center', borderRight: i < 1 ? `1px solid ${cbd}` : 'none' }}>
-                <div style={{ display: 'flex', justifyContent: 'center', color: cm, marginBottom: 4 }}>{st.icon}</div>
-                <p style={{ color: ct, fontWeight: 800, fontSize: 16, margin: 0, letterSpacing: '-0.02em' }}>{st.val}</p>
-                <p style={{ color: cm, fontSize: 11, margin: '2px 0 0' }}>{st.lbl}</p>
+              <div key={i} className="py-3.5 px-2 text-center">
+                <div className="flex justify-center text-slate-500 dark:text-slate-400 mb-1">{st.icon}</div>
+                <p className="text-base font-extrabold text-slate-900 dark:text-white tabular-nums">{st.val}</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{st.lbl}</p>
               </div>
             ))}
           </div>
@@ -454,8 +458,8 @@ export default function CarroPerfilPage() {
       </div>
 
       {/* ── Propietario y contacto rápido ── */}
-      <div style={{ ...s, marginBottom: 16 }}>
-        <p style={{ color: cm, fontSize: 11, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', margin: '0 0 12px' }}>
+      <div className="om-surface p-4 sm:p-6 space-y-3">
+        <p className="text-[11px] font-bold tracking-wider uppercase text-slate-500 dark:text-slate-400">
           Propietario y contacto
         </p>
         {(() => {
@@ -463,22 +467,28 @@ export default function CarroPerfilPage() {
           return (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <div style={{ width: 40, height: 40, borderRadius: 10, background: cbg, border: `1px solid ${cbd}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <User size={18} color={cs} />
+                <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-white/[0.05] border border-slate-200 dark:border-white/10 flex items-center justify-center shrink-0 text-slate-600 dark:text-slate-300">
+                  <User size={18} aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
-                  <p style={{ color: ct, fontWeight: 700, fontSize: 14, margin: 0 }}>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">
                     {owner?.nombre_completo ?? 'Sin propietario asignado'}
                   </p>
-                  <div className="flex flex-wrap items-center gap-3 mt-1 text-xs" style={{ color: cs }}>
+                  <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-slate-600 dark:text-slate-300">
                     {owner?.correo && (
-                      <a href={`mailto:${owner.correo}`} className="inline-flex items-center gap-1 hover:underline">
-                        <Mail size={12} /> {owner.correo}
+                      <a
+                        href={`mailto:${owner.correo}`}
+                        className="inline-flex items-center gap-1.5 min-h-[44px] px-1.5 -ml-1.5 rounded-md hover:underline text-slate-700 dark:text-slate-300 break-all"
+                      >
+                        <Mail size={13} className="shrink-0" aria-hidden="true" /> {owner.correo}
                       </a>
                     )}
                     {telOwner && (
-                      <a href={`tel:${telOwner}`} className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400 hover:underline">
-                        <Phone size={12} /> {telOwner}
+                      <a
+                        href={`tel:${telOwner}`}
+                        className="inline-flex items-center gap-1.5 min-h-[44px] px-1.5 rounded-md font-semibold text-emerald-700 dark:text-emerald-400 hover:underline tabular-nums"
+                      >
+                        <Phone size={13} className="shrink-0" aria-hidden="true" /> {telOwner}
                       </a>
                     )}
                   </div>
@@ -490,14 +500,14 @@ export default function CarroPerfilPage() {
       </div>
 
       {/* ── Control de cambio de aceite ── */}
-      <div style={{ ...s, marginBottom: 16 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-          <div style={{ width: 34, height: 34, borderRadius: 10, background: 'rgba(200,30,43,0.10)', border: '1px solid rgba(200,30,43,0.22)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <Activity size={17} color="#C81E2B" />
+      <div className="om-surface p-4 sm:p-6 space-y-3.5">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-[#FDF2F2] dark:bg-[#C81E2B]/15 border border-[#F5C2C7] dark:border-[#C81E2B]/30 flex items-center justify-center shrink-0">
+            <Activity size={17} className="text-[#C81E2B] dark:text-red-400" aria-hidden="true" />
           </div>
           <div>
-            <p style={{ color: ct, fontWeight: 700, fontSize: 15, margin: 0 }}>Cambio de aceite de motor</p>
-            <p style={{ color: cs, fontSize: 11, margin: '2px 0 0' }}>
+            <p className="text-sm font-bold text-slate-900 dark:text-white">Cambio de aceite de motor</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
               Calculado con {carro.kilometraje.toLocaleString('es-EC')} km actuales
             </p>
           </div>
@@ -511,14 +521,14 @@ export default function CarroPerfilPage() {
       </div>
 
       {/* ── Estadísticas + historial de servicios ── */}
-      <div style={{ ...s, marginBottom: 16 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
-          <div style={{ width: 34, height: 34, borderRadius: 10, background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <Activity size={17} color="#10B981" />
+      <div className="om-surface p-4 sm:p-6 space-y-4">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 flex items-center justify-center shrink-0">
+            <Activity size={17} className="text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
           </div>
           <div>
-            <p style={{ color: ct, fontWeight: 700, fontSize: 15, margin: 0 }}>Historial de servicios</p>
-            <p style={{ color: cs, fontSize: 11, margin: '2px 0 0' }}>
+            <p className="text-sm font-bold text-slate-900 dark:text-white">Historial de servicios</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {servicios.length} servicio{servicios.length !== 1 ? 's' : ''} · en tiempo real
             </p>
           </div>
@@ -526,28 +536,34 @@ export default function CarroPerfilPage() {
 
         {/* Mini-estadísticas */}
         {(() => {
-          const total    = servicios.reduce((acc, r) => acc + (r.costo_total ?? 0), 0);
-          const completos= servicios.filter(r => r.estado >= 2).length;
-          const ultimo   = servicios[0];
-          const stat = (label: string, val: string, color: string) => (
-            <div style={{ flex: 1, minWidth: 96, background: cbg, border: `1px solid ${cbd}`, borderRadius: 12, padding: '12px 14px' }}>
-              <p style={{ margin: 0, fontSize: 10, letterSpacing: '0.1em', textTransform: 'uppercase', color: cs, fontWeight: 700 }}>{label}</p>
-              <p style={{ margin: '5px 0 0', fontSize: 19, fontWeight: 900, color }}>{val}</p>
-            </div>
-          );
+          const total     = servicios.reduce((acc, r) => acc + (r.costo_total ?? 0), 0);
+          const completos = servicios.filter(r => r.estado >= 2).length;
+          const ultimo    = servicios[0];
+          const kpis = [
+            { label: 'Servicios', val: String(servicios.length), cls: 'text-slate-900 dark:text-white' },
+            { label: 'Completados', val: String(completos), cls: 'text-emerald-700 dark:text-emerald-400' },
+            { label: 'Invertido', val: fmtMoney(total), cls: 'text-[#C81E2B] dark:text-red-400' },
+            { label: 'Último', val: ultimo ? fmtDate(ultimo.fecha) : '—', cls: 'text-blue-700 dark:text-blue-400' },
+          ];
           return (
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
-              {stat('Servicios', String(servicios.length), ct)}
-              {stat('Completados', String(completos), '#10B981')}
-              {stat('Invertido', fmtMoney(total), '#E11428')}
-              {stat('Último', ultimo ? fmtDate(ultimo.fecha) : '—', '#3B82F6')}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {kpis.map(k => (
+                <div key={k.label} className="om-surface-alt p-3 rounded-xl">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    {k.label}
+                  </p>
+                  <p className={`text-lg font-extrabold mt-1 tabular-nums truncate ${k.cls}`}>
+                    {k.val}
+                  </p>
+                </div>
+              ))}
             </div>
           );
         })()}
 
         {/* Línea de tiempo */}
         {servicios.length === 0 ? (
-          <p style={{ color: cs, fontSize: 13, textAlign: 'center', padding: '20px 0' }}>
+          <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-5">
             Aún no hay servicios registrados para este vehículo
           </p>
         ) : (
@@ -579,17 +595,17 @@ export default function CarroPerfilPage() {
       </div>
 
       {/* ── Historial de diagnósticos ── */}
-      <div style={s}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{ width: 34, height: 34, borderRadius: 10, background: 'rgba(59,130,246,0.12)', border: '1px solid rgba(59,130,246,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <ClipboardList size={17} color="#3B82F6" />
+      <div className="om-surface p-4 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-500/15 border border-blue-200 dark:border-blue-500/30 flex items-center justify-center shrink-0">
+              <ClipboardList size={17} className="text-blue-700 dark:text-blue-400" aria-hidden="true" />
             </div>
             <div>
-              <p style={{ color: ct, fontWeight: 700, fontSize: 15, margin: 0 }}>
+              <p className="text-sm font-bold text-slate-900 dark:text-white">
                 Historial de diagnósticos
               </p>
-              <p style={{ color: cs, fontSize: 11, margin: '2px 0 0' }}>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {loadDx ? '…' : `${historial.length} registro${historial.length !== 1 ? 's' : ''}`}
               </p>
             </div>
@@ -597,42 +613,42 @@ export default function CarroPerfilPage() {
           {canManage && (
             <Link
               to={`/diagnostico?carro_id=${carro.id_vehiculo}`}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 700, color: 'rgba(59,130,246,0.8)', background: 'rgba(59,130,246,0.1)', border: '1px solid rgba(59,130,246,0.25)', borderRadius: 8, padding: '6px 14px', textDecoration: 'none' }}
-              onMouseEnter={e => (e.currentTarget.style.background = 'rgba(59,130,246,0.18)')}
-              onMouseLeave={e => (e.currentTarget.style.background = 'rgba(59,130,246,0.10)')}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-bold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-500/15 border border-blue-200 dark:border-blue-500/30 hover:bg-blue-100 dark:hover:bg-blue-500/25 transition-colors"
             >
-              <Plus size={11} /> Nuevo
+              <Plus size={13} /> Nuevo
             </Link>
           )}
         </div>
 
         {loadDx ? (
-          <div style={{ display: 'flex', justifyContent: 'center', padding: '32px 0' }}>
-            <div style={{ width: 26, height: 26, borderRadius: '50%', border: '3px solid rgba(59,130,246,0.2)', borderTopColor: '#3B82F6', animation: 'spin .8s linear infinite' }} />
+          <div className="flex justify-center py-8">
+            <div className="w-7 h-7 rounded-full border-[3px] border-slate-200 dark:border-white/15 border-t-[#C81E2B] animate-spin" />
           </div>
         ) : historial.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '36px 20px' }}>
-            <ClipboardList size={32} color={cs} style={{ marginBottom: 12 }} />
-            <p style={{ color: cs, fontSize: 14, fontWeight: 600, margin: '0 0 6px' }}>
+          <div className="text-center py-8 px-4 space-y-2.5">
+            <ClipboardList size={32} className="mx-auto text-slate-400 dark:text-slate-500" aria-hidden="true" />
+            <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
               Sin diagnósticos registrados
             </p>
-            <p style={{ color: cm, fontSize: 12, margin: '0 0 18px' }}>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {canManage
                 ? 'Crea el primer diagnóstico para este vehículo.'
                 : 'El taller aún no ha registrado un diagnóstico para tu vehículo.'
               }
             </p>
             {canManage && (
-              <Link
-                to={`/diagnostico?carro_id=${carro.id_vehiculo}`}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, color: '#fff', background: '#3B82F6', borderRadius: 9, padding: '9px 20px', textDecoration: 'none' }}
-              >
-                <Plus size={13} /> Crear diagnóstico
-              </Link>
+              <div className="pt-1">
+                <Link
+                  to={`/diagnostico?carro_id=${carro.id_vehiculo}`}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-5 py-2 rounded-lg text-xs font-bold bg-[#C81E2B] !text-white hover:bg-[#A11520] transition-colors"
+                >
+                  <Plus size={14} /> Crear diagnóstico
+                </Link>
+              </div>
             )}
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="space-y-2.5">
             {historial.map(d => (
               <DiagCard key={d.id_diagnostico ?? `${d.id_vehiculo}-${d.fecha}`} d={d} usuarios={usuarios} />
             ))}
@@ -646,8 +662,18 @@ export default function CarroPerfilPage() {
         onClose={() => { if (!editSaving) setEditOpen(false); }}
         title="Editar vehículo y propietario"
         size="lg"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setEditOpen(false)} disabled={editSaving}>
+              Cancelar
+            </Button>
+            <Button type="submit" form="edit-carro-form" loading={editSaving} icon={<Save size={14} />}>
+              Guardar cambios
+            </Button>
+          </>
+        }
       >
-        <form onSubmit={handleSaveCarro} noValidate className="space-y-4">
+        <form id="edit-carro-form" onSubmit={handleSaveCarro} noValidate className="space-y-4">
           <div className="grid sm:grid-cols-2 gap-3">
             <Input
               label="Placa *"
@@ -684,7 +710,7 @@ export default function CarroPerfilPage() {
           </div>
           <div className="grid sm:grid-cols-3 gap-3">
             <div>
-              <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Tipo *</label>
+              <label className="text-sm font-medium text-slate-700 dark:text-slate-300 block mb-1.5">Tipo *</label>
               <select
                 className="gm-input-d w-full"
                 value={editForm.tipo_vehiculo}
@@ -744,18 +770,46 @@ export default function CarroPerfilPage() {
             </div>
           )}
 
-          <div>
-            <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">
+          <div className="space-y-2">
+            <label className="text-sm font-medium text-slate-700 dark:text-slate-300 block">
               Propietario (cliente asociado) *
             </label>
+            <div className="search-d w-full">
+              <Search size={14} aria-hidden="true" />
+              <input
+                type="text"
+                className="gm-input-d w-full text-xs !pr-11"
+                placeholder="Filtrar cliente por nombre, cédula, teléfono o correo..."
+                value={ownerQuery}
+                onChange={e => setOwnerQuery(e.target.value)}
+              />
+              {ownerQuery && (
+                <button
+                  type="button"
+                  onClick={() => setOwnerQuery('')}
+                  aria-label="Limpiar filtro de cliente"
+                  className="!right-0 min-h-[44px] min-w-[44px] flex items-center justify-center"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
             <select
               className="gm-input-d w-full"
               value={editForm.id_usuario}
               onChange={(e) => { setEditForm(f => ({ ...f, id_usuario: Number(e.target.value) })); setEditErrors(p => ({ ...p, id_usuario: '' })); }}
             >
               <option value={0}>Seleccionar propietario</option>
-              {usuarios
-                .filter(u => u.activo !== false || u.id_usuario === carro.id_usuario)
+              {[...usuarios]
+                .filter(u => {
+                  if (u.activo === false && u.id_usuario !== carro.id_usuario) return false;
+                  if (!ownerQuery.trim()) return true;
+                  return (
+                    u.id_usuario === carro.id_usuario ||
+                    matchesSearch(ownerQuery, [u.nombre_completo, u.correo, u.nombre_usuario, u.cedula, u.telefono])
+                  );
+                })
+                .sort((a, b) => (a.nombre_completo ?? '').localeCompare(b.nombre_completo ?? ''))
                 .map(u => (
                   <option key={u.id_usuario} value={u.id_usuario}>
                     {u.nombre_completo}{u.cedula ? ` · C.I. ${u.cedula}` : ''} — {u.correo}
@@ -763,15 +817,6 @@ export default function CarroPerfilPage() {
                 ))}
             </select>
             {editErrors.id_usuario && <p className="text-xs text-gm-red mt-1">{editErrors.id_usuario}</p>}
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setEditOpen(false)} disabled={editSaving}>
-              Cancelar
-            </Button>
-            <Button type="submit" loading={editSaving} icon={<Save size={14} />}>
-              Guardar cambios
-            </Button>
           </div>
         </form>
       </Modal>

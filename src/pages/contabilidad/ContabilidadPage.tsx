@@ -141,11 +141,10 @@ function ChartTip({ active, payload, label, isDark }: {
       {ing && <p style={{ color:'var(--om-success)' }}>↑ Ingresos: {fmtMoney(ing.value)}</p>}
       {gas && <p style={{ color:'var(--om-danger)' }}>↓ Gastos: {fmtMoney(gas.value)}</p>}
       {bal && (
-        <p className="mt-1.5 pt-1.5 border-t"
-           style={{
-             borderColor: dark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)',
-             color: (bal.value ?? 0) >= 0 ? '#10B981' : '#F43F5E',
-           }}>
+        <p
+          className={`mt-1.5 pt-1.5 border-t ${(bal.value ?? 0) >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-rose-400'}`}
+          style={{ borderColor: dark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)' }}
+        >
           = Balance: {fmtMoney(bal.value)}
         </p>
       )}
@@ -879,7 +878,7 @@ export default function ContabilidadPage() {
       icon: crecimientoMes != null && crecimientoMes < 0 ? TrendingDown : TrendingUp,
       color:'var(--om-success)', bg:'rgba(16,185,129,0.08)', border:'rgba(16,185,129,0.2)',
     },
-    { label:'Gastos totales',  value:fmtMoney(totalGastos),    sub:`Empleados $${fmtMoney(gastosEmpleados)} + gral. $${fmtMoney(gastosGenerales)}`, icon:DollarSign, color:'var(--om-danger)', bg:'rgba(244,63,94,0.08)',  border:'rgba(244,63,94,0.2)'   },
+    { label:'Gastos totales',  value:fmtMoney(totalGastos),    sub:`Empleados ${fmtMoney(gastosEmpleados)} + gral. ${fmtMoney(gastosGenerales)}`, icon:DollarSign, color:'var(--om-danger)', bg:'rgba(244,63,94,0.08)',  border:'rgba(244,63,94,0.2)'   },
     { label:'Balance neto',    value:fmtMoney(balance),         sub:`Margen: ${margenNeto.toFixed(1)}%`,
       icon: balance >= 0 ? ArrowUpRight : ArrowDownRight,
       color: balance >= 0 ? 'var(--om-success)' : 'var(--om-danger)',
@@ -1168,8 +1167,7 @@ export default function ContabilidadPage() {
                 type="date"
                 value={filtroFecha}
                 onChange={e => setFiltroFecha(e.target.value)}
-                className="gm-select-d text-sm"
-                style={{ height:36, paddingLeft:10, paddingRight:10 }}
+                className="gm-select-d text-sm sm:h-9 sm:min-h-[36px] px-2.5"
               />
               {filtroTipo === 'semana' && (
                 <span className="text-[11px] dark:text-white/40 text-slate-900/40 font-semibold">{weekLabel(filtroFecha)}</span>
@@ -1183,16 +1181,14 @@ export default function ContabilidadPage() {
               <select
                 value={filtroMes}
                 onChange={e => setFiltroMes(Number(e.target.value))}
-                className="gm-select-d text-sm"
-                style={{ height:36, minWidth:110 }}
+                className="gm-select-d text-sm sm:h-9 sm:min-h-[36px] min-w-[110px]"
               >
                 {MES_LABELS.map((m, i) => <option key={i} value={i+1}>{m}</option>)}
               </select>
               <select
                 value={filtroAnio}
                 onChange={e => setFiltroAnio(Number(e.target.value))}
-                className="gm-select-d text-sm"
-                style={{ height:36, width:80 }}
+                className="gm-select-d text-sm sm:h-9 sm:min-h-[36px] w-24"
               >
                 {yearsOpts.map(y => <option key={y} value={y}>{y}</option>)}
               </select>
@@ -1204,8 +1200,7 @@ export default function ContabilidadPage() {
             <select
               value={filtroAnio}
               onChange={e => setFiltroAnio(Number(e.target.value))}
-              className="gm-select-d text-sm"
-              style={{ height:36, width:90 }}
+              className="gm-select-d text-sm sm:h-9 sm:min-h-[36px] w-24"
             >
               {yearsOpts.map(y => <option key={y} value={y}>{y}</option>)}
             </select>
@@ -1262,16 +1257,16 @@ export default function ContabilidadPage() {
           {desglose ? (
             <div className="flex flex-wrap gap-6">
               <div>
-                <p className="text-[10px] text-blue-400/70 uppercase font-bold mb-0.5">Mano de obra</p>
-                <p className="text-xl font-black text-blue-400">{fmtMoney(desglose.mano)}</p>
+                <p className="text-[10px] text-blue-700 dark:text-blue-300 uppercase font-bold mb-0.5">Mano de obra</p>
+                <p className="text-xl font-black text-blue-700 dark:text-blue-400">{fmtMoney(desglose.mano)}</p>
                 {(desglose.mano + desglose.rep) > 0 &&
                   <p className="text-[10px]" style={{ color: 'var(--om-muted)' }}>
                     {((desglose.mano / (desglose.mano + desglose.rep)) * 100).toFixed(1)}% del total
                   </p>}
               </div>
               <div>
-                <p className="text-[10px] text-amber-400/70 uppercase font-bold mb-0.5">Repuestos</p>
-                <p className="text-xl font-black text-amber-400">{fmtMoney(desglose.rep)}</p>
+                <p className="text-[10px] text-amber-700 dark:text-amber-300 uppercase font-bold mb-0.5">Repuestos</p>
+                <p className="text-xl font-black text-amber-700 dark:text-amber-400">{fmtMoney(desglose.rep)}</p>
                 {(desglose.mano + desglose.rep) > 0 &&
                   <p className="text-[10px]" style={{ color: 'var(--om-muted)' }}>
                     {((desglose.rep / (desglose.mano + desglose.rep)) * 100).toFixed(1)}% del total
@@ -1285,6 +1280,7 @@ export default function ContabilidadPage() {
           )}
         </div>
         <button
+          type="button"
           disabled={desgloseLoading}
           onClick={async () => {
             const ordered = filtrar(cobrosDeOrdenes(registros));
@@ -1309,7 +1305,7 @@ export default function ContabilidadPage() {
               setDesgloseLoading(false);
             }
           }}
-          className="flex items-center gap-1.5 text-[11px] font-bold px-4 py-2.5 rounded-xl transition-all shrink-0"
+          className="flex items-center gap-1.5 min-h-[44px] text-[11px] font-bold px-4 py-2.5 rounded-xl transition-all shrink-0"
           style={{
             background: desgloseLoading ? 'rgba(59,130,246,0.04)' : 'rgba(59,130,246,0.1)',
             color: 'var(--om-info)',
@@ -1324,7 +1320,7 @@ export default function ContabilidadPage() {
       <div className="section-enter rounded-2xl overflow-hidden"
            style={{ border: `1px solid ${isDark ? 'rgba(225,20,40,0.15)' : 'rgba(225,20,40,0.2)'}` }}>
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4"
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
              style={{ background: isDark ? 'rgba(225,20,40,0.08)' : 'rgba(225,20,40,0.06)' }}>
           <div>
             <p className="text-[10px] tracking-[0.2em] uppercase font-black text-gm-red">Cierre de caja</p>
@@ -1333,9 +1329,10 @@ export default function ContabilidadPage() {
             </p>
           </div>
           <button
+            type="button"
             disabled={cierreLoading}
             onClick={calcularCierre}
-            className="flex items-center gap-1.5 text-[11px] font-bold px-4 py-2.5 rounded-xl transition-all"
+            className="flex items-center gap-1.5 min-h-[44px] text-[11px] font-bold px-4 py-2.5 rounded-xl transition-all"
             style={{
               background: cierreLoading ? 'rgba(225,20,40,0.04)' : 'rgba(225,20,40,0.12)',
               color: cierreLoading ? 'rgba(225,20,40,0.4)' : '#E11428',
@@ -1352,6 +1349,18 @@ export default function ContabilidadPage() {
           const moHealth  = moPC  >= 40 ? 'good' : moPC  >= 20 ? 'mid' : 'low';
           const repHealth = cierre.repMargen >= 30 ? 'good' : cierre.repMargen >= 15 ? 'mid' : 'low';
           const hColor = (h: 'good'|'mid'|'low') => h === 'good' ? '#10B981' : h === 'mid' ? '#F59E0B' : '#F43F5E';
+          const hBadgeClass = (h: 'good'|'mid'|'low') =>
+            h === 'good'
+              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+              : h === 'mid'
+                ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                : 'bg-red-500/15 text-red-700 dark:text-rose-400';
+          const hTextClass = (h: 'good'|'mid'|'low') =>
+            h === 'good'
+              ? 'text-emerald-700 dark:text-emerald-400'
+              : h === 'mid'
+                ? 'text-amber-700 dark:text-amber-300'
+                : 'text-red-700 dark:text-rose-400';
           const hLabel = (h: 'good'|'mid'|'low', type: 'mo'|'rep') =>
             type === 'mo'
               ? h === 'good' ? '✓ Buena participación' : h === 'mid' ? '⚠ Puede subir' : '✗ Poca mano de obra'
@@ -1362,18 +1371,18 @@ export default function ContabilidadPage() {
               {/* MANO DE OBRA */}
               <div className="rounded-xl p-4 min-w-0" style={{ background: isDark ? 'rgba(59,130,246,0.07)' : 'rgba(59,130,246,0.05)', border: '1px solid rgba(59,130,246,0.15)' }}>
                 <div className="flex items-center justify-between mb-3 gap-2">
-                  <p className="text-[10px] font-black uppercase tracking-wider text-blue-400">💪 Mano de obra</p>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ background: `${hColor(moHealth)}22`, color: hColor(moHealth) }}>
+                  <p className="text-[10px] font-black uppercase tracking-wider text-blue-700 dark:text-blue-400">💪 Mano de obra</p>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${hBadgeClass(moHealth)}`}>
                     {hLabel(moHealth, 'mo')}
                   </span>
                 </div>
-                <p className="text-lg sm:text-2xl font-black text-blue-400 tabular-nums min-w-0 break-words">{fmtMoney(cierre.manoRevenue)}</p>
-                <p className="text-[11px] text-blue-300/60 mt-1">100% margen — costo $0.00</p>
+                <p className="text-lg sm:text-2xl font-black text-blue-700 dark:text-blue-400 tabular-nums min-w-0 break-words">{fmtMoney(cierre.manoRevenue)}</p>
+                <p className="text-[11px] text-blue-700 dark:text-blue-300 mt-1">100% margen — costo $0.00</p>
                 {/* Barra de participación */}
                 <div className="mt-3">
                   <div className="flex justify-between text-[10px] mb-1" style={{ color: 'var(--om-muted)' }}>
                     <span>% del ingreso total</span>
-                    <span className="font-bold text-blue-400">{moPC.toFixed(1)}%</span>
+                    <span className="font-bold text-blue-700 dark:text-blue-400">{moPC.toFixed(1)}%</span>
                   </div>
                   <div className="h-2 rounded-full overflow-hidden" style={{ background: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)' }}>
                     <div className="h-full rounded-full transition-all" style={{ width: `${Math.min(moPC, 100)}%`, background: 'linear-gradient(90deg,#3B82F6,#60A5FA)' }}/>
@@ -1384,21 +1393,21 @@ export default function ContabilidadPage() {
               {/* REPUESTOS */}
               <div className="rounded-xl p-4 min-w-0" style={{ background: isDark ? 'rgba(245,158,11,0.07)' : 'rgba(245,158,11,0.05)', border: '1px solid rgba(245,158,11,0.15)' }}>
                 <div className="flex items-center justify-between mb-3 gap-2">
-                  <p className="text-[10px] font-black uppercase tracking-wider text-amber-400">🔧 Repuestos</p>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ background: `${hColor(repHealth)}22`, color: hColor(repHealth) }}>
+                  <p className="text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300">🔧 Repuestos</p>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${hBadgeClass(repHealth)}`}>
                     {hLabel(repHealth, 'rep')}
                   </span>
                 </div>
-                <p className="text-lg sm:text-2xl font-black text-amber-400 tabular-nums min-w-0 break-words">{fmtMoney(cierre.repRevenue)}</p>
+                <p className="text-lg sm:text-2xl font-black text-amber-700 dark:text-amber-400 tabular-nums min-w-0 break-words">{fmtMoney(cierre.repRevenue)}</p>
                 <div className="flex gap-4 mt-1">
-                  <p className="text-[11px] text-amber-300/60">Costo: {fmtMoney(cierre.repCosto)}</p>
-                  <p className="text-[11px] text-amber-300/60">Ganancia: {fmtMoney(cierre.repProfit)}</p>
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300">Costo: {fmtMoney(cierre.repCosto)}</p>
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300">Ganancia: {fmtMoney(cierre.repProfit)}</p>
                 </div>
                 {/* Barra de margen */}
                 <div className="mt-3">
                   <div className="flex justify-between text-[10px] mb-1" style={{ color: 'var(--om-muted)' }}>
                     <span>Margen de ganancia</span>
-                    <span className="font-bold" style={{ color: hColor(repHealth) }}>{cierre.repMargen.toFixed(1)}%</span>
+                    <span className={`font-bold ${hTextClass(repHealth)}`}>{cierre.repMargen.toFixed(1)}%</span>
                   </div>
                   <div className="h-2 rounded-full overflow-hidden" style={{ background: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)' }}>
                     <div className="h-full rounded-full transition-all" style={{ width: `${Math.min(cierre.repMargen, 100)}%`, background: `linear-gradient(90deg,${hColor(repHealth)},${hColor(repHealth)}88)` }}/>
@@ -1407,7 +1416,7 @@ export default function ContabilidadPage() {
                 {/* Split participación */}
                 <div className="mt-2 flex justify-between text-[10px]" style={{ color: 'var(--om-muted)' }}>
                   <span>% del ingreso total</span>
-                  <span className="font-bold text-amber-400">{repPC.toFixed(1)}%</span>
+                  <span className="font-bold text-amber-700 dark:text-amber-300">{repPC.toFixed(1)}%</span>
                 </div>
               </div>
 
@@ -1417,19 +1426,19 @@ export default function ContabilidadPage() {
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                   <div>
                     <p className="text-[10px] uppercase font-bold mb-1" style={{ color: 'var(--om-muted)' }}>Ingreso bruto</p>
-                    <p className="text-lg font-black text-emerald-400 tabular-nums">{fmtMoney(cierre.totalRevenue)}</p>
+                    <p className="text-lg font-black text-emerald-700 dark:text-emerald-400 tabular-nums">{fmtMoney(cierre.totalRevenue)}</p>
                   </div>
                   <div>
                     <p className="text-[10px] uppercase font-bold mb-1" style={{ color: 'var(--om-muted)' }}>Costo repuestos</p>
-                    <p className="text-lg font-black text-rose-400 tabular-nums">{fmtMoney(cierre.totalCosto)}</p>
+                    <p className="text-lg font-black text-red-700 dark:text-rose-400 tabular-nums">{fmtMoney(cierre.totalCosto)}</p>
                   </div>
                   <div>
                     <p className="text-[10px] uppercase font-bold mb-1" style={{ color: 'var(--om-muted)' }}>Ganancia real</p>
-                    <p className="text-lg font-black tabular-nums" style={{ color: cierre.gananciaReal >= 0 ? '#10B981' : '#F43F5E' }}>{fmtMoney(cierre.gananciaReal)}</p>
+                    <p className={`text-lg font-black tabular-nums ${cierre.gananciaReal >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-rose-400'}`}>{fmtMoney(cierre.gananciaReal)}</p>
                   </div>
                   <div>
                     <p className="text-[10px] uppercase font-bold mb-1" style={{ color: 'var(--om-muted)' }}>Margen neto</p>
-                    <p className="text-lg font-black tabular-nums" style={{ color: cierre.margenReal >= 40 ? '#10B981' : cierre.margenReal >= 20 ? '#F59E0B' : '#F43F5E' }}>
+                    <p className={`text-lg font-black tabular-nums ${cierre.margenReal >= 40 ? 'text-emerald-700 dark:text-emerald-400' : cierre.margenReal >= 20 ? 'text-amber-700 dark:text-amber-300' : 'text-red-700 dark:text-rose-400'}`}>
                       {cierre.margenReal.toFixed(1)}%
                     </p>
                   </div>
@@ -1467,7 +1476,7 @@ export default function ContabilidadPage() {
 
       {/* ─── Gráfico de negocio profesional ─── */}
       <div className="section-enter gm-card-d rounded-2xl p-6">
-        <div className="flex items-start justify-between mb-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
           <div>
             <p className="text-sm font-bold dark:text-white/85 text-slate-900/85 flex items-center gap-2">
               <Activity size={15} className="text-gm-red"/>
@@ -1498,7 +1507,7 @@ export default function ContabilidadPage() {
           const last3Avg = nonZero.slice(-3).reduce((s,v)=>s+v,0) / Math.min(3, nonZero.length);
           const first3Avg = nonZero.slice(0,3).reduce((s,v)=>s+v,0) / Math.min(3, nonZero.length);
           const tendencia = last3Avg > first3Avg * 1.05 ? 'creciente' : last3Avg < first3Avg * 0.95 ? 'decreciente' : 'estable';
-          const tendColor = tendencia === 'creciente' ? '#10B981' : tendencia === 'decreciente' ? '#F43F5E' : '#F59E0B';
+          const tendClass = tendencia === 'creciente' ? 'text-emerald-700 dark:text-emerald-400' : tendencia === 'decreciente' ? 'text-red-700 dark:text-rose-400' : 'text-amber-700 dark:text-amber-300';
           const maxMes = chartLabels[chartIngresos.indexOf(Math.max(...chartIngresos))];
           const totalIng = chartIngresos.reduce((s,v)=>s+v,0);
           const totalGas = chartGastos.reduce((s,v)=>s+v,0);
@@ -1508,7 +1517,7 @@ export default function ContabilidadPage() {
                  style={{ borderColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.06)' }}>
               <div className="text-center">
                 <p className="text-[10px] dark:text-white/25 text-slate-900/25 uppercase tracking-widest mb-1">Tendencia</p>
-                <p className="text-sm font-black capitalize" style={{ color: tendColor }}>
+                <p className={`text-sm font-black capitalize ${tendClass}`}>
                   {tendencia === 'creciente' ? '▲' : tendencia === 'decreciente' ? '▼' : '→'} {tendencia}
                 </p>
               </div>
@@ -1518,7 +1527,7 @@ export default function ContabilidadPage() {
               </div>
               <div className="text-center">
                 <p className="text-[10px] dark:text-white/25 text-slate-900/25 uppercase tracking-widest mb-1">Rentabilidad</p>
-                <p className="text-sm font-black" style={{ color: rentabilidad >= 0 ? '#10B981' : '#F43F5E' }}>
+                <p className={`text-sm font-black ${rentabilidad >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-rose-400'}`}>
                   {rentabilidad.toFixed(1)}%
                 </p>
               </div>
@@ -1689,10 +1698,13 @@ export default function ContabilidadPage() {
                   Empleado <span className="text-gm-red">*</span>
                 </label>
                 {selEmp ? (
-                  <div className="flex items-center justify-between px-3 py-2 rounded-xl"
+                  <div className="flex items-center justify-between px-3 py-1.5 rounded-xl"
                        style={{ background:'rgba(16,185,129,0.08)', border:'1px solid rgba(16,185,129,0.25)' }}>
-                    <span className="text-sm font-bold text-emerald-400">{selEmp.nombre_completo.split(' ').slice(0,3).join(' ')}</span>
-                    <button className="text-white/30 hover:text-white/70 text-xs ml-2"
+                    <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400">{selEmp.nombre_completo.split(' ').slice(0,3).join(' ')}</span>
+                    <button
+                      type="button"
+                      aria-label="Quitar empleado seleccionado"
+                      className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:text-white/50 dark:hover:text-white text-sm ml-2"
                       onClick={() => setForm(f => ({ ...f, empleadoId: 0, empSearch: '' }))}>✕</button>
                   </div>
                 ) : (
@@ -1704,16 +1716,17 @@ export default function ContabilidadPage() {
                       value={form.empSearch}
                       onChange={e => setForm(f => ({ ...f, empSearch: e.target.value }))}
                     />
-                    <div className="max-h-36 overflow-y-auto rounded-xl divide-y"
-                         style={{ border:'1px solid rgba(255,255,255,0.08)', background:'rgba(255,255,255,0.03)' }}>
+                    <div className="max-h-36 overflow-y-auto rounded-xl divide-y divide-slate-200 dark:divide-white/[0.06] om-surface-alt">
                       {filtrados.length === 0
-                        ? <p className="px-3 py-2 text-xs dark:text-white/30 text-slate-900/30">Sin resultados</p>
+                        ? <p className="px-3 py-2 text-xs text-slate-500 dark:text-white/40">Sin resultados</p>
                         : filtrados.map(e => (
-                          <button key={e.id_usuario}
-                            className="w-full text-left px-3 py-2 text-sm hover:bg-white/[0.06] transition-colors"
+                          <button
+                            type="button"
+                            key={e.id_usuario}
+                            className="w-full min-h-[44px] text-left px-3 py-2 text-sm hover:bg-slate-200/60 dark:hover:bg-white/[0.06] transition-colors"
                             onClick={() => setForm(f => ({ ...f, empleadoId: e.id_usuario!, empSearch: '' }))}
                           >
-                            <span className="font-semibold dark:text-white/80 text-slate-900/80">{e.nombre_completo.split(' ').slice(0,3).join(' ')}</span>
+                            <span className="font-semibold text-slate-900 dark:text-white/85">{e.nombre_completo.split(' ').slice(0,3).join(' ')}</span>
                           </button>
                         ))
                       }

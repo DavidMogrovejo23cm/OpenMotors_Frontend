@@ -176,6 +176,7 @@ export function ModalRegistroAceite({
             <input
               id="aceite-km-servicio"
               type="number"
+              inputMode="numeric"
               min={0}
               step={1}
               required
@@ -196,6 +197,7 @@ export function ModalRegistroAceite({
             <input
               id="aceite-intervalo-km"
               type="number"
+              inputMode="numeric"
               min={500}
               max={50000}
               step={100}
@@ -220,7 +222,7 @@ export function ModalRegistroAceite({
                 key={kmOpt}
                 type="button"
                 onClick={() => setIntervaloKm(String(kmOpt))}
-                className={`px-2.5 py-1 rounded-md text-xs font-semibold border transition-colors ${
+                className={`inline-flex items-center justify-center min-h-[44px] sm:min-h-[36px] px-3 py-2 rounded-md text-xs font-semibold border transition-colors ${
                   active
                     ? 'border-[#C81E2B] bg-[#C81E2B]/10 text-[#C81E2B] dark:text-red-300'
                     : 'border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
@@ -256,7 +258,7 @@ export function ModalRegistroAceite({
                   key={sug}
                   type="button"
                   onClick={() => setAceite(sug)}
-                  className="px-2 py-0.5 rounded-md text-[11px] font-medium border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-white/25"
+                  className="inline-flex items-center justify-center min-h-[44px] sm:min-h-[36px] px-3 py-2 rounded-md text-[11px] font-medium border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-white/25"
                 >
                   {sug}
                 </button>
@@ -576,7 +578,7 @@ export function EstadoCarroLive({
                     type="button"
                     disabled={deleting}
                     onClick={eliminarRegistro}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 transition-colors disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 min-h-[44px] px-2.5 rounded-lg text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 transition-colors disabled:opacity-50"
                   >
                     <RotateCcw size={12} />
                     {deleting ? 'Eliminando…' : 'Eliminar registro'}
@@ -596,7 +598,7 @@ export function EstadoCarroLive({
                   href={whatsappCitaLink(citaMsg)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-bold bg-[#16A34A] hover:bg-[#15803D] !text-white transition-colors shrink-0"
+                  className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-lg text-xs font-bold bg-[#16A34A] hover:bg-[#15803D] !text-white transition-colors shrink-0"
                 >
                   <MessageCircle size={15} /> Agendar cambio por WhatsApp
                 </a>

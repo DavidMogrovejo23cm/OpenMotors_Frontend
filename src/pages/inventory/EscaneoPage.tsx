@@ -197,8 +197,13 @@ export default function EscaneoPage() {
     [reservasOrden, producto],
   );
 
+  const canDesktopAutoFocus = () =>
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
   useEffect(() => {
-    if (!busy && !cameraOpen && (!producto || tipo === 'venta')) {
+    if (canDesktopAutoFocus() && !busy && !cameraOpen && (!producto || tipo === 'venta')) {
       codeInput.current?.focus();
     }
   }, [busy, producto, cameraOpen, tipo]);
@@ -956,7 +961,7 @@ export default function EscaneoPage() {
                 </h2>
                 <button
                   type="button"
-                  className="text-xs font-medium text-emerald-700/80 dark:text-emerald-300/80 hover:underline"
+                  className="min-h-[44px] inline-flex items-center px-2.5 text-xs font-medium text-emerald-700/80 dark:text-emerald-300/80 hover:underline"
                   onClick={() => setResultado(null)}
                 >
                   Ocultar
@@ -1026,7 +1031,17 @@ export default function EscaneoPage() {
           </div>
         )}
 
-        <form className="flex flex-wrap gap-3 items-end" onSubmit={e => { e.preventDefault(); void buscar(); }}>
+        <form className="flex flex-col sm:flex-row sm:flex-wrap gap-3 sm:items-end" onSubmit={e => { e.preventDefault(); void buscar(); }}>
+          <Button
+            type="button"
+            variant="secondary"
+            icon={<Camera size={16} />}
+            disabled={busy || cameraOpen}
+            className="order-first sm:order-last w-full sm:w-auto min-h-[44px]"
+            onClick={() => { setError(''); setUnknownCode(''); setCameraOpen(true); }}
+          >
+            Escanear con cámara
+          </Button>
           <div className="flex-1 min-w-0 w-full sm:w-auto sm:min-w-[220px]">
             <label htmlFor="input-codigo-barras" className="block text-sm font-semibold mb-1">
               Código de barras o código interno
@@ -1034,7 +1049,7 @@ export default function EscaneoPage() {
             <input
               id="input-codigo-barras"
               ref={codeInput}
-              autoFocus
+              autoFocus={canDesktopAutoFocus()}
               disabled={busy || cameraOpen}
               autoComplete="off"
               spellCheck={false}
@@ -1072,17 +1087,8 @@ export default function EscaneoPage() {
               }}
             />
           </div>
-          <Button type="submit" loading={busy} disabled={cameraOpen} icon={<Search size={16} />}>
+          <Button type="submit" loading={busy} disabled={cameraOpen} icon={<Search size={16} />} className="w-full sm:w-auto min-h-[44px]">
             {tipo === 'venta' ? 'Buscar y agregar' : 'Buscar producto'}
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            icon={<Camera size={16} />}
-            disabled={busy || cameraOpen}
-            onClick={() => { setError(''); setUnknownCode(''); setCameraOpen(true); }}
-          >
-            Escanear con cámara
           </Button>
         </form>
 
@@ -1121,7 +1127,7 @@ export default function EscaneoPage() {
               <div className="space-y-3">
                 <div className="flex flex-wrap gap-2">
                   <Link
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gm-red text-white text-sm font-bold hover:opacity-90"
+                    className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl bg-gm-red text-white text-sm font-bold hover:opacity-90"
                     to={`/inventario?codigo=${encodeURIComponent(unknownCode)}`}
                   >
                     <Plus size={15} /> Registrar producto nuevo con este código
@@ -1311,17 +1317,43 @@ export default function EscaneoPage() {
                         <label htmlFor="input-nuevo-stock" className="block text-sm font-semibold mb-1">
                           Cantidad real contada en bodega (mínimo {producto.stock_reservado ?? 0} por unidades apartadas)
                         </label>
-                        <input
-                          id="input-nuevo-stock"
-                          className="gm-input-d block w-44 min-h-[44px]"
-                          type="number"
-                          required
-                          min={producto.stock_reservado ?? 0}
-                          max={1000000}
-                          step={1}
-                          value={nuevoStockAjuste}
-                          onChange={e => { setNuevoStockAjuste(Number(e.target.value)); opKey.current = crypto.randomUUID(); }}
-                        />
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            className="min-w-[44px] min-h-[44px] w-11 h-11 !px-0"
+                            aria-label="Restar una unidad al conteo"
+                            onClick={() => {
+                              setNuevoStockAjuste(v => Math.max(producto.stock_reservado ?? 0, v - 1));
+                              opKey.current = crypto.randomUUID();
+                            }}
+                          >
+                            <Minus size={16} />
+                          </Button>
+                          <input
+                            id="input-nuevo-stock"
+                            className="gm-input-d block w-28 sm:w-36 text-center font-bold min-h-[44px]"
+                            type="number"
+                            required
+                            min={producto.stock_reservado ?? 0}
+                            max={1000000}
+                            step={1}
+                            value={nuevoStockAjuste}
+                            onChange={e => { setNuevoStockAjuste(Number(e.target.value)); opKey.current = crypto.randomUUID(); }}
+                          />
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            className="min-w-[44px] min-h-[44px] w-11 h-11 !px-0"
+                            aria-label="Sumar una unidad al conteo"
+                            onClick={() => {
+                              setNuevoStockAjuste(v => Math.min(1000000, v + 1));
+                              opKey.current = crypto.randomUUID();
+                            }}
+                          >
+                            <Plus size={16} />
+                          </Button>
+                        </div>
                       </div>
                     ) : (
                       <div>
@@ -1332,6 +1364,7 @@ export default function EscaneoPage() {
                           <Button
                             type="button"
                             variant="secondary"
+                            className="min-w-[44px] min-h-[44px] w-11 h-11 !px-0"
                             aria-label="Restar una unidad"
                             onClick={() => {
                               setCantidad(c => Math.max(1, c - 1));
@@ -1354,6 +1387,7 @@ export default function EscaneoPage() {
                           <Button
                             type="button"
                             variant="secondary"
+                            className="min-w-[44px] min-h-[44px] w-11 h-11 !px-0"
                             aria-label="Sumar una unidad"
                             onClick={() => {
                               setCantidad(c => c + 1);
@@ -1396,7 +1430,7 @@ export default function EscaneoPage() {
                     {/* Opciones secundarias plegables para entradas (Formularios breves) */}
                     {tipo === 'entrada' && (
                       <details className="rounded-xl border p-3 text-sm">
-                        <summary className="cursor-pointer font-semibold">
+                        <summary className="cursor-pointer font-semibold min-h-[44px] flex items-center">
                           Opciones adicionales (factura de proveedor, actualizar precio o registrar gasto)
                         </summary>
                         <div className="grid sm:grid-cols-2 gap-3 mt-3">
@@ -1499,7 +1533,7 @@ export default function EscaneoPage() {
                 {carrito.length > 0 && (
                   <button
                     type="button"
-                    className="text-xs text-red-500 underline"
+                    className="min-h-[44px] inline-flex items-center px-2.5 text-xs font-semibold text-red-600 dark:text-red-400 underline"
                     onClick={() => { setCarrito([]); opKey.current = crypto.randomUUID(); }}
                   >
                     Vaciar venta
@@ -1516,54 +1550,73 @@ export default function EscaneoPage() {
                   {carrito.map((item, idx) => {
                     const disp = getDisponible(item.producto);
                     return (
-                      <div key={item.producto.id_producto} className="rounded-xl border p-3 flex flex-wrap items-center justify-between gap-3">
-                        <div className="min-w-[180px] flex-1">
-                          <p className="font-bold text-sm">{item.producto.nombre}</p>
-                          <p className="text-xs opacity-70">
-                            Precio: {fmtMoney(item.producto.pvp)} · Disponible: {disp} · Apartado: {item.producto.stock_reservado ?? 0}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            aria-label={`Restar ${item.producto.nombre}`}
-                            onClick={() => {
-                              opKey.current = crypto.randomUUID();
-                              setCarrito(prev => prev.map((x, i) => (i === idx ? { ...x, cantidad: Math.max(1, x.cantidad - 1) } : x)));
-                            }}
-                          >
-                            <Minus size={14} />
-                          </Button>
-                          <input
-                            aria-label={`Cantidad de ${item.producto.nombre}`}
-                            type="number"
-                            min={1}
-                            max={disp}
-                            className="gm-input-d w-20 text-center font-bold"
-                            value={item.cantidad}
-                            onChange={e => {
-                              const val = Math.max(1, Number(e.target.value) || 1);
-                              opKey.current = crypto.randomUUID();
-                              setCarrito(prev => prev.map((x, i) => (i === idx ? { ...x, cantidad: val } : x)));
-                            }}
-                          />
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            aria-label={`Sumar ${item.producto.nombre}`}
-                            onClick={() => {
-                              opKey.current = crypto.randomUUID();
-                              setCarrito(prev => prev.map((x, i) => (i === idx ? { ...x, cantidad: Math.min(disp, x.cantidad + 1) } : x)));
-                            }}
-                          >
-                            <Plus size={14} />
-                          </Button>
-                          <span className="font-bold text-sm w-20 text-right">{fmtMoney(item.cantidad * item.producto.pvp)}</span>
+                      <div key={item.producto.id_producto} className="rounded-xl border border-slate-200 dark:border-white/10 p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                        <div className="flex items-start justify-between gap-2 min-w-0 flex-1">
+                          <div className="min-w-0 flex-1">
+                            <p className="font-bold text-sm text-slate-900 dark:text-white break-words">{item.producto.nombre}</p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                              Precio: {fmtMoney(item.producto.pvp)} · Disponible: {disp} · Apartado: {item.producto.stock_reservado ?? 0}
+                            </p>
+                          </div>
                           <button
                             type="button"
-                            className="icon-btn danger"
+                            className="icon-btn danger sm:hidden shrink-0 min-w-[44px] min-h-[44px]"
                             title="Quitar de la venta"
+                            aria-label={`Quitar ${item.producto.nombre} de la venta`}
+                            onClick={() => {
+                              opKey.current = crypto.randomUUID();
+                              setCarrito(prev => prev.filter((_, i) => i !== idx));
+                            }}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                        <div className="flex items-center justify-between sm:justify-end gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              className="min-w-[44px] min-h-[44px] w-11 h-11 !px-0"
+                              aria-label={`Restar ${item.producto.nombre}`}
+                              onClick={() => {
+                                opKey.current = crypto.randomUUID();
+                                setCarrito(prev => prev.map((x, i) => (i === idx ? { ...x, cantidad: Math.max(1, x.cantidad - 1) } : x)));
+                              }}
+                            >
+                              <Minus size={14} />
+                            </Button>
+                            <input
+                              aria-label={`Cantidad de ${item.producto.nombre}`}
+                              type="number"
+                              min={1}
+                              max={disp}
+                              className="gm-input-d w-16 sm:w-20 text-center font-bold min-h-[44px]"
+                              value={item.cantidad}
+                              onChange={e => {
+                                const val = Math.max(1, Number(e.target.value) || 1);
+                                opKey.current = crypto.randomUUID();
+                                setCarrito(prev => prev.map((x, i) => (i === idx ? { ...x, cantidad: val } : x)));
+                              }}
+                            />
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              className="min-w-[44px] min-h-[44px] w-11 h-11 !px-0"
+                              aria-label={`Sumar ${item.producto.nombre}`}
+                              onClick={() => {
+                                opKey.current = crypto.randomUUID();
+                                setCarrito(prev => prev.map((x, i) => (i === idx ? { ...x, cantidad: Math.min(disp, x.cantidad + 1) } : x)));
+                              }}
+                            >
+                              <Plus size={14} />
+                            </Button>
+                          </div>
+                          <span className="font-bold text-sm min-w-[72px] text-right tabular-nums shrink-0">{fmtMoney(item.cantidad * item.producto.pvp)}</span>
+                          <button
+                            type="button"
+                            className="icon-btn danger hidden sm:inline-flex shrink-0"
+                            title="Quitar de la venta"
+                            aria-label={`Quitar ${item.producto.nombre} de la venta`}
                             onClick={() => {
                               opKey.current = crypto.randomUUID();
                               setCarrito(prev => prev.filter((_, i) => i !== idx));
@@ -1604,7 +1657,7 @@ export default function EscaneoPage() {
                       }
                       opKey.current = crypto.randomUUID();
                     }}
-                    className={`px-3.5 py-2 rounded-xl border text-sm font-semibold ${
+                    className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-sm font-semibold ${
                       clienteTipo === val ? 'border-gm-red bg-red-500/15 text-gm-red' : 'gm-card-d'
                     }`}
                   >
@@ -1650,7 +1703,7 @@ export default function EscaneoPage() {
                           setClienteTelefono(u.telefono ?? '');
                           opKey.current = crypto.randomUUID();
                         }}
-                        className={`w-full text-left px-3 py-2 text-sm flex items-center justify-between ${
+                        className={`w-full min-h-[44px] text-left px-3 py-2 text-sm flex items-center justify-between ${
                           clienteUsuarioId === u.id_usuario ? 'bg-emerald-500/15 font-bold' : 'hover:bg-black/5 dark:hover:bg-white/5'
                         }`}
                       >
@@ -1691,7 +1744,7 @@ export default function EscaneoPage() {
                       if (opt.value === 'EFECTIVO') setReferenciaPagoVenta('');
                       opKey.current = crypto.randomUUID();
                     }}
-                    className={`px-3 py-2.5 rounded-xl border text-sm font-semibold ${
+                    className={`min-h-[44px] px-3 py-2.5 rounded-xl border text-sm font-semibold ${
                       metodoPagoVenta === opt.value ? 'border-emerald-500 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'gm-card-d'
                     }`}
                   >
@@ -1784,7 +1837,7 @@ export default function EscaneoPage() {
                 <button
                   type="button"
                   onClick={() => { setFiltroCodigo(''); setFiltroTipo(''); setFechaInicio(''); setFechaFin(''); setOffset(0); }}
-                  className="h-10 px-3 text-xs font-semibold text-[#C81E2B] hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg transition-colors"
+                  className="min-h-[44px] px-3 text-xs font-semibold text-[#C81E2B] hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg transition-colors"
                 >
                   Limpiar
                 </button>

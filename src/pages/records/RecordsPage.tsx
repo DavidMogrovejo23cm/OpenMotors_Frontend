@@ -112,7 +112,7 @@ function SearchDropdown<T>({
             <p className="text-sm font-bold dark:text-white/90 text-slate-900/90 truncate">{getLabel(selected)}</p>
             {getSubLabel && <p className="text-xs dark:text-white/40 text-slate-900/40 truncate">{getSubLabel(selected)}</p>}
           </div>
-          <button type="button" onClick={() => { onSelect(null as unknown as T); setQ(''); }} aria-label="Quitar selección" className="text-slate-500 dark:text-white/40 hover:text-[#C81E2B] transition-colors shrink-0">
+          <button type="button" onClick={() => { onSelect(null as unknown as T); setQ(''); }} aria-label="Quitar selección" className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-white/40 hover:text-[#C81E2B] transition-colors shrink-0">
             <X size={14} />
           </button>
         </div>
@@ -130,7 +130,7 @@ function SearchDropdown<T>({
         </div>
       )}
       {open && !selected && filtered.length > 0 && (
-        <div className="absolute left-0 right-0 z-50 w-full mt-1 rounded-xl overflow-hidden dark-scroll max-h-48 overflow-y-auto"
+        <div className="absolute left-0 right-0 z-50 w-full mt-1 rounded-xl overflow-hidden dark-scroll max-h-52 overflow-y-auto"
           style={{
             background: isDark ? '#1C1C24' : '#FFFFFF',
             border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid #E4E7EC',
@@ -139,11 +139,12 @@ function SearchDropdown<T>({
           {filtered.slice(0, 8).map((item, i) => (
             <button
               key={i}
-              className="w-full text-left px-4 py-2.5 hover:bg-white/[0.06] transition-colors border-b border-white/[0.04] last:border-0"
+              type="button"
+              className="w-full min-h-[44px] text-left px-4 py-2.5 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors border-b border-slate-200 dark:border-white/[0.06] last:border-0"
               onMouseDown={() => { onSelect(item); setQ(''); setOpen(false); }}
             >
               <p className="text-sm font-medium dark:text-white/85 text-slate-900/85">{getLabel(item)}</p>
-              {getSubLabel && <p className="text-xs dark:text-white/35 text-slate-900/35">{getSubLabel(item)}</p>}
+              {getSubLabel && <p className="text-xs dark:text-white/45 text-slate-600">{getSubLabel(item)}</p>}
             </button>
           ))}
         </div>
@@ -1212,7 +1213,7 @@ export default function RecordsPage() {
                 key={key}
                 type="button"
                 onClick={() => setDateFlt(key)}
-                className={`tab-btn !px-3 !min-h-[34px] text-xs ${dateFlt === key ? 'active' : ''}`}
+                className={`tab-btn !px-3 text-xs ${dateFlt === key ? 'active' : ''}`}
               >
                 {label}
               </button>
@@ -1319,7 +1320,7 @@ export default function RecordsPage() {
                 <div className="flex items-center gap-2 pt-1">
                   <Link
                     to={`/ordenes/${r.id_registro}`}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3 py-2 rounded-lg bg-[#C81E2B] !text-white text-xs font-semibold hover:bg-[#A11520]"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg bg-[#C81E2B] !text-white text-xs font-semibold hover:bg-[#A11520]"
                   >
                     Abrir orden <ChevronRight size={14} />
                   </Link>
@@ -1328,7 +1329,7 @@ export default function RecordsPage() {
                       href={wa}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center justify-center min-h-[42px] min-w-[42px] rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30"
+                      className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30"
                       aria-label="Avisar por WhatsApp"
                     >
                       <MessageCircle size={17} />
@@ -1339,7 +1340,7 @@ export default function RecordsPage() {
                       type="button"
                       onClick={() => printOrder(r)}
                       disabled={printingId !== null}
-                      className="inline-flex items-center justify-center min-h-[42px] min-w-[42px] rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-700 dark:text-slate-200"
+                      className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-700 dark:text-slate-200"
                       aria-label="Imprimir orden"
                     >
                       <Printer size={16} />
@@ -1349,7 +1350,7 @@ export default function RecordsPage() {
                     <button
                       type="button"
                       onClick={() => abrirModalEliminarOrden(r)}
-                      className="inline-flex items-center justify-center min-h-[42px] min-w-[42px] rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300 dark:hover:bg-red-500/25 transition-colors"
+                      className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300 dark:hover:bg-red-500/25 transition-colors"
                       title="Eliminar orden"
                       aria-label={`Eliminar orden #${r.id_registro}`}
                     >
@@ -1668,30 +1669,30 @@ export default function RecordsPage() {
                       return (
                         <button
                           key={m.id_vehiculo}
+                          type="button"
                           onClick={() => selectCarroByPlate(m)}
-                          className="w-full flex items-center gap-3 p-3 rounded-xl border text-left transition-all bg-white/[0.02] border-white/[0.06] hover:border-gm-red/40"
+                          className="w-full min-h-[44px] flex items-center gap-3 p-3 rounded-xl border text-left transition-all bg-slate-50/70 dark:bg-white/[0.02] border-slate-200 dark:border-white/10 hover:border-gm-red/40"
                         >
                           <span className="plate-tag text-[11px]">{m.placa}</span>
                           <div className="flex-1 min-w-0">
-                            <p className="text-sm font-bold dark:text-white/85 text-slate-900/85 truncate">{m.marca} {m.modelo}</p>
-                            <p className="text-[11px] dark:text-white/35 text-slate-900/35 truncate">
+                            <p className="text-sm font-bold text-slate-900 dark:text-white/90 truncate">{m.marca} {m.modelo}</p>
+                            <p className="text-[11px] text-slate-600 dark:text-white/45 truncate">
                               {owner?.nombre_completo ?? 'Sin propietario'}
                             </p>
                           </div>
-                          <ChevronRight size={15} className="dark:text-white/25 text-slate-900/25 shrink-0" />
+                          <ChevronRight size={15} className="text-slate-400 dark:text-white/30 shrink-0" />
                         </button>
                       );
                     })
                   ) : (
-                    <div className="p-3 rounded-xl border border-dashed border-white/[0.12] bg-white/[0.02]">
-                      <p className="text-[12px] dark:text-white/40 text-slate-900/40 mb-2">
-                        No existe ningún vehículo con placa <strong className="dark:text-white/70 text-slate-900/70">{plateQuery.toUpperCase()}</strong>.
+                    <div className="p-3 rounded-xl border border-dashed border-slate-300 dark:border-white/15 bg-slate-50/70 dark:bg-white/[0.02]">
+                      <p className="text-[12px] text-slate-600 dark:text-white/55 mb-2">
+                        No existe ningún vehículo con placa <strong className="text-slate-900 dark:text-white/85">{plateQuery.toUpperCase()}</strong>.
                       </p>
                       <button
                         type="button"
                         onClick={() => { setShowQuick(true); setQNombre(''); setQContrasena(''); }}
-                        className="flex items-center gap-2 text-[12px] font-bold px-3 py-2 rounded-lg"
-                        style={{ background: 'rgba(225,20,40,0.12)', border: '1px solid rgba(225,20,40,0.35)', color: '#FF6470' }}
+                        className="inline-flex items-center gap-2 min-h-[44px] text-xs font-bold px-3.5 py-2 rounded-lg bg-[#FDF2F2] dark:bg-[#E11428]/15 border border-[#F5C2C7] dark:border-[#E11428]/35 text-[#A11520] dark:text-red-300 hover:bg-[#C81E2B]/15 transition-colors"
                       >
                         <UserPlus size={13} /> Registrar vehículo y cliente
                       </button>
@@ -1702,8 +1703,8 @@ export default function RecordsPage() {
 
               {/* Registro rápido */}
               {showQuick && (
-                <div className="mt-3 p-4 rounded-xl space-y-3" style={{ background: 'rgba(59,130,246,0.05)', border: '1px solid rgba(59,130,246,0.2)' }}>
-                  <p className="flex items-center gap-2 text-[12px] font-bold text-blue-500 dark:text-blue-300">
+                <div className="mt-3 p-4 rounded-xl space-y-3 bg-blue-50/70 dark:bg-blue-500/[0.06] border border-blue-200 dark:border-blue-500/25">
+                  <p className="flex items-center gap-2 text-[12px] font-bold text-blue-700 dark:text-blue-300">
                     <Zap size={13} /> Nuevo cliente y vehículo · {plateQuery.toUpperCase()}
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1728,15 +1729,14 @@ export default function RecordsPage() {
                   </div>
                   <div className="flex justify-end gap-2">
                     <button type="button" onClick={() => setShowQuick(false)}
-                      className="text-[12px] font-semibold px-3 py-2 rounded-lg"
-                      style={{ background: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)', color: isDark ? 'rgba(255,255,255,0.5)' : 'rgba(21,21,27,0.5)' }}>
+                      className="min-h-[44px] text-xs font-semibold px-3.5 py-2 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10">
                       Cancelar
                     </button>
                     <button
                       type="button"
                       onClick={crearRapido}
                       disabled={creatingQuick}
-                      className="inline-flex items-center gap-2 text-xs font-semibold px-4 py-2 rounded-lg bg-[#C81E2B] !text-white hover:bg-[#A11520] disabled:opacity-60"
+                      className="inline-flex items-center gap-2 min-h-[44px] text-xs font-semibold px-4 py-2 rounded-lg bg-[#C81E2B] !text-white hover:bg-[#A11520] disabled:opacity-60"
                     >
                       {creatingQuick
                         ? 'Creando…'
@@ -1751,40 +1751,48 @@ export default function RecordsPage() {
             <div className="flex items-center gap-3 p-3 rounded-xl bg-gm-red/[0.07] border border-gm-red/25">
               <span className="plate-tag text-[12px]">{nCarro.placa}</span>
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-bold dark:text-white/90 text-slate-900/90 truncate">{nCarro.marca} {nCarro.modelo}</p>
-                <p className="text-[11px] dark:text-white/40 text-slate-900/40 flex items-center gap-2">
+                <p className="text-sm font-bold text-slate-900 dark:text-white/90 truncate">{nCarro.marca} {nCarro.modelo}</p>
+                <p className="text-[11px] text-slate-600 dark:text-white/50 flex items-center gap-2">
                   <span>{nCliente?.nombre_completo ?? 'Sin propietario'}</span>
                   {isAdmin && clientPhone && <span className="flex items-center gap-1"><Phone size={9} /> {clientPhone}</span>}
                 </p>
               </div>
-              <button onClick={() => { setNCarro(null); setNCliente(null); setNKm(''); setNPartes([]); }}
-                className="text-[11px] dark:text-white/40 text-slate-900/40 hover:dark:text-white/80 text-slate-900/80 flex items-center gap-1">
-                <X size={12} /> Cambiar
+              <button
+                type="button"
+                onClick={() => { setNCarro(null); setNCliente(null); setNKm(''); setNPartes([]); }}
+                className="min-h-[44px] px-3 inline-flex items-center gap-1 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/10 shrink-0"
+              >
+                <X size={13} /> Cambiar
               </button>
             </div>
           )}
 
           {/* Recomendaciones de mantenimiento según km (upsell) */}
           {nCarro && recomendaciones.length > 0 && (
-            <div className="p-3 rounded-xl" style={{ background: 'rgba(245,158,11,0.05)', border: '1px solid rgba(245,158,11,0.2)' }}>
-              <p className="flex items-center gap-2 text-[12px] font-bold text-amber-300 mb-2">
+            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25">
+              <p className="flex items-center gap-2 text-[12px] font-bold text-amber-900 dark:text-amber-300 mb-2">
                 <AlertTriangle size={13} /> Recomendado para este vehículo ({nCarro.kilometraje.toLocaleString('es-EC')} km)
               </p>
               <div className="flex flex-wrap gap-2">
                 {recomendaciones.map(r => {
                   const active = nPartes.includes(r.label);
                   return (
-                    <button key={r.tipo} type="button" onClick={() => togglePartes(r.label)}
-                      className="text-[11.5px] font-bold px-3 py-1.5 rounded-lg border transition-all"
-                      style={active
-                        ? { background: 'rgba(245,158,11,0.2)', borderColor: 'rgba(245,158,11,0.5)', color: '#FBBF24' }
-                        : { background: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.03)', borderColor: 'rgba(245,158,11,0.25)', color: 'rgba(251,191,36,0.75)' }}>
+                    <button
+                      key={r.tipo}
+                      type="button"
+                      onClick={() => togglePartes(r.label)}
+                      className={`min-h-[44px] sm:min-h-[36px] text-xs font-bold px-3 py-1.5 rounded-lg border transition-all ${
+                        active
+                          ? 'bg-amber-200/80 dark:bg-amber-500/25 border-amber-400 dark:border-amber-400/60 text-amber-950 dark:text-amber-200'
+                          : 'bg-white dark:bg-white/[0.04] border-amber-300/80 dark:border-amber-500/30 text-amber-900 dark:text-amber-300 hover:bg-amber-100/70 dark:hover:bg-amber-500/15'
+                      }`}
+                    >
                       {r.label} · {r.detalle}
                     </button>
                   );
                 })}
               </div>
-              <p className="text-[10.5px] dark:text-white/30 text-slate-900/30 mt-2">Toca para sumarlos al servicio sugerido al cliente.</p>
+              <p className="text-[11px] text-amber-800/80 dark:text-amber-200/70 mt-2">Toca para sumarlos al servicio sugerido al cliente.</p>
             </div>
           )}
 
@@ -1925,21 +1933,21 @@ export default function RecordsPage() {
                 </p>
                 <div className="flex flex-wrap gap-3 mt-1">
                   {ced && (
-                    <span className="text-[11px]" style={{ color: isDark ? 'rgba(255,255,255,0.4)' : 'rgba(21,21,27,0.45)' }}>
+                    <span className="text-[11px] text-slate-600 dark:text-white/50">
                       CI: {ced}
                     </span>
                   )}
                   {tel && (
-                    <a href={`tel:${tel}`} className="text-[11px] text-emerald-400 flex items-center gap-1">
+                    <a href={`tel:${tel}`} className="text-[11px] text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1 font-medium hover:underline">
                       <Phone size={10}/> {tel}
                     </a>
                   )}
                 </div>
               </div>
               <div className="text-right shrink-0">
-                <p className="text-[10px] uppercase tracking-wider" style={{ color: isDark ? 'rgba(255,255,255,0.3)' : 'rgba(21,21,27,0.4)' }}>Total histórico</p>
+                <p className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-white/40">Total histórico</p>
                 <p className="text-lg font-black text-gm-red">{fmtMoney(totalGastado)}</p>
-                <p className="text-[10px]" style={{ color: isDark ? 'rgba(255,255,255,0.3)' : 'rgba(21,21,27,0.4)' }}>
+                <p className="text-[10px] text-slate-500 dark:text-white/40">
                   {clientHistory.length} servicio(s)
                 </p>
               </div>
@@ -1948,28 +1956,28 @@ export default function RecordsPage() {
         })()}
         <div className="space-y-2">
           {clientHistory.length === 0 ? (
-            <p className="text-sm dark:text-white/30 text-slate-900/30 text-center py-8">Sin registros para este cliente</p>
+            <p className="text-sm text-slate-500 dark:text-white/40 text-center py-8">Sin registros para este cliente</p>
           ) : (
             clientHistory.map((r) => {
               const est     = ESTADO_REGISTRO[r.estado] ?? ESTADO_REGISTRO[0];
               const variant = VARIANT_MAP[r.estado] ?? 'default';
               return (
-                <div key={r.id_registro} className="flex items-center gap-4 p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.05]">
-                  <div className="text-center shrink-0 w-14">
-                    <p className="text-[10px] dark:text-white/25 text-slate-900/25 uppercase tracking-wider">{new Date(toIsoStr(r.fecha)+'T00:00:00').toLocaleDateString('es-ES', { month: 'short' })}</p>
-                    <p className="text-lg font-black dark:text-white/80 text-slate-900/80">{new Date(toIsoStr(r.fecha)+'T00:00:00').getDate()}</p>
-                    <p className="text-[10px] dark:text-white/25 text-slate-900/25">{new Date(toIsoStr(r.fecha)+'T00:00:00').getFullYear()}</p>
+                <div key={r.id_registro} className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 p-3.5 rounded-xl bg-slate-50/80 dark:bg-white/[0.03] border border-slate-200 dark:border-white/10">
+                  <div className="flex sm:block items-baseline gap-1.5 sm:text-center shrink-0 sm:w-14">
+                    <p className="text-[11px] sm:text-[10px] text-slate-500 dark:text-white/40 uppercase tracking-wider">{new Date(toIsoStr(r.fecha)+'T00:00:00').toLocaleDateString('es-ES', { month: 'short' })}</p>
+                    <p className="text-base sm:text-lg font-black text-slate-900 dark:text-white/85">{new Date(toIsoStr(r.fecha)+'T00:00:00').getDate()}</p>
+                    <p className="text-[11px] sm:text-[10px] text-slate-500 dark:text-white/40">{new Date(toIsoStr(r.fecha)+'T00:00:00').getFullYear()}</p>
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold dark:text-white/85 text-slate-900/85">{r.tipo_servicio}</p>
-                    <p className="text-xs dark:text-white/35 text-slate-900/35 truncate mt-0.5">
+                    <p className="text-sm font-bold text-slate-900 dark:text-white/90">{r.tipo_servicio}</p>
+                    <p className="text-xs text-slate-600 dark:text-white/50 truncate mt-0.5">
                       <span className="plate-tag text-[10px] py-0.5 px-1.5 mr-1">{r.placa}</span>
                       {r.descripcion}
                     </p>
                     {r.observaciones && r.observaciones !== r.descripcion && (
-                      <p className="text-[11px] dark:text-white/35 text-slate-900/35 mt-1 leading-relaxed">{r.observaciones}</p>
+                      <p className="text-[11px] text-slate-600 dark:text-white/50 mt-1 leading-relaxed">{r.observaciones}</p>
                     )}
-                    <div className="flex flex-wrap gap-3 mt-1 text-[10px] dark:text-white/30 text-slate-900/35">
+                    <div className="flex flex-wrap gap-3 mt-1 text-[10px] text-slate-500 dark:text-white/40">
                       {r.kilometraje != null && <span>{r.kilometraje.toLocaleString('es-EC')} km</span>}
                       {r.fecha_entrega_estimada && <span>Entrega: {fmtDate(r.fecha_entrega_estimada)}</span>}
                       {r.fecha_completado && <span>Completado: {fmtDate(r.fecha_completado)}</span>}
@@ -1978,35 +1986,38 @@ export default function RecordsPage() {
                       <div className="mt-2 space-y-1">
                         {r.detalles.map((d, idx) => {
                           const kind = detalleKind(d);
-                          const color = kind === 'descuento' ? 'text-emerald-400' : kind === 'repuesto' ? 'text-amber-400' : 'text-blue-400';
+                          const color = kind === 'descuento' ? 'text-emerald-700 dark:text-emerald-400' : kind === 'repuesto' ? 'text-amber-800 dark:text-amber-400' : 'text-blue-700 dark:text-blue-400';
                           return (
-                            <div key={d.idDetalleFactura ?? d.id_detalle ?? idx} className="flex items-center gap-2 text-[11px] dark:text-white/45 text-slate-900/45">
+                            <div key={d.idDetalleFactura ?? d.id_detalle ?? idx} className="flex items-center gap-2 text-[11px] text-slate-700 dark:text-white/60">
                               <span className={`font-black uppercase ${color}`}>{kind === 'descuento' ? 'Cupón' : kind === 'repuesto' ? 'Rep.' : 'MO'}</span>
                               <span className="flex-1 min-w-0 truncate">{cleanDescripcion(d.descripcion) || 'Detalle'}</span>
-                              <span className="tabular-nums dark:text-white/55 text-slate-900/55">{fmtMoney(Number(d.subtotal ?? 0))}</span>
+                              <span className="tabular-nums font-medium text-slate-800 dark:text-white/75">{fmtMoney(Number(d.subtotal ?? 0))}</span>
                             </div>
                           );
                         })}
                       </div>
                     )}
                   </div>
-                  <div className="text-right shrink-0">
-                    <p className="text-sm font-black dark:text-white/80 text-slate-900/80 tabular-nums">{fmtMoney(r.costo_total ?? 0)}</p>
-                    <div className="mt-1">
-                      <Badge variant={variant} dot>{est.label}</Badge>
+                  <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200 dark:border-white/10 shrink-0">
+                    <div className="text-left sm:text-right">
+                      <p className="text-sm font-black text-slate-900 dark:text-white/90 tabular-nums">{fmtMoney(r.costo_total ?? 0)}</p>
+                      <div className="mt-1">
+                        <Badge variant={variant} dot>{est.label}</Badge>
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => printOrder(r)}
+                      className="icon-btn shrink-0 min-w-[44px] min-h-[44px]"
+                      title={printingId === r.id_registro ? 'Generando…' : 'Imprimir'}
+                      disabled={printingId !== null}
+                      style={{ opacity: printingId === r.id_registro ? 0.5 : undefined }}
+                    >
+                      {printingId === r.id_registro
+                        ? <span style={{ width: 13, height: 13, border: '2px solid currentColor', borderTopColor: 'transparent', borderRadius: '50%', display: 'inline-block', animation: 'spin .7s linear infinite' }} />
+                        : <Printer size={14} />}
+                    </button>
                   </div>
-                  <button
-                    onClick={() => printOrder(r)}
-                    className="icon-btn shrink-0"
-                    title={printingId === r.id_registro ? 'Generando…' : 'Imprimir'}
-                    disabled={printingId !== null}
-                    style={{ opacity: printingId === r.id_registro ? 0.5 : undefined }}
-                  >
-                    {printingId === r.id_registro
-                      ? <span style={{ width: 13, height: 13, border: '2px solid rgba(255,255,255,0.3)', borderTopColor: '#fff', borderRadius: '50%', display: 'inline-block', animation: 'spin .7s linear infinite' }} />
-                      : <Printer size={13} />}
-                  </button>
                 </div>
               );
             })

@@ -28,9 +28,9 @@ import Button from '../../components/ui/Button';
 import type { Carro, Usuario, DiagnosticoCarro, RegistroDetalle } from '../../types';
 
 const ORIGEN_OPTIONS = [
-  { value: 'CRITERIO_TECNICO', label: 'Revisión manual' },
-  { value: 'ESCANER', label: 'Escáner' },
-  { value: 'AMBOS', label: 'Ambos' },
+  { value: 'CRITERIO_TECNICO', label: 'Revisión manual', shortLabel: 'Manual' },
+  { value: 'ESCANER', label: 'Escáner', shortLabel: 'Escáner' },
+  { value: 'AMBOS', label: 'Ambos', shortLabel: 'Ambos' },
 ] as const;
 
 const ORIGEN_LABEL: Record<string, string> = {
@@ -151,6 +151,7 @@ export default function DiagnosticoPage() {
   const [dtc, setDtc] = useState('');
   const [lectura, setLectura] = useState('');
   const [foto, setFoto] = useState('');
+  const [verTodosHistorial, setVerTodosHistorial] = useState(false);
 
   const ordenesVehiculo = ordenes.filter(o => o.id_vehiculo === carroSel?.id_vehiculo && o.estado < 2);
 
@@ -335,7 +336,7 @@ export default function DiagnosticoPage() {
               />
             </div>
             {busqueda.length >= 2 && (
-              <div className="rounded-xl border border-slate-200 dark:border-white/10 overflow-hidden divide-y divide-slate-200/70 dark:divide-white/10">
+              <div className="rounded-xl border border-slate-200 dark:border-white/10 overflow-hidden divide-y divide-slate-200/70 dark:divide-white/10 max-h-56 overflow-y-auto">
                 {carrosFiltradas.length === 0 ? (
                   <p className="px-3.5 py-3 text-xs opacity-60">Sin resultados</p>
                 ) : (
@@ -350,7 +351,7 @@ export default function DiagnosticoPage() {
                           setKmIngreso(m.kilometraje != null ? String(m.kilometraje) : '');
                           setBusqueda('');
                         }}
-                        className="w-full text-left px-3.5 py-3 flex items-center gap-3 hover:bg-slate-50 dark:hover:bg-white/[0.04]"
+                        className="w-full min-h-[44px] text-left px-3.5 py-3 flex items-center gap-3 hover:bg-slate-50 dark:hover:bg-white/[0.04]"
                       >
                         <span className="plate-tag text-xs">{m.placa}</span>
                         <div className="min-w-0 flex-1">
@@ -434,7 +435,7 @@ export default function DiagnosticoPage() {
         {/* Tipo de revisión */}
         <div className="space-y-1.5">
           <span className="block text-xs font-bold uppercase tracking-wider opacity-65">Tipo de revisión</span>
-          <div className="grid grid-cols-1 min-[420px]:grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             {ORIGEN_OPTIONS.map(opt => {
               const active = origen === opt.value;
               return (
@@ -442,13 +443,14 @@ export default function DiagnosticoPage() {
                   key={opt.value}
                   type="button"
                   onClick={() => setOrigen(opt.value)}
-                  className={`min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-bold border transition-all ${
+                  className={`min-h-[44px] px-2 py-2 rounded-xl text-xs font-bold border transition-all ${
                     active
                       ? 'bg-gm-red text-white border-gm-red'
                       : 'border-slate-300 dark:border-white/15 bg-white dark:bg-white/[0.03] opacity-80 hover:opacity-100'
                   }`}
                 >
-                  {opt.label}
+                  <span className="min-[380px]:hidden">{opt.shortLabel}</span>
+                  <span className="hidden min-[380px]:inline">{opt.label}</span>
                 </button>
               );
             })}
@@ -551,9 +553,21 @@ export default function DiagnosticoPage() {
           <p className="text-sm opacity-60 py-6 text-center">Sin diagnósticos registrados.</p>
         ) : (
           <div className="space-y-2.5">
-            {historial.map(d => (
+            {(verTodosHistorial ? historial : historial.slice(0, 5)).map(d => (
               <DiagnosticoCard key={d.id_diagnostico} d={d} carros={carros} usuarios={usuarios} />
             ))}
+            {historial.length > 5 && (
+              <div className="pt-1 flex justify-center">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="w-full sm:w-auto min-h-[44px]"
+                  onClick={() => setVerTodosHistorial(v => !v)}
+                >
+                  {verTodosHistorial ? 'Ver menos' : 'Ver todos'}
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </section>

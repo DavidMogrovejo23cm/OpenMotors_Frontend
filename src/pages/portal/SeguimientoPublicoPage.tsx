@@ -111,11 +111,11 @@ export default function SeguimientoPublicoPage() {
             <button
               type="button"
               onClick={handleBack}
-              className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-700 dark:text-slate-200"
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-700 dark:text-slate-200"
             >
               <ArrowLeft size={14} /> Volver
             </button>
-            <Link to="/login" className="text-sm font-semibold text-[#C81E2B] hover:underline">
+            <Link to="/login" className="inline-flex items-center min-h-[44px] px-2 text-sm font-semibold text-[#C81E2B] hover:underline">
               Ir al portal de clientes
             </Link>
           </div>
@@ -150,7 +150,7 @@ export default function SeguimientoPublicoPage() {
           <button
             type="button"
             onClick={handleBack}
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#161B24] text-slate-700 dark:text-slate-200 hover:bg-slate-50 transition-colors"
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#161B24] text-slate-700 dark:text-slate-200 hover:bg-slate-50 transition-colors"
           >
             <ArrowLeft size={14} /> Volver
           </button>
@@ -182,7 +182,7 @@ export default function SeguimientoPublicoPage() {
                 {stateMeta.clientExplain}
               </p>
             </div>
-            <div className="flex flex-wrap sm:flex-col items-start sm:items-end gap-1.5">
+            <div className="flex flex-wrap sm:flex-col items-start sm:items-end gap-1.5 shrink-0">
               <OrderStatusBadge estado={orden.estado} forClient />
               <Badge variant={orden.estado_pago === 'PAGADO' ? 'success' : 'warning'}>
                 Pago: {pagoLabel}
@@ -244,14 +244,14 @@ export default function SeguimientoPublicoPage() {
                   <div key={idx} className="border border-slate-200 dark:border-white/10 rounded-lg p-2 space-y-1.5 bg-slate-50 dark:bg-white/[0.02]">
                     <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 truncate">{ev.etiqueta}</p>
                     {isPdf ? (
-                      <div className="flex flex-col gap-1 text-xs py-2">
-                        <a href={resolved} target="_blank" rel="noreferrer" className="text-[#C81E2B] font-semibold underline">
+                      <div className="flex flex-col gap-1 text-xs py-1">
+                        <a href={resolved} target="_blank" rel="noreferrer" className="inline-flex items-center min-h-[44px] px-1 text-[#C81E2B] dark:text-red-400 font-semibold underline">
                           Abrir reporte PDF
                         </a>
                         <a
                           href={`${resolved}${resolved.includes('?') ? '&' : '?'}download=1`}
                           download
-                          className="text-slate-600 dark:text-slate-400 underline"
+                          className="inline-flex items-center min-h-[44px] px-1 text-slate-600 dark:text-slate-400 underline"
                         >
                           Descargar archivo
                         </a>
@@ -281,7 +281,7 @@ export default function SeguimientoPublicoPage() {
                     <p className="font-semibold text-slate-900 dark:text-white">{t.titulo}</p>
                     {t.descripcion && <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">{t.descripcion}</p>}
                   </div>
-                  <Badge variant={t.estado === 'COMPLETADO' ? 'success' : t.estado === 'EN_PROCESO' ? 'info' : 'default'}>
+                  <Badge className="shrink-0" variant={t.estado === 'COMPLETADO' ? 'success' : t.estado === 'EN_PROCESO' ? 'info' : 'default'}>
                     {t.estado.replace('_', ' ')}
                   </Badge>
                 </div>
@@ -302,7 +302,7 @@ export default function SeguimientoPublicoPage() {
                   <span className="text-slate-700 dark:text-slate-200">
                     {r.nombre} ({r.cantidad_consumida} {r.unidad_medida ?? 'u.'})
                   </span>
-                  <span className="font-bold text-slate-900 dark:text-white tabular-nums">
+                  <span className="font-bold text-slate-900 dark:text-white tabular-nums shrink-0">
                     {fmtMoney(r.subtotal_estimado)}
                   </span>
                 </div>
@@ -351,7 +351,7 @@ export default function SeguimientoPublicoPage() {
             <div className="divide-y divide-slate-100 dark:divide-white/10">
               {recomendaciones.map((rec, idx) => (
                 <div key={idx} className="py-2.5 text-sm flex items-start gap-2.5">
-                  <Badge variant={rec.prioridad === 'URGENTE' ? 'danger' : rec.prioridad === 'PREVENTIVA' ? 'warning' : 'info'}>
+                  <Badge className="shrink-0" variant={rec.prioridad === 'URGENTE' ? 'danger' : rec.prioridad === 'PREVENTIVA' ? 'warning' : 'info'}>
                     {rec.prioridad}
                   </Badge>
                   <span className="text-slate-700 dark:text-slate-200">{rec.descripcion}</span>

@@ -181,7 +181,7 @@ export default function PortalClientePage() {
           <div className="flex flex-wrap items-center gap-2">
             <Link
               to="/mi-carro?nuevo=1"
-              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 rounded-lg text-sm font-semibold bg-[#C81E2B] !text-white hover:bg-[#A11520] transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-4 py-2 rounded-lg text-sm font-semibold bg-[#C81E2B] !text-white hover:bg-[#A11520] transition-colors"
             >
               <Plus size={16} /> Registrar vehículo
             </Link>
@@ -287,7 +287,7 @@ export default function PortalClientePage() {
                     </div>
                     <Link
                       to={`/ordenes/${r.id_registro}`}
-                      className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 rounded-lg bg-[#C81E2B] !text-white text-xs sm:text-sm font-semibold hover:bg-[#A11520] transition-colors w-full sm:w-auto"
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-4 py-2 rounded-lg bg-[#C81E2B] !text-white text-xs sm:text-sm font-semibold hover:bg-[#A11520] transition-colors w-full sm:w-auto"
                     >
                       <FileImage size={15} /> Ver detalle y evidencias <ArrowRight size={14} />
                     </Link>
@@ -327,7 +327,7 @@ export default function PortalClientePage() {
                   {n.id_registro && (
                     <Link
                       to={`/ordenes/${n.id_registro}`}
-                      className="font-bold text-[#C81E2B] dark:text-red-400 hover:underline"
+                      className="inline-flex items-center min-h-[44px] sm:min-h-[36px] px-2 font-bold text-[#C81E2B] dark:text-red-400 hover:underline"
                     >
                       Ver orden →
                     </Link>
@@ -343,7 +343,7 @@ export default function PortalClientePage() {
                           ),
                         );
                       }}
-                      className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                      className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[36px] px-2 font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
                     >
                       <Check size={13} /> Marcar leída
                     </button>
@@ -363,7 +363,7 @@ export default function PortalClientePage() {
           </h2>
           <Link
             to="/mi-carro"
-            className="text-xs font-semibold text-[#C81E2B] dark:text-red-400 hover:underline inline-flex items-center gap-1"
+            className="min-h-[44px] sm:min-h-[36px] px-1 text-xs font-semibold text-[#C81E2B] dark:text-red-400 hover:underline inline-flex items-center gap-1"
           >
             Administrar mis vehículos <ChevronRight size={13} />
           </Link>
@@ -507,7 +507,7 @@ export default function PortalClientePage() {
                     </span>
                     <Link
                       to={`/ordenes/${r.id_registro}`}
-                      className="text-xs font-semibold text-[#C81E2B] dark:text-red-400 hover:underline"
+                      className="inline-flex items-center min-h-[44px] sm:min-h-[36px] px-2 text-xs font-semibold text-[#C81E2B] dark:text-red-400 hover:underline"
                     >
                       Ver detalle y evidencias →
                     </Link>

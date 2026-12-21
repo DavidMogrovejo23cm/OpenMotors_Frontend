@@ -180,7 +180,7 @@ function HistoryPanel({ client, regs, carros, facturas, canEdit, onBack, onEdit 
       {/* Tarjeta de perfil */}
       <div className="gm-card-d rounded-2xl overflow-hidden">
         <div className="h-[3px] bg-gradient-to-r from-gm-red via-gm-red/50 to-transparent" />
-        <div className="p-6">
+        <div className="p-4 sm:p-6">
           <div className="flex items-start gap-4 flex-wrap">
             <Avatar name={client.nombre_completo} size="xl" />
             <div className="flex-1 min-w-0">
@@ -226,7 +226,7 @@ function HistoryPanel({ client, regs, carros, facturas, canEdit, onBack, onEdit 
                   {(phone || client.telefono) && (
                     <a
                       href={`tel:${client.telefono || phone}`}
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                      className="inline-flex items-center gap-1.5 min-h-[44px] py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
                     >
                       <Phone size={12} />
                       <span className="font-mono">{client.telefono || phone}</span>
@@ -263,7 +263,7 @@ function HistoryPanel({ client, regs, carros, facturas, canEdit, onBack, onEdit 
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
-            className={`inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap border transition-colors ${
+            className={`inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap border transition-colors ${
               tab === t.id
                 ? 'bg-[#C81E2B] !text-white border-[#C81E2B]'
                 : 'bg-white dark:bg-[#161B24] border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:border-slate-300'
@@ -348,7 +348,7 @@ function HistoryPanel({ client, regs, carros, facturas, canEdit, onBack, onEdit 
                       {orderId ? (
                         <Link
                           to={`/ordenes/${orderId}`}
-                          className="text-xs font-semibold text-[#C81E2B] dark:text-red-400 hover:underline whitespace-nowrap"
+                          className="inline-flex items-center min-h-[44px] px-1 text-xs font-semibold text-[#C81E2B] dark:text-red-400 hover:underline whitespace-nowrap"
                         >
                           Ver orden →
                         </Link>
@@ -438,8 +438,9 @@ function HistoryPanel({ client, regs, carros, facturas, canEdit, onBack, onEdit 
                   return (
                     <div key={f.id_factura} className="gm-card-d rounded-2xl overflow-hidden">
                       <button
+                        type="button"
                         onClick={() => toggleFac(f.id_factura)}
-                        className="w-full p-4 flex items-center gap-4 hover:bg-white/[0.02] transition-colors text-left">
+                        className="w-full p-4 flex items-center gap-4 hover:bg-slate-50 dark:hover:bg-white/[0.02] transition-colors text-left">
                         <div className="w-8 h-8 rounded-xl shrink-0 flex items-center justify-center text-[11px] font-black"
                           style={{ background: 'rgba(139,92,246,0.12)', color: '#8B5CF6', border: '1px solid rgba(139,92,246,0.22)' }}>
                           {facturas.length - i}
@@ -460,7 +461,7 @@ function HistoryPanel({ client, regs, carros, facturas, canEdit, onBack, onEdit 
                       </button>
 
                       {isExpanded && (
-                        <div className="border-t border-white/[0.05] px-4 pb-4 pt-3">
+                        <div className="border-t border-slate-200/80 dark:border-white/[0.05] px-4 pb-4 pt-3">
                           {isLoading ? (
                             <div className="space-y-2">
                               {[1, 2].map(k => (
@@ -468,36 +469,55 @@ function HistoryPanel({ client, regs, carros, facturas, canEdit, onBack, onEdit 
                               ))}
                             </div>
                           ) : detalles && detalles.length > 0 ? (
-                            <div className="overflow-x-auto dark-scroll">
-                              <table className="w-full text-[12px] min-w-[300px]">
-                                <thead>
-                                  <tr className="text-[10px] dark:text-white/25 text-slate-900/25 uppercase tracking-wider">
-                                    <th className="text-left pb-2 font-black">Producto</th>
-                                    <th className="text-center pb-2 font-black w-16">Cant.</th>
-                                    <th className="text-right pb-2 font-black">Subtotal</th>
-                                  </tr>
-                                </thead>
-                                <tbody className="divide-y divide-white/[0.04]">
-                                  {detalles.map(d => (
-                                    <tr key={d.id_detalle}>
-                                      <td className="py-1.5 dark:text-white/70 text-slate-900/70">
-                                        {d.descripcion || `Producto #${d.id_producto}`}
-                                      </td>
-                                      <td className="py-1.5 text-center dark:text-white/40 text-slate-900/40">{d.cantidad}</td>
-                                      <td className="py-1.5 text-right font-bold dark:text-white/75 text-slate-900/75 tabular-nums">
-                                        {fmtMoney(d.subtotal)}
-                                      </td>
+                            <>
+                              <div className="space-y-2 md:hidden">
+                                {detalles.map(d => (
+                                  <div key={d.id_detalle} className="rounded-xl p-3 om-surface-alt space-y-1 text-xs">
+                                    <p className="font-semibold text-slate-800 dark:text-white/85 break-words">
+                                      {d.descripcion || `Producto #${d.id_producto}`}
+                                    </p>
+                                    <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+                                      <span>Cant.: {d.cantidad}</span>
+                                      <strong className="text-slate-900 dark:text-white tabular-nums">{fmtMoney(d.subtotal)}</strong>
+                                    </div>
+                                  </div>
+                                ))}
+                                <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-white/[0.08] text-xs">
+                                  <span className="font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Total</span>
+                                  <strong className="font-black text-purple-700 dark:text-purple-400 tabular-nums">{fmtMoney(f.costo_total)}</strong>
+                                </div>
+                              </div>
+                              <div className="hidden md:block">
+                                <table className="w-full text-[12px]">
+                                  <thead>
+                                    <tr className="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                                      <th className="text-left pb-2 font-black">Producto</th>
+                                      <th className="text-center pb-2 font-black w-16">Cant.</th>
+                                      <th className="text-right pb-2 font-black">Subtotal</th>
                                     </tr>
-                                  ))}
-                                </tbody>
-                                <tfoot>
-                                  <tr className="border-t border-white/[0.08]">
-                                    <td colSpan={2} className="pt-2 text-[11px] dark:text-white/30 text-slate-900/30 font-black uppercase tracking-wider">Total</td>
-                                    <td className="pt-2 text-right font-black text-purple-400 tabular-nums">{fmtMoney(f.costo_total)}</td>
-                                  </tr>
-                                </tfoot>
-                              </table>
-                            </div>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-200/70 dark:divide-white/[0.04]">
+                                    {detalles.map(d => (
+                                      <tr key={d.id_detalle}>
+                                        <td className="py-1.5 text-slate-800 dark:text-white/70">
+                                          {d.descripcion || `Producto #${d.id_producto}`}
+                                        </td>
+                                        <td className="py-1.5 text-center text-slate-600 dark:text-white/40">{d.cantidad}</td>
+                                        <td className="py-1.5 text-right font-bold text-slate-900 dark:text-white/75 tabular-nums">
+                                          {fmtMoney(d.subtotal)}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                  <tfoot>
+                                    <tr className="border-t border-slate-200 dark:border-white/[0.08]">
+                                      <td colSpan={2} className="pt-2 text-[11px] text-slate-500 dark:text-white/30 font-black uppercase tracking-wider">Total</td>
+                                      <td className="pt-2 text-right font-black text-purple-700 dark:text-purple-400 tabular-nums">{fmtMoney(f.costo_total)}</td>
+                                    </tr>
+                                  </tfoot>
+                                </table>
+                              </div>
+                            </>
                           ) : (
                             <p className="text-[11px] dark:text-white/25 text-slate-900/25 italic">Sin detalles disponibles</p>
                           )}

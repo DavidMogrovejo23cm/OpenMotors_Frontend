@@ -623,7 +623,7 @@ export default function MiCarroPage() {
                   setAddingCarro(false);
                   openPerfilModal();
                 }}
-                className="font-bold underline shrink-0"
+                className="min-h-[44px] inline-flex items-center px-1.5 font-bold underline shrink-0"
               >
                 Completar
               </button>
@@ -652,7 +652,7 @@ export default function MiCarroPage() {
                     if (fileInputRef.current) fileInputRef.current.value = '';
                     if (cameraInputRef.current) cameraInputRef.current.value = '';
                   }}
-                  className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900/80 text-white hover:bg-slate-900"
+                  className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold bg-slate-900/80 text-white hover:bg-slate-900"
                 >
                   <X size={13} /> Quitar foto
                 </button>
@@ -671,14 +671,14 @@ export default function MiCarroPage() {
                 <button
                   type="button"
                   onClick={() => cameraInputRef.current?.click()}
-                  className="inline-flex items-center justify-center gap-2 min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#242D3D] transition-colors"
+                  className="inline-flex items-center justify-center gap-2 min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#242D3D] transition-colors"
                 >
                   <Camera size={15} /> Tomar foto
                 </button>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center justify-center gap-2 min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#242D3D] transition-colors"
+                  className="inline-flex items-center justify-center gap-2 min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#242D3D] transition-colors"
                 >
                   <ImageIcon size={15} /> Elegir de galería
                 </button>

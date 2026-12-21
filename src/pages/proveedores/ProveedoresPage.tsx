@@ -91,7 +91,7 @@ function ContactoModal({ codigo, contacto, isNew = false, onSave, onClose, onDel
       description={!isNew ? `Código: ${codigo}` : undefined}
       size="md"
       footer={
-        <div className="flex items-center justify-between w-full gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 w-full">
           <div>
             {!isNew && onDelete && (
               <Button variant="danger" size="sm" icon={<Trash2 size={13} />} onClick={onDelete}>
@@ -99,7 +99,7 @@ function ContactoModal({ codigo, contacto, isNew = false, onSave, onClose, onDel
               </Button>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" onClick={onClose}>
               Cancelar
             </Button>
@@ -122,10 +122,11 @@ function ContactoModal({ codigo, contacto, isNew = false, onSave, onClose, onDel
         )}
         {isNew && (
           <div>
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+            <label htmlFor="prov-codigo" className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
               RUC / código proveedor *
             </label>
             <input
+              id="prov-codigo"
               className="gm-input-d w-full font-mono uppercase"
               placeholder="Ej. MOTUL, NGK, PROV-001"
               value={codigoState}
@@ -139,16 +140,17 @@ function ContactoModal({ codigo, contacto, isNew = false, onSave, onClose, onDel
         )}
 
         {[
-          { label: 'Nombre / Empresa *', value: nombre,   set: setNombre,   ph: 'Distribuidora XYZ', type: 'text' },
-          { label: 'Teléfono / Celular', value: telefono, set: (v: string) => setTelefono(filtrarCelularEc(v)), ph: '0991234567 o +593991234567', type: 'tel' },
-          { label: 'Correo electrónico', value: email,    set: setEmail,    ph: 'ventas@gmail.com', type: 'email' },
-          { label: 'Producto principal', value: producto, set: setProducto, ph: 'Aceite 20W-50, filtros...', type: 'text' },
-        ].map(({ label, value, set, ph, type }) => (
-          <div key={label}>
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+          { id: 'prov-nombre',   label: 'Nombre / Empresa *', value: nombre,   set: setNombre,   ph: 'Distribuidora XYZ', type: 'text' },
+          { id: 'prov-telefono', label: 'Teléfono / Celular', value: telefono, set: (v: string) => setTelefono(filtrarCelularEc(v)), ph: '0991234567 o +593991234567', type: 'tel' },
+          { id: 'prov-email',    label: 'Correo electrónico', value: email,    set: setEmail,    ph: 'ventas@gmail.com', type: 'email' },
+          { id: 'prov-producto', label: 'Producto principal', value: producto, set: setProducto, ph: 'Aceite 20W-50, filtros...', type: 'text' },
+        ].map(({ id, label, value, set, ph, type }) => (
+          <div key={id}>
+            <label htmlFor={id} className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
               {label}
             </label>
             <input
+              id={id}
               type={type}
               className="gm-input-d w-full"
               placeholder={ph}
@@ -319,10 +321,11 @@ export default function ProveedoresPage() {
               type="button"
               onClick={() => setShowHelp(v => !v)}
               aria-expanded={showHelp}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/10 transition-colors"
+              className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-2.5 py-1 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/10 transition-colors"
               title="Cómo se agrupan los proveedores"
+              aria-label="Cómo se agrupan los proveedores"
             >
-              <HelpCircle size={14} aria-hidden="true" />
+              <HelpCircle size={15} aria-hidden="true" />
               <span className="hidden sm:inline">Ayuda</span>
             </button>
           </div>
@@ -628,8 +631,9 @@ export default function ProveedoresPage() {
                           </span>
                         )}
                         {contacto.email && (
-                          <span className="inline-flex items-center gap-1 truncate">
-                            <Mail size={12} className="text-slate-400" aria-hidden="true" /> {contacto.email}
+                          <span className="inline-flex items-center gap-1 min-w-0 max-w-full">
+                            <Mail size={12} className="text-slate-400 shrink-0" aria-hidden="true" />
+                            <span className="truncate">{contacto.email}</span>
                           </span>
                         )}
                       </div>
@@ -673,10 +677,10 @@ export default function ProveedoresPage() {
                           href={waUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center justify-center min-h-[36px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 !text-white text-xs font-semibold"
+                          className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 !text-white text-xs font-semibold"
                           aria-label="Contactar por WhatsApp"
                         >
-                          <MessageCircle size={15} />
+                          <MessageCircle size={16} />
                         </a>
                       )}
                       <Button
@@ -750,74 +754,133 @@ export default function ProveedoresPage() {
                 {productSearch ? 'Ningún producto coincide con tu búsqueda.' : 'Este proveedor aún no tiene productos en Inventario.'}
               </div>
             ) : (
-              <div className="border border-slate-200 dark:border-white/10 rounded-xl overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="gm-table-d">
-                    <thead>
-                      <tr>
-                        <th>Producto</th>
-                        <th className="text-right">Costo</th>
-                        <th className="text-right">PVP</th>
-                        <th className="text-right">Stock</th>
-                        <th className="text-right">Acción</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {productosModalFiltrados.map(p => {
-                        const lvl = stockLevel(p);
-                        const stockClass =
-                          lvl === 'out'
-                            ? 'text-red-700 dark:text-red-400'
-                            : lvl === 'low'
-                              ? 'text-amber-700 dark:text-amber-400'
-                              : 'text-emerald-700 dark:text-emerald-400';
-                        const stockLabel =
-                          lvl === 'out' ? 'Sin stock' : lvl === 'low' ? 'Bajo' : 'OK';
+              <>
+                {/* Vista móvil en tarjetas */}
+                <div className="md:hidden divide-y divide-slate-200 dark:divide-white/10 border border-slate-200 dark:border-white/10 rounded-xl overflow-hidden">
+                  {productosModalFiltrados.map(p => {
+                    const lvl = stockLevel(p);
+                    const stockClass =
+                      lvl === 'out'
+                        ? 'text-red-700 dark:text-red-400'
+                        : lvl === 'low'
+                          ? 'text-amber-700 dark:text-amber-400'
+                          : 'text-emerald-700 dark:text-emerald-400';
+                    const stockLabel =
+                      lvl === 'out' ? 'Sin stock' : lvl === 'low' ? 'Bajo' : 'OK';
 
-                        return (
-                          <tr key={p.id_producto}>
-                            <td>
-                              <div className="font-semibold text-slate-900 dark:text-white">
-                                {p.nombre}
-                              </div>
-                              <div className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-                                {p.codigo_personal || 'SIN CÓD.'}
-                                {p.codigo_distribuidor ? ` · Dist: ${p.codigo_distribuidor}` : ''}
-                              </div>
-                            </td>
-                            <td className="text-right tabular-nums text-slate-700 dark:text-slate-300">
-                              {fmtMoney(p.costo)}
-                            </td>
-                            <td className="text-right tabular-nums font-semibold text-slate-900 dark:text-white">
-                              {fmtMoney(p.pvp)}
-                            </td>
-                            <td className="text-right tabular-nums">
-                              <span className={`font-bold ${stockClass}`}>
-                                {p.stock} u.
-                              </span>
-                              <span className={`block text-[11px] font-medium ${stockClass}`}>
-                                {stockLabel}
-                              </span>
-                            </td>
-                            <td className="text-right">
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={() => {
-                                  setViewCodigo(null);
-                                  navigate('/inventario');
-                                }}
-                              >
-                                Inventario
-                              </Button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                    return (
+                      <div key={p.id_producto} className="p-3.5 space-y-2.5 bg-white dark:bg-transparent">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-semibold text-sm text-slate-900 dark:text-white break-words">
+                              {p.nombre}
+                            </div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5 break-all">
+                              {p.codigo_personal || 'SIN CÓD.'}
+                              {p.codigo_distribuidor ? ` · Dist: ${p.codigo_distribuidor}` : ''}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0 tabular-nums">
+                            <span className={`text-sm font-bold ${stockClass}`}>{p.stock} u.</span>
+                            <span className={`block text-[11px] font-medium ${stockClass}`}>{stockLabel}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-white/10">
+                          <div className="flex items-center gap-3 text-xs tabular-nums">
+                            <span className="text-slate-500 dark:text-slate-400">
+                              Costo: <strong className="text-slate-800 dark:text-slate-200">{fmtMoney(p.costo)}</strong>
+                            </span>
+                            <span className="text-slate-500 dark:text-slate-400">
+                              PVP: <strong className="text-slate-900 dark:text-white">{fmtMoney(p.pvp)}</strong>
+                            </span>
+                          </div>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => {
+                              setViewCodigo(null);
+                              navigate('/inventario');
+                            }}
+                          >
+                            Inventario
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              </div>
+
+                {/* Vista escritorio en tabla */}
+                <div className="hidden md:block border border-slate-200 dark:border-white/10 rounded-xl overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="gm-table-d">
+                      <thead>
+                        <tr>
+                          <th>Producto</th>
+                          <th className="text-right">Costo</th>
+                          <th className="text-right">PVP</th>
+                          <th className="text-right">Stock</th>
+                          <th className="text-right">Acción</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {productosModalFiltrados.map(p => {
+                          const lvl = stockLevel(p);
+                          const stockClass =
+                            lvl === 'out'
+                              ? 'text-red-700 dark:text-red-400'
+                              : lvl === 'low'
+                                ? 'text-amber-700 dark:text-amber-400'
+                                : 'text-emerald-700 dark:text-emerald-400';
+                          const stockLabel =
+                            lvl === 'out' ? 'Sin stock' : lvl === 'low' ? 'Bajo' : 'OK';
+
+                          return (
+                            <tr key={p.id_producto}>
+                              <td>
+                                <div className="font-semibold text-slate-900 dark:text-white">
+                                  {p.nombre}
+                                </div>
+                                <div className="text-xs text-slate-500 dark:text-slate-400 font-mono">
+                                  {p.codigo_personal || 'SIN CÓD.'}
+                                  {p.codigo_distribuidor ? ` · Dist: ${p.codigo_distribuidor}` : ''}
+                                </div>
+                              </td>
+                              <td className="text-right tabular-nums text-slate-700 dark:text-slate-300">
+                                {fmtMoney(p.costo)}
+                              </td>
+                              <td className="text-right tabular-nums font-semibold text-slate-900 dark:text-white">
+                                {fmtMoney(p.pvp)}
+                              </td>
+                              <td className="text-right tabular-nums">
+                                <span className={`font-bold ${stockClass}`}>
+                                  {p.stock} u.
+                                </span>
+                                <span className={`block text-[11px] font-medium ${stockClass}`}>
+                                  {stockLabel}
+                                </span>
+                              </td>
+                              <td className="text-right">
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={() => {
+                                    setViewCodigo(null);
+                                    navigate('/inventario');
+                                  }}
+                                >
+                                  Inventario
+                                </Button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
             )}
           </div>
         </Modal>

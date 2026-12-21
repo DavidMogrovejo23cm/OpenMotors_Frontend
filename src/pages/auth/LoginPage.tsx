@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { isAxiosError } from 'axios';
-import { Mail, Lock, ArrowRight, Eye, EyeOff, AlertCircle } from 'lucide-react';
+import { Mail, Lock, ArrowRight, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../components/ui/Toast';
 import { getErrorMsg } from '../../lib/utils';
@@ -74,7 +74,6 @@ export default function LoginPage() {
   });
 
   const [slowConn, setSlowConn] = useState(false);
-  const [showPwd, setShowPwd] = useState(false);
   const [authError, setAuthError] = useState('');
 
   const onSubmit = useCallback(async ({ correo, contrasena }: Form) => {
@@ -122,7 +121,7 @@ export default function LoginPage() {
           <img src="/brand/open-motor-logo.png" width="32" height="32" alt="" />
           OpenMotors
         </Link>
-        <Link to="/registro" className="login-outline">Crear cuenta</Link>
+        <Link to="/registro" className="login-outline min-h-[44px]">Crear cuenta</Link>
       </header>
       <section className="login-content" aria-labelledby="login-title">
         <div className="login-form">
@@ -138,20 +137,10 @@ export default function LoginPage() {
             <Input label="Correo o usuario" type="text" autoComplete="username" autoCapitalize="none"
               placeholder="tu@correo.com o nombre.apellido" prefix={<Mail size={16} />}
               error={errors.correo?.message} {...register('correo')} />
-            <Input label="Contraseña" type={showPwd ? 'text' : 'password'} autoComplete="current-password"
+            <Input label="Contraseña" type="password" autoComplete="current-password"
               placeholder="Tu contraseña" prefix={<Lock size={16} />}
-              suffix={
-                <button
-                  type="button"
-                  onClick={() => setShowPwd((v) => !v)}
-                  className="opacity-60 hover:opacity-100"
-                  aria-label={showPwd ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                >
-                  {showPwd ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
-              }
               error={errors.contrasena?.message} {...register('contrasena')} />
-            <Link className="login-recover" to="/recuperar">¿Olvidaste tu contraseña?</Link>
+            <Link className="login-recover inline-flex items-center min-h-[44px]" to="/recuperar">¿Olvidaste tu contraseña?</Link>
             <button className="login-submit" type="submit" disabled={isLoading}>
               {isLoading ? (slowConn ? 'Conectando con el servidor…' : 'Ingresando…') : 'Ingresar'}
               {isLoading ? <Ring color="#fff" /> : <ArrowRight size={20} aria-hidden="true" />}

@@ -947,7 +947,7 @@ export default function InventoryPage() {
                 Ver comprobante
               </Button>
             )}
-            <button type="button" className="text-xs underline opacity-70" onClick={() => setReenvioPendiente(null)}>
+            <button type="button" className="inline-flex items-center min-h-[44px] px-2 text-xs underline opacity-80 hover:opacity-100" onClick={() => setReenvioPendiente(null)}>
               Cerrar
             </button>
           </div>
@@ -1453,7 +1453,7 @@ export default function InventoryPage() {
                       id_proveedor: getValues('codigo_proveedor') || '',
                     });
                     setAddStockOpen(true);
-                  }} className="text-[11px] text-gm-red hover:underline font-bold bg-transparent border-none p-0 cursor-pointer transition-transform hover:scale-105">
+                  }} className="inline-flex items-center min-h-[44px] px-1 text-[11px] text-gm-red hover:underline font-bold bg-transparent border-none cursor-pointer transition-transform hover:scale-105">
                     + Recibir unidades
                   </button>
                 )}
@@ -1491,7 +1491,7 @@ export default function InventoryPage() {
                 <div>
                   <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5 flex justify-between items-center">
                     <span>Proveedor</span>
-                    <button type="button" onClick={() => setProvModalOpen(true)} className="text-[11px] text-gm-red hover:underline font-bold bg-transparent border-none p-0 cursor-pointer transition-transform hover:scale-105">
+                    <button type="button" onClick={() => setProvModalOpen(true)} className="inline-flex items-center min-h-[44px] px-1 text-[11px] text-gm-red hover:underline font-bold bg-transparent border-none cursor-pointer transition-transform hover:scale-105">
                       + Crear proveedor
                     </button>
                   </label>
@@ -1539,7 +1539,7 @@ export default function InventoryPage() {
                         inp.click();
                       }
                     }}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-all hover:scale-105"
+                    className="flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-bold transition-all hover:scale-105"
                     style={{ background: '#E11428', color: '#fff' }}
                   >
                     <Camera size={14} /> Cámara
@@ -1571,7 +1571,7 @@ export default function InventoryPage() {
                         inp.click();
                       }
                     }}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-all hover:scale-105"
+                    className="flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-bold transition-all hover:scale-105"
                     style={{ background: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)', color: isDark ? '#fff' : '#333', border: isDark ? '1px solid rgba(255,255,255,0.1)' : '1px solid #ddd' }}
                   >
                     <ImagePlus size={14} /> Galería
@@ -2021,13 +2021,13 @@ export default function InventoryPage() {
                 <div>
                   <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider block mb-2">Cantidad a vender</label>
                   <div className="flex items-center gap-3">
-                    <button type="button" onClick={() => { setVnQty(q => String(Math.max(1, parseInt(q || '1', 10) - 1))); vnOpKey.current = crypto.randomUUID(); }} className="icon-btn w-10 h-10"><Minus size={16} /></button>
+                    <button type="button" onClick={() => { setVnQty(q => String(Math.max(1, parseInt(q || '1', 10) - 1))); vnOpKey.current = crypto.randomUUID(); }} className="icon-btn !w-11 !h-11 sm:!w-10 sm:!h-10"><Minus size={16} /></button>
                     <input
                       type="number" min={1} max={Math.max(1, getDisponible(vnTarget))} value={vnQty}
                       onChange={e => { setVnQty(e.target.value); vnOpKey.current = crypto.randomUUID(); }}
                       className="gm-input-d text-center text-lg font-bold" style={{ width: 100 }}
                     />
-                    <button type="button" onClick={() => { setVnQty(q => String(Math.min(getDisponible(vnTarget), parseInt(q || '1', 10) + 1))); vnOpKey.current = crypto.randomUUID(); }} className="icon-btn w-10 h-10"><Plus size={16} /></button>
+                    <button type="button" onClick={() => { setVnQty(q => String(Math.min(getDisponible(vnTarget), parseInt(q || '1', 10) + 1))); vnOpKey.current = crypto.randomUUID(); }} className="icon-btn !w-11 !h-11 sm:!w-10 sm:!h-10"><Plus size={16} /></button>
                   </div>
                 </div>
                 <div>

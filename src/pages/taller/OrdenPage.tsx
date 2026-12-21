@@ -189,25 +189,44 @@ function Card({
   if (collapsible) {
     return (
       <section className="gm-card-d rounded-2xl overflow-hidden">
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpen(v => !v)}
-          className="w-full flex items-center justify-between gap-2 p-4 sm:p-5 min-h-[54px] text-left hover:bg-slate-50/80 dark:hover:bg-white/[0.02] transition-colors"
-        >
-          <div className="min-w-0">
-            <h2 className="text-base sm:text-lg font-bold tracking-tight">{title}</h2>
-            {subtitle && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">{subtitle}</p>}
-          </div>
-          <span className="flex items-center gap-2 shrink-0">
-            {action}
-            <ChevronDown
-              size={16}
-              aria-hidden="true"
-              className={`text-slate-400 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
-            />
-          </span>
-        </button>
+        <div className="flex items-center justify-between gap-2 px-4 py-2 sm:px-5 sm:py-2.5 min-h-[54px] hover:bg-slate-50/80 dark:hover:bg-white/[0.02] transition-colors">
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen(v => !v)}
+            className="flex-1 min-w-0 flex items-center justify-between gap-2 py-2 min-h-[44px] text-left"
+          >
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-bold tracking-tight">{title}</h2>
+              {subtitle && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">{subtitle}</p>}
+            </div>
+            {!action && (
+              <ChevronDown
+                size={16}
+                aria-hidden="true"
+                className={`text-slate-400 shrink-0 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+              />
+            )}
+          </button>
+          {action && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              {action}
+              <button
+                type="button"
+                aria-expanded={open}
+                aria-label={`${open ? 'Contraer' : 'Expandir'} ${title}`}
+                onClick={() => setOpen(v => !v)}
+                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+              >
+                <ChevronDown
+                  size={16}
+                  aria-hidden="true"
+                  className={`text-slate-400 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+                />
+              </button>
+            </div>
+          )}
+        </div>
         {open && (
           <div className="px-4 pb-4 sm:px-5 sm:pb-5 pt-3 border-t border-slate-200/70 dark:border-white/10 space-y-4">
             {children}
@@ -676,6 +695,17 @@ export default function OrdenPage() {
     return pendientes;
   })();
 
+  const recFotosCount = FOTOS_RECEPCION.filter(([key]) => Boolean(recDraft[key])).length;
+  const recFirmaOk = Boolean(recDraft.firma_cliente);
+  const tareasPendientesCount = (flow.trabajos ?? []).filter(
+    t => t.estado === 'PENDIENTE' || t.estado === 'EN_PROCESO',
+  ).length;
+  const repuestosDefaultOpen =
+    pendientesPorConsumir > 0 ||
+    flow.reservas.some(res => res.estado === 'RESERVADO') ||
+    flow.bitacoras.length === 0;
+  const tareasDefaultOpen = tareasPendientesCount > 0 || flow.bitacoras.length === 0;
+
   const handleDeleteOrder = async () => {
     if (!canDeleteThisOrder || !deleteConfirmed) return;
     setDeletingOrder(true);
@@ -775,7 +805,7 @@ export default function OrdenPage() {
                 href={waUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-emerald-600 !text-white text-xs font-semibold hover:bg-emerald-700 w-full sm:w-auto transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-lg bg-emerald-600 !text-white text-xs font-semibold hover:bg-emerald-700 w-full sm:w-auto transition-colors"
               >
                 <MessageCircle size={15} /> Avisar por WhatsApp
               </a>
@@ -837,7 +867,7 @@ export default function OrdenPage() {
               <button
                 type="button"
                 onClick={() => setTab(guide.targetTab!)}
-                className="inline-flex items-center gap-1 text-xs font-bold text-[#C81E2B] dark:text-red-300 hover:underline shrink-0"
+                className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[40px] px-2 text-xs font-bold text-[#C81E2B] dark:text-red-300 hover:underline shrink-0"
               >
                 {guide.actionLabel} <ArrowRight size={13} />
               </button>
@@ -964,12 +994,12 @@ export default function OrdenPage() {
                     {flow.mecanicos.map(m => (
                       <span
                         key={m.id_asignacion}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800"
+                        className="inline-flex items-center gap-1.5 pl-3 pr-1 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800"
                       >
                         {m.nombre_mecanico || `Mecánico #${m.id_mecanico}`} ({m.rol_orden})
                         <button
                           type="button"
-                          className="text-red-500 font-bold ml-0.5"
+                          className="text-red-600 dark:text-red-400 font-bold min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] inline-flex items-center justify-center rounded-full hover:bg-red-500/10"
                           aria-label="Retirar mecánico"
                           onClick={() => run(() => tallerApi.retirarMecanico(orderId, m.id_mecanico), 'Mecánico retirado')}
                         >
@@ -985,7 +1015,7 @@ export default function OrdenPage() {
                     type="button"
                     variant="secondary"
                     loading={busy}
-                    className="w-full sm:w-auto min-h-[42px]"
+                    className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px]"
                     onClick={() => run(() => tallerApi.crearEnlace(orderId, 72), 'Enlace generado')}
                   >
                     Generar enlace cliente
@@ -1010,7 +1040,7 @@ export default function OrdenPage() {
                           {e.vigente && (
                             <button
                               type="button"
-                              className="text-red-500 underline"
+                              className="inline-flex items-center min-h-[44px] sm:min-h-[40px] px-2 text-red-600 dark:text-red-400 font-semibold underline"
                               onClick={() => run(() => tallerApi.revocarEnlace(e.id_enlace), 'Enlace revocado')}
                             >
                               Revocar
@@ -1074,7 +1104,14 @@ export default function OrdenPage() {
                     active || isDone ? 'font-bold' : 'font-medium'
                   }`}
                 >
-                  {label}
+                  {key === 'presupuesto' ? (
+                    <>
+                      <span className="min-[380px]:hidden">Presup.</span>
+                      <span className="hidden min-[380px]:inline">Presupuesto</span>
+                    </>
+                  ) : (
+                    label
+                  )}
                 </span>
               </button>
             );
@@ -1119,6 +1156,11 @@ export default function OrdenPage() {
                 rec
                   ? `Falta completar: ${rec.faltantes.join(', ')}`
                   : 'Registra las 4 fotos del estado inicial y la firma del cliente.'
+              }
+              action={
+                <Badge variant={recFotosCount === 4 && recFirmaOk ? 'success' : 'warning'}>
+                  {recFotosCount}/4 fotos + Firma{recFirmaOk ? ' ✓' : ''}
+                </Badge>
               }
             >
               {reception && !closed && r.estado === 0 ? (
@@ -1176,7 +1218,7 @@ export default function OrdenPage() {
 
                   <Field name="danos_previos" label="Daños previos" defaultValue={rec?.danos_previos ?? ''} />
 
-                  <label className="inline-flex items-center gap-2.5 text-sm min-h-[36px]">
+                  <label className="inline-flex items-center gap-2.5 text-sm min-h-[44px] sm:min-h-[40px] cursor-pointer">
                     <input
                       type="checkbox"
                       name="sin_danos_previos"
@@ -1233,8 +1275,18 @@ export default function OrdenPage() {
           {/* Diagnóstico */}
           {canWork && r.estado < 2 && (
             <Card
+              key={`diag-card-${receptionReady}`}
+              collapsible
+              defaultOpen={receptionReady}
               title="2. Diagnóstico técnico"
-              subtitle="Anota qué se encontró en el vehículo antes o durante la revisión."
+              subtitle={
+                receptionReady
+                  ? 'Anota qué se encontró en el vehículo antes o durante la revisión.'
+                  : 'Se habilita al completar la recepción (fotos y firma).'
+              }
+              action={
+                !receptionReady ? <Badge variant="warning">Requiere recepción</Badge> : undefined
+              }
             >
               {!receptionReady ? (
                 <p className="text-sm text-amber-700 dark:text-amber-300">
@@ -1295,7 +1347,7 @@ export default function OrdenPage() {
                             key={opt.value}
                             type="button"
                             onClick={() => setDiagOrigen(opt.value)}
-                            className={`min-h-[42px] px-2 py-2 rounded-xl text-xs font-bold border transition-all ${
+                            className={`min-h-[44px] sm:min-h-[40px] px-2 py-2 rounded-xl text-xs font-bold border transition-all ${
                               active
                                 ? 'bg-gm-red text-white border-gm-red'
                                 : 'border-slate-300 dark:border-white/15 bg-white dark:bg-white/[0.03] opacity-80 hover:opacity-100'
@@ -1542,6 +1594,9 @@ export default function OrdenPage() {
 
           {/* Repuestos del trabajo y bodega */}
           <Card
+            key={`repuestos-card-${repuestosDefaultOpen}`}
+            collapsible
+            defaultOpen={repuestosDefaultOpen}
             title="Repuestos del trabajo"
             subtitle="Agrega, retira o devuelve repuestos aquí. El presupuesto se actualiza automáticamente."
             action={
@@ -1568,7 +1623,7 @@ export default function OrdenPage() {
                   <button
                     type="button"
                     onClick={() => setRepuestosModal('agregar')}
-                    className="font-bold underline shrink-0"
+                    className="inline-flex items-center min-h-[44px] sm:min-h-[40px] px-2 font-bold underline shrink-0"
                   >
                     Agregar ahora
                   </button>
@@ -1581,7 +1636,7 @@ export default function OrdenPage() {
                 {approvedBudget && pendientesPorConsumir > 0 && (
                   <Button
                     loading={busy}
-                    className="w-full sm:w-auto min-h-[42px]"
+                    className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px]"
                     onClick={() => run(() => tallerApi.reservar(budget!.id_presupuesto), 'Repuestos reservados')}
                   >
                     Reservar repuestos pendientes ({pendientesPorConsumir})
@@ -1589,7 +1644,7 @@ export default function OrdenPage() {
                 )}
                 {isAdmin && approvedBudget && pendientesPorConsumir > 0 && (
                   <button type="button" disabled={busy}
-                    className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-xl border border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-400 text-xs font-bold hover:bg-orange-500/20"
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-400 text-xs font-bold hover:bg-orange-500/20"
                     onClick={() => setRepuestosModal('salida')}
                   >
                     <ScanBarcode size={15} /> Escanear salida
@@ -1597,7 +1652,7 @@ export default function OrdenPage() {
                 )}
                 {isAdmin && (
                   <button type="button" disabled={busy || hasPayments}
-                    className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-xl border border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-400 text-xs font-bold hover:bg-sky-500/20"
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-400 text-xs font-bold hover:bg-sky-500/20"
                     onClick={() => setRepuestosModal('devolucion')}
                   >
                     <RotateCcw size={14} /> Devolver a bodega
@@ -1632,7 +1687,7 @@ export default function OrdenPage() {
                     {consume && (
                       <Button
                         disabled={busy}
-                        className="flex-1 sm:flex-none min-h-[40px]"
+                        className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[40px]"
                         onClick={() => run(() => tallerApi.retirar(res.id_reserva), 'Repuesto retirado')}
                       >
                         Retirar de bodega
@@ -1642,7 +1697,7 @@ export default function OrdenPage() {
                       <Button
                         variant="secondary"
                         disabled={busy}
-                        className="flex-1 sm:flex-none min-h-[40px]"
+                        className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[40px]"
                         onClick={() => run(() => tallerApi.liberar(res.id_reserva), 'Reserva liberada')}
                       >
                         Liberar
@@ -1669,7 +1724,20 @@ export default function OrdenPage() {
           </Card>
 
           {/* Tareas checklist */}
-          <Card title="Lista de tareas" subtitle="Opcional: divide el trabajo en tareas puntuales para seguir el avance.">
+          <Card
+            key={`tareas-card-${tareasDefaultOpen}`}
+            collapsible
+            defaultOpen={tareasDefaultOpen}
+            title="Lista de tareas"
+            subtitle="Opcional: divide el trabajo en tareas puntuales para seguir el avance."
+            action={
+              tareasPendientesCount > 0 ? (
+                <Badge variant="warning">{tareasPendientesCount} pend.</Badge>
+              ) : flow.trabajos?.length ? (
+                <Badge variant="success">{flow.trabajos.length} listas</Badge>
+              ) : undefined
+            }
+          >
             {!flow.trabajos?.length && <p className="text-sm opacity-60">Sin tareas registradas.</p>}
             {flow.trabajos?.map(t => (
               <div
@@ -1687,7 +1755,7 @@ export default function OrdenPage() {
                 <div className="flex items-center gap-2 shrink-0">
                   {canWork ? (
                     <select
-                      className="gm-input-d text-xs min-h-[38px]"
+                      className="gm-input-d text-xs min-h-[44px] sm:min-h-[40px]"
                       value={t.estado}
                       onChange={e =>
                         run(() => tallerApi.actualizarTrabajo(orderId, t.id_trabajo, { estado: e.target.value }), 'Estado actualizado')
@@ -1704,7 +1772,7 @@ export default function OrdenPage() {
                   {canWork && (
                     <button
                       type="button"
-                      className="text-xs text-red-500 font-semibold px-2 py-1"
+                      className="inline-flex items-center justify-center min-h-[44px] sm:min-h-[40px] px-3 text-xs text-red-600 dark:text-red-400 font-semibold rounded-lg hover:bg-red-500/10"
                       onClick={() => run(() => tallerApi.eliminarTrabajo(orderId, t.id_trabajo), 'Tarea eliminada')}
                     >
                       Quitar
@@ -1782,10 +1850,10 @@ export default function OrdenPage() {
                   <ImageList data={d.fotos_evidencia} />
                   {canAnswer && d.estado === 'PENDIENTE' && !closed && (
                     <div className="flex gap-2">
-                      <Button disabled={busy} className="flex-1 sm:flex-none min-h-[40px]" onClick={() => run(() => tallerApi.decidirDano(d.id_dano, true), 'Daño aprobado')}>
+                      <Button disabled={busy} className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[40px]" onClick={() => run(() => tallerApi.decidirDano(d.id_dano, true), 'Daño aprobado')}>
                         Aprobar
                       </Button>
-                      <Button variant="secondary" disabled={busy} className="flex-1 sm:flex-none min-h-[40px]" onClick={() => run(() => tallerApi.decidirDano(d.id_dano, false), 'Daño rechazado')}>
+                      <Button variant="secondary" disabled={busy} className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[40px]" onClick={() => run(() => tallerApi.decidirDano(d.id_dano, false), 'Daño rechazado')}>
                         Rechazar
                       </Button>
                     </div>
@@ -1856,19 +1924,20 @@ export default function OrdenPage() {
             <div className="px-4 pb-4 pt-2 space-y-3 border-t border-slate-200/70 dark:border-white/10">
               {!flow.recomendaciones?.length && <p className="text-xs opacity-60">Sin recomendaciones registradas.</p>}
               {flow.recomendaciones?.map(recItem => (
-                <div key={recItem.id_recomendacion} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 text-sm">
-                  <span
-                    className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded mr-2 ${
+                <div key={recItem.id_recomendacion} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 text-sm flex flex-wrap items-start gap-2">
+                  <Badge
+                    variant={
                       recItem.prioridad === 'URGENTE'
-                        ? 'bg-red-100 text-red-700'
+                        ? 'danger'
                         : recItem.prioridad === 'PREVENTIVA'
-                          ? 'bg-amber-100 text-amber-700'
-                          : 'bg-blue-100 text-blue-700'
-                    }`}
+                          ? 'warning'
+                          : 'info'
+                    }
+                    className="text-[10px] shrink-0"
                   >
                     {recItem.prioridad}
-                  </span>
-                  {recItem.descripcion}
+                  </Badge>
+                  <span className="min-w-0 flex-1">{recItem.descripcion}</span>
                 </div>
               ))}
               {canWork && (
@@ -2122,7 +2191,7 @@ export default function OrdenPage() {
                           type="button"
                           disabled={items.length === 1}
                           onClick={() => setItems(old => old.filter((_, n) => n !== i))}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 dark:text-red-400 disabled:opacity-30"
+                          className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[40px] px-2.5 rounded-lg text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-500/10 disabled:opacity-30"
                         >
                           <Trash2 size={13} /> Quitar
                         </button>
@@ -2199,7 +2268,7 @@ export default function OrdenPage() {
                         />
                       </label>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 items-end">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5 items-end">
                         <label className="text-sm font-medium block min-w-0">
                           Cantidad
                           <input
@@ -2221,7 +2290,8 @@ export default function OrdenPage() {
                           />
                         </label>
                         <label className="text-sm font-medium block min-w-0">
-                          Precio unit. ($)
+                          <span className="sm:hidden">P. unit. ($)</span>
+                          <span className="hidden sm:inline">Precio unit. ($)</span>
                           <input
                             type="text"
                             inputMode="decimal"
@@ -2283,6 +2353,16 @@ export default function OrdenPage() {
                       placeholder="Notas sobre garantía, precios estimados o tiempos…"
                     />
                   </label>
+
+                  <div className="rounded-xl border border-slate-200 dark:border-white/15 bg-slate-100/80 dark:bg-white/[0.04] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs text-slate-600 dark:text-slate-300">
+                      <span>{items.filter(it => it.descripcion.trim().length > 0).length} ítem(s) · </span>
+                      <span className="font-semibold">Total acumulado del presupuesto</span>
+                    </div>
+                    <strong className="text-lg font-extrabold text-slate-900 dark:text-white tabular-nums">
+                      {fmtMoney(totalBorrador)}
+                    </strong>
+                  </div>
 
                   <div className="flex flex-col sm:flex-row flex-wrap gap-2 pt-1">
                     {editingBudgetId && approvedBudget ? (
@@ -2400,7 +2480,7 @@ export default function OrdenPage() {
                         <button
                           type="button"
                           onClick={() => setTab(bloq.targetTab)}
-                          className="font-bold underline underline-offset-2 shrink-0"
+                          className="inline-flex items-center min-h-[44px] sm:min-h-[40px] px-2 font-bold underline underline-offset-2 shrink-0"
                         >
                           {bloq.actionLabel}
                         </button>
@@ -2744,7 +2824,7 @@ export default function OrdenPage() {
           description="Esta acción es irreversible y solo aplica a órdenes en estado Pendiente o En proceso."
           size="md"
           footer={
-            <div className="flex items-center justify-end gap-2">
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 w-full">
               <Button
                 variant="secondary"
                 disabled={deletingOrder}

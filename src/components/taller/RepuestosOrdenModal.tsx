@@ -245,55 +245,59 @@ export default function RepuestosOrdenModal({
       size="md"
     >
       <div className="space-y-4">
-        <form
-          className="flex gap-2"
-          onSubmit={e => {
-            e.preventDefault();
-            void buscar(codigo, false);
-          }}
-        >
-          <div className="search-d flex-1 min-w-0">
-            <Search size={14} aria-hidden="true" />
-            <input
-              className="gm-input-d w-full"
-              aria-label="Buscar repuesto por nombre, código personal o código de barras"
-              placeholder="Nombre, código personal o código de barras…"
-              value={codigo}
-              disabled={busy}
-              onChange={e => {
-                setCodigo(e.target.value);
-                setProducto(null);
-                setError('');
+        {!camara && (
+          <>
+            <form
+              className="flex flex-col min-[360px]:flex-row gap-2"
+              onSubmit={e => {
+                e.preventDefault();
+                void buscar(codigo, false);
               }}
-            />
-            {codigo && !busy && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCodigo('');
-                  setProducto(null);
-                  setError('');
-                }}
-                aria-label="Limpiar búsqueda"
-              >
-                <X size={14} />
-              </button>
-            )}
-          </div>
-          <Button type="submit" disabled={busy || !codigo.trim()}>
-            Buscar
-          </Button>
-        </form>
+            >
+              <div className="search-d flex-1 min-w-0">
+                <Search size={14} aria-hidden="true" />
+                <input
+                  className="gm-input-d w-full"
+                  aria-label="Buscar repuesto por nombre, código personal o código de barras"
+                  placeholder="Nombre, código personal o código de barras…"
+                  value={codigo}
+                  disabled={busy}
+                  onChange={e => {
+                    setCodigo(e.target.value);
+                    setProducto(null);
+                    setError('');
+                  }}
+                />
+                {codigo && !busy && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCodigo('');
+                      setProducto(null);
+                      setError('');
+                    }}
+                    aria-label="Limpiar búsqueda"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+              <Button type="submit" disabled={busy || !codigo.trim()}>
+                Buscar
+              </Button>
+            </form>
 
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={busy}
-          icon={<ScanBarcode size={16} />}
-          onClick={() => setCamara(true)}
-        >
-          Escanear código
-        </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              icon={<ScanBarcode size={16} />}
+              onClick={() => setCamara(true)}
+            >
+              Escanear código
+            </Button>
+          </>
+        )}
 
         {camara && (
           <BarcodeCamera
@@ -315,7 +319,7 @@ export default function RepuestosOrdenModal({
         )}
 
         {/* Sugerencias iniciales (3 opciones) o coincidencias de búsqueda */}
-        {!producto && (
+        {!producto && !camara && (
           <div className="space-y-2">
             <p className="text-xs font-semibold text-slate-600 dark:text-slate-400">
               {mostrandoSugerencias
@@ -388,7 +392,7 @@ export default function RepuestosOrdenModal({
                   setCodigo('');
                   setError('');
                 }}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white shrink-0"
+                className="min-h-[44px] px-3 inline-flex items-center rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/10 shrink-0"
               >
                 Cambiar
               </button>
