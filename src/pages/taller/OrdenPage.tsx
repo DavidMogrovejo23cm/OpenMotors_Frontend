@@ -11,7 +11,6 @@ import {
   Calendar,
   FileText,
   Check,
-  CheckCircle2,
   Car,
   User,
   Pencil,
@@ -680,9 +679,8 @@ export default function OrdenPage() {
         <span className="md:hidden text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
           Detalle de servicio
         </span>
-        <span className={`inline-flex items-center gap-1 font-semibold ${doneCount === TABS.length ? 'text-emerald-700 dark:text-emerald-400' : ''}`}>
-          {doneCount === TABS.length && <CheckCircle2 size={13} aria-hidden="true" />}
-          {doneCount} de {TABS.length} fases listas
+        <span className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
+          Fases completadas: {doneCount}/{TABS.length}
         </span>
       </div>
 
@@ -1006,27 +1004,39 @@ export default function OrdenPage() {
                 key={key}
                 type="button"
                 aria-current={active ? 'step' : undefined}
+                aria-label={`${label}: ${active ? 'pestaña actual, ' : ''}${isDone ? 'fase realizada' : 'fase pendiente'}`}
                 onClick={() => setTab(key)}
-                className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 min-w-0 rounded-t-2xl rounded-b-none border border-b-0 px-1 sm:px-3 transition-all ${
+                className={`relative overflow-hidden flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 min-w-0 rounded-t-2xl rounded-b-none border border-b-0 px-1 sm:px-3 transition-all ${
                   active
-                    ? 'bg-[#C81E2B] !text-white border-[#C81E2B] pt-2.5 pb-3 shadow-sm -mb-px z-10'
+                    ? 'bg-[#C81E2B] !text-white border-[#C81E2B] pt-3 pb-3 shadow-sm -mb-px z-10'
                     : isDone
-                      ? 'bg-emerald-50/90 dark:bg-emerald-500/10 border-emerald-200/80 dark:border-emerald-500/25 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100/70 dark:hover:bg-emerald-500/15 py-2'
-                      : 'bg-slate-100/85 dark:bg-white/[0.04] border-slate-200/90 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-white/[0.08] py-2'
+                      ? 'bg-white dark:bg-[#171C26] border-slate-200 dark:border-white/10 text-slate-900 dark:text-white hover:bg-slate-50 dark:hover:bg-[#1D2431] pt-2.5 pb-2'
+                      : 'bg-slate-100/80 dark:bg-white/[0.03] border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-white/[0.06] pt-2.5 pb-2'
                 }`}
               >
-                {isDone ? (
-                  <Check
-                    size={13}
-                    className={`shrink-0 ${active ? 'text-white' : 'text-emerald-700 dark:text-emerald-400'}`}
+                {!active && isDone && (
+                  <span
                     aria-hidden="true"
+                    className="absolute inset-x-0 top-0 h-[3px] bg-slate-800 dark:bg-slate-200"
                   />
-                ) : (
-                  <span className={`text-[10px] sm:text-[11px] font-bold shrink-0 ${active ? 'text-white/90' : 'text-slate-400'}`}>
-                    {idx + 1}.
-                  </span>
                 )}
-                <span className="text-[10.5px] min-[360px]:text-[11.5px] sm:text-sm font-bold leading-tight tracking-tight truncate max-w-full">
+                <span
+                  aria-hidden="true"
+                  className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-extrabold tabular-nums shrink-0 ${
+                    active
+                      ? 'bg-white/20 text-white'
+                      : isDone
+                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                        : 'border border-slate-300 dark:border-white/20 text-slate-400 dark:text-slate-500'
+                  }`}
+                >
+                  {idx + 1}
+                </span>
+                <span
+                  className={`text-[10.5px] min-[360px]:text-[11.5px] sm:text-sm leading-tight tracking-tight truncate max-w-full ${
+                    active || isDone ? 'font-bold' : 'font-medium'
+                  }`}
+                >
                   {label}
                 </span>
               </button>
