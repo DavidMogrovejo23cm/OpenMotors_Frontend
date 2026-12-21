@@ -20,6 +20,7 @@ import {
   BookmarkCheck,
   Search,
   X,
+  FileText,
 } from 'lucide-react';
 import { kardexApi, tallerApi, type Movimiento, type Reserva } from '../../lib/tallerApi';
 import { productosApi, registrosApi, usuariosApi } from '../../lib/api';
@@ -36,6 +37,8 @@ import {
 import Button from '../../components/ui/Button';
 import Pagination from '../../components/ui/Pagination';
 import BarcodeCamera from '../../components/inventory/BarcodeCamera';
+import FacturaProveedorInput from '../../components/inventory/FacturaProveedorInput';
+import FacturaComprobanteModal from '../../components/inventory/FacturaComprobanteModal';
 import { limpiarCodigoEscaneado, validarFormatoCodigoBarras } from '../../lib/barcodeScanner';
 import {
   getStockDisponible,
@@ -45,6 +48,7 @@ import {
   ORIGEN_MOVIMIENTO_LABEL,
   TIPO_MOVIMIENTO_LABEL,
   totalItemsVenta,
+  validarFacturaProveedorIngreso,
   validarItemsVenta,
   type MetodoPagoVenta,
   type VentaItemLinea,
@@ -124,6 +128,9 @@ export default function EscaneoPage() {
   const [tipoEntrada, setTipoEntrada] = useState<TipoEntrada>('COMPRA_PROVEEDOR');
   const [motivo, setMotivo] = useState('');
   const [referenciaFactura, setReferenciaFactura] = useState('');
+  const [comprobanteFacturaUrl, setComprobanteFacturaUrl] = useState('');
+  const [facturaError, setFacturaError] = useState<string | null>(null);
+  const [facturaUploading, setFacturaUploading] = useState(false);
   const [proveedorEntrada, setProveedorEntrada] = useState('');
   const [costoEntrada, setCostoEntrada] = useState('');
   const [precioEntrada, setPrecioEntrada] = useState('');
@@ -172,6 +179,7 @@ export default function EscaneoPage() {
   const [fechaInicio, setFechaInicio] = useState('');
   const [fechaFin, setFechaFin] = useState('');
   const [ordenes, setOrdenes] = useState<RegistroDetalle[]>([]);
+  const [comprobanteModalMov, setComprobanteModalMov] = useState<Movimiento | null>(null);
 
   const requestLock = useRef(false);
   const searchSeqRef = useRef(0);
@@ -373,6 +381,9 @@ export default function EscaneoPage() {
     setCantidad(1);
     setMotivo('');
     setReferenciaFactura('');
+    setComprobanteFacturaUrl('');
+    setFacturaError(null);
+    setFacturaUploading(false);
     setProveedorEntrada('');
     setRegistrarGasto(false);
     setUnknownCode('');
@@ -419,6 +430,22 @@ export default function EscaneoPage() {
     if (tipo === 'salida' && accionOrden === 'reservar' && cantidad > disp) {
       setError(`No hay suficientes unidades disponibles para apartar. Puedes apartar ${disp}.`);
       return;
+    }
+    if (tipo === 'entrada') {
+      if (facturaUploading) {
+        setError('Espera a que termine de subir la factura del proveedor.');
+        return;
+      }
+      const errFactura = validarFacturaProveedorIngreso({
+        requerido: tipoEntrada !== 'SALDO_INICIAL',
+        numeroFactura: referenciaFactura,
+        comprobanteUrl: comprobanteFacturaUrl,
+      });
+      if (errFactura) {
+        setFacturaError(errFactura);
+        setError(errFactura);
+        return;
+      }
     }
 
     requestLock.current = true;
@@ -484,7 +511,9 @@ export default function EscaneoPage() {
           id_registro: (tipo === 'salida' || tipo === 'devolucion') ? Number(orden) : undefined,
           origen: origenMov,
           motivo: motivoFinal,
+          exigir_factura: tipo === 'entrada' ? tipoEntrada !== 'SALDO_INICIAL' : undefined,
           numero_factura_proveedor: tipo === 'entrada' && referenciaFactura.trim() ? referenciaFactura.trim() : undefined,
+          comprobante_url: tipo === 'entrada' && comprobanteFacturaUrl.trim() ? comprobanteFacturaUrl.trim() : undefined,
           proveedor: tipo === 'entrada' && proveedorEntrada.trim() ? proveedorEntrada.trim() : undefined,
           costo_unitario: tipo === 'entrada' && costoEntrada !== '' ? Number(costoEntrada) : undefined,
           precio_venta: tipo === 'entrada' && precioEntrada !== '' ? Number(precioEntrada) : undefined,
@@ -522,6 +551,8 @@ export default function EscaneoPage() {
       setCantidad(1);
       setMotivo('');
       setReferenciaFactura('');
+      setComprobanteFacturaUrl('');
+      setFacturaError(null);
       setRegistrarGasto(false);
       opKey.current = crypto.randomUUID();
       await load(0);
@@ -1190,7 +1221,15 @@ export default function EscaneoPage() {
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() => { setProducto(null); setProductoDesactivado(false); setCodigo(''); setError(''); }}
+                onClick={() => {
+                  setProducto(null);
+                  setProductoDesactivado(false);
+                  setCodigo('');
+                  setReferenciaFactura('');
+                  setComprobanteFacturaUrl('');
+                  setFacturaError(null);
+                  setError('');
+                }}
               >
                 Cambiar producto
               </Button>
@@ -1427,22 +1466,37 @@ export default function EscaneoPage() {
                       </div>
                     )}
 
+                    {/* Factura del proveedor directamente visible en entradas */}
+                    {tipo === 'entrada' && (
+                      <FacturaProveedorInput
+                        numeroFactura={referenciaFactura}
+                        onNumeroFacturaChange={(value) => {
+                          setReferenciaFactura(value);
+                          setFacturaError(null);
+                          setError('');
+                          opKey.current = crypto.randomUUID();
+                        }}
+                        comprobanteUrl={comprobanteFacturaUrl}
+                        onComprobanteUrlChange={(url) => {
+                          setComprobanteFacturaUrl(url);
+                          setFacturaError(null);
+                          setError('');
+                          opKey.current = crypto.randomUUID();
+                        }}
+                        requerido={tipoEntrada !== 'SALDO_INICIAL'}
+                        disabled={busy}
+                        onUploadingChange={setFacturaUploading}
+                        error={facturaError}
+                      />
+                    )}
+
                     {/* Opciones secundarias plegables para entradas (Formularios breves) */}
                     {tipo === 'entrada' && (
                       <details className="rounded-xl border p-3 text-sm">
                         <summary className="cursor-pointer font-semibold min-h-[44px] flex items-center">
-                          Opciones adicionales (factura de proveedor, actualizar precio o registrar gasto)
+                          Opciones adicionales (proveedor, actualizar precio o registrar gasto)
                         </summary>
-                        <div className="grid sm:grid-cols-2 gap-3 mt-3">
-                          <label className="block text-xs font-semibold">
-                            N.º de factura / referencia
-                            <input
-                              className="gm-input-d block w-full mt-1"
-                              placeholder="Ej. FAC-001-00234"
-                              value={referenciaFactura}
-                              onChange={e => { setReferenciaFactura(e.target.value); opKey.current = crypto.randomUUID(); }}
-                            />
-                          </label>
+                        <div className="grid sm:grid-cols-3 gap-3 mt-3">
                           <label className="block text-xs font-semibold">
                             Proveedor
                             <input
@@ -1502,7 +1556,7 @@ export default function EscaneoPage() {
                     </div>
 
                     <div className="flex flex-wrap gap-2">
-                      <Button type="submit" loading={busy}>
+                      <Button type="submit" loading={busy} disabled={tipo === 'entrada' && facturaUploading}>
                         {tipo === 'entrada' && `Confirmar entrada de ${cantidad} unidad${cantidad === 1 ? '' : 'es'}`}
                         {tipo === 'devolucion' && `Confirmar devolución de ${cantidad} unidad${cantidad === 1 ? '' : 'es'}`}
                         {tipo === 'ajuste' && `Confirmar conteo de ${nuevoStockAjuste} unidad${nuevoStockAjuste === 1 ? '' : 'es'}`}
@@ -1512,7 +1566,15 @@ export default function EscaneoPage() {
                       <Button
                         type="button"
                         variant="secondary"
-                        onClick={() => { setProducto(null); setCodigo(''); setMotivo(''); setError(''); }}
+                        onClick={() => {
+                          setProducto(null);
+                          setCodigo('');
+                          setMotivo('');
+                          setReferenciaFactura('');
+                          setComprobanteFacturaUrl('');
+                          setFacturaError(null);
+                          setError('');
+                        }}
                       >
                         Cancelar
                       </Button>
@@ -1908,12 +1970,32 @@ export default function EscaneoPage() {
                       <p className="truncate">
                         <strong className="text-slate-700 dark:text-slate-300">Resp.:</strong> {m.id_registro ? `Orden #${m.id_registro}` : 'Mostrador'} · {m.nombre_usuario ?? '—'}
                       </p>
+                      {m.numero_factura_proveedor && (
+                        <p className="truncate">
+                          <strong className="text-slate-700 dark:text-slate-300">N.º factura:</strong>{' '}
+                          <span className="font-mono">{m.numero_factura_proveedor}</span>
+                        </p>
+                      )}
                       {m.motivo && (
                         <p className="line-clamp-2">
                           <strong className="text-slate-700 dark:text-slate-300">Motivo:</strong> {m.motivo}
                         </p>
                       )}
                     </div>
+                    {m.comprobante_url && (
+                      <div className="pt-1">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          icon={<FileText size={14} />}
+                          className="w-full min-h-[44px]"
+                          onClick={() => setComprobanteModalMov(m)}
+                        >
+                          Ver factura
+                        </Button>
+                      </div>
+                    )}
                   </article>
                 );
               })}
@@ -1930,13 +2012,14 @@ export default function EscaneoPage() {
                     <th>Cant.</th>
                     <th>Existencias</th>
                     <th>Responsable</th>
+                    <th>Factura</th>
                     <th>Motivo</th>
                   </tr>
                 </thead>
                 <tbody>
                   {movimientos.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="text-center py-10 text-sm text-slate-500 dark:text-slate-400">
+                      <td colSpan={9} className="text-center py-10 text-sm text-slate-500 dark:text-slate-400">
                         {filtroCodigo || filtroTipo || fechaInicio || fechaFin ? (
                           <div className="space-y-2">
                             <p>No se encontraron movimientos para este filtro.</p>
@@ -1980,6 +2063,31 @@ export default function EscaneoPage() {
                         <td className="font-bold tabular-nums">{m.cantidad}</td>
                         <td className="tabular-nums whitespace-nowrap text-xs text-slate-700 dark:text-slate-300">{m.stock_anterior} → <strong>{m.stock_nuevo}</strong></td>
                         <td className="text-xs text-slate-600 dark:text-slate-300">{m.id_registro ? `Orden #${m.id_registro}` : 'Mostrador'} · {m.nombre_usuario ?? '—'}</td>
+                        <td className="text-xs text-slate-700 dark:text-slate-300">
+                          {m.numero_factura_proveedor || m.comprobante_url ? (
+                            <div className="flex flex-col items-start gap-1">
+                              {m.numero_factura_proveedor && (
+                                <span className="font-mono font-semibold whitespace-nowrap">
+                                  {m.numero_factura_proveedor}
+                                </span>
+                              )}
+                              {m.comprobante_url && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  icon={<FileText size={13} />}
+                                  className="min-h-[44px]"
+                                  onClick={() => setComprobanteModalMov(m)}
+                                >
+                                  Ver factura
+                                </Button>
+                              )}
+                            </div>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
                         <td className="text-xs text-slate-600 dark:text-slate-400 max-w-[240px]">{m.motivo || '—'}</td>
                       </tr>
                     );
@@ -2003,6 +2111,15 @@ export default function EscaneoPage() {
           />
         </section>
       )}
+
+      <FacturaComprobanteModal
+        open={!!comprobanteModalMov}
+        onClose={() => setComprobanteModalMov(null)}
+        comprobanteUrl={comprobanteModalMov?.comprobante_url}
+        numeroFactura={comprobanteModalMov?.numero_factura_proveedor}
+        proveedor={comprobanteModalMov?.proveedor}
+        productoNombre={comprobanteModalMov?.producto_nombre}
+      />
     </div>
   );
 }

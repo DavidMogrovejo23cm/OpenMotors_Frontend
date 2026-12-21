@@ -5,7 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom';
    ───────────────────────────────────────────── */
 
 import { useEffect, useState, useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
-import { Plus, Search, Pencil, Trash2, Package, AlertTriangle, ShoppingCart, Tags, FolderPlus, Minus, UserCheck, Mail, Camera, ImagePlus, Power, PackagePlus, ScanBarcode, CheckCircle2, XCircle, X, ChevronDown, MoreVertical } from 'lucide-react';
+import { Plus, Search, Pencil, Trash2, Package, AlertTriangle, ShoppingCart, Tags, FolderPlus, Minus, UserCheck, Mail, Camera, ImagePlus, Power, PackagePlus, ScanBarcode, CheckCircle2, XCircle, X, ChevronDown, MoreVertical, FileText } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -13,12 +13,12 @@ import { z } from 'zod';
 import gsap from 'gsap';
 import { productosApi, categoriasApi, usuariosApi, carrosApi, proveedorContactosApi } from '../../lib/api';
 import { useArchivoPrivadoUrl } from '../../hooks/useArchivoPrivadoUrl';
-import { kardexApi } from '../../lib/tallerApi';
+import { kardexApi, type Movimiento } from '../../lib/tallerApi';
 import { isNativeApp } from '../../lib/platform';
 import { useTheme } from '../../lib/theme';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../components/ui/Toast';
-import { extractCedula, extractPhone, fmtMoney, getErrorMsg, nextProductCode } from '../../lib/utils';
+import { extractCedula, extractPhone, fmtDate, fmtMoney, getErrorMsg, nextProductCode } from '../../lib/utils';
 import { matchesSearch } from '../../lib/search';
 import { paginateItems } from '../../lib/pagination';
 import Pagination from '../../components/ui/Pagination';
@@ -36,6 +36,8 @@ import Input from '../../components/ui/Input';
 import Badge from '../../components/ui/Badge';
 import Modal from '../../components/ui/Modal';
 import BarcodeCamera from '../../components/inventory/BarcodeCamera';
+import FacturaProveedorInput from '../../components/inventory/FacturaProveedorInput';
+import FacturaComprobanteModal from '../../components/inventory/FacturaComprobanteModal';
 import { PageHeader, StateBlock } from '../../components/ui/WorkshopUI';
 import {
   esStockBajoMinimo,
@@ -44,6 +46,7 @@ import {
   mergeVentaItems,
   METODOS_PAGO_VENTA,
   totalItemsVenta,
+  validarFacturaProveedorIngreso,
   validarItemsVenta,
   type MetodoPagoVenta,
   type VentaItemLinea,
@@ -115,6 +118,324 @@ function SkeletonRow() {
         </td>
       ))}
     </tr>
+  );
+}
+
+const FACTURAS_PAGE_SIZE = 15;
+
+function HistorialFacturasModal({
+  open,
+  onClose,
+  productoFiltro,
+  onClearProductoFiltro,
+}: {
+  open: boolean;
+  onClose: () => void;
+  productoFiltro: Producto | null;
+  onClearProductoFiltro: () => void;
+}) {
+  const [search, setSearch] = useState('');
+  const [offset, setOffset] = useState(0);
+  const [items, setItems] = useState<Movimiento[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [comprobanteTarget, setComprobanteTarget] = useState<Movimiento | null>(null);
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    if (!open) {
+      setSearch('');
+      setOffset(0);
+      setError('');
+      setComprobanteTarget(null);
+    }
+  }, [open]);
+
+  const cargar = useCallback(async (currentOffset: number, currentSearch: string) => {
+    const seq = ++seqRef.current;
+    setLoading(true);
+    setError('');
+    try {
+      const { data } = await kardexApi.movimientosPaginado({
+        solo_con_factura: true,
+        id_producto: productoFiltro?.id_producto,
+        codigo: currentSearch.trim() || undefined,
+        offset: currentOffset,
+        limit: FACTURAS_PAGE_SIZE,
+      });
+      if (seq !== seqRef.current) return;
+      setItems(data.items ?? []);
+      setTotal(data.total ?? 0);
+    } catch (err) {
+      if (seq !== seqRef.current) return;
+      setError(getErrorMsg(err));
+    } finally {
+      if (seq === seqRef.current) setLoading(false);
+    }
+  }, [productoFiltro?.id_producto]);
+
+  useEffect(() => {
+    if (!open) return;
+    const delay = search.trim() ? 220 : 0;
+    const tid = window.setTimeout(() => {
+      void cargar(offset, search);
+    }, delay);
+    return () => window.clearTimeout(tid);
+  }, [open, offset, search, cargar]);
+
+  return (
+    <>
+      <Modal
+        open={open}
+        onClose={onClose}
+        dismissible={!comprobanteTarget}
+        title="Historial de facturas de proveedor"
+        description={
+          productoFiltro
+            ? `Ingresos con factura registrados para ${productoFiltro.nombre}`
+            : 'Consulta facturas adjuntas de compras e ingresos de mercadería.'
+        }
+        size="4xl"
+        footer={
+          <Button variant="secondary" className="min-h-[44px]" onClick={onClose}>
+            Cerrar
+          </Button>
+        }
+      >
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="search-d flex-1 min-w-0 w-full sm:min-w-[240px]">
+              <Search size={15} />
+              <input
+                className="gm-input-d w-full min-h-[44px]"
+                placeholder="Buscar por producto, código, N.º factura o proveedor..."
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setOffset(0);
+                }}
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch('');
+                    setOffset(0);
+                  }}
+                  aria-label="Limpiar búsqueda de facturas"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            {productoFiltro && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOffset(0);
+                  onClearProductoFiltro();
+                }}
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-lg border border-[#C81E2B]/30 bg-[#C81E2B]/10 text-xs font-semibold text-[#C81E2B] dark:text-red-300 hover:bg-[#C81E2B]/15 transition-colors"
+              >
+                <span className="truncate max-w-[200px]">Producto: {productoFiltro.nombre}</span>
+                <X size={13} />
+              </button>
+            )}
+          </div>
+
+          {loading ? (
+            <StateBlock kind="loading" title="Cargando facturas de proveedor..." />
+          ) : error ? (
+            <StateBlock
+              kind="error"
+              title="No se pudo cargar el historial de facturas"
+              description={error}
+              actionLabel="Reintentar"
+              onAction={() => void cargar(offset, search)}
+            />
+          ) : items.length === 0 ? (
+            <StateBlock
+              kind="empty"
+              icon={FileText}
+              title="Sin facturas registradas"
+              description={
+                search.trim() || productoFiltro
+                  ? 'No se encontraron facturas con los filtros aplicados.'
+                  : 'Cuando ingreses mercadería con factura y foto/PDF aparecerán aquí.'
+              }
+              actionLabel={search.trim() || productoFiltro ? 'Limpiar filtros' : undefined}
+              onAction={
+                search.trim() || productoFiltro
+                  ? () => {
+                      setSearch('');
+                      setOffset(0);
+                      if (productoFiltro) onClearProductoFiltro();
+                    }
+                  : undefined
+              }
+            />
+          ) : (
+            <>
+              {/* Tarjetas en móvil */}
+              <div className="space-y-3 md:hidden">
+                {items.map((m) => (
+                  <article
+                    key={m.id_movimiento}
+                    className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-bold text-sm text-slate-900 dark:text-white leading-snug break-words">
+                          {m.producto_nombre}
+                        </p>
+                        {(m.codigo_personal || m.codigo_barras) && (
+                          <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                            {m.codigo_personal || m.codigo_barras}
+                          </p>
+                        )}
+                      </div>
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/25 shrink-0 tabular-nums">
+                        +{m.cantidad} u.
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-xs">
+                      <div className="min-w-0">
+                        <span className="block text-[11px] text-slate-500 dark:text-slate-400">N.º factura</span>
+                        <strong className="font-mono text-slate-900 dark:text-white break-all">
+                          {m.numero_factura_proveedor || '—'}
+                        </strong>
+                      </div>
+                      <div className="text-right min-w-0">
+                        <span className="block text-[11px] text-slate-500 dark:text-slate-400">Fecha</span>
+                        <span className="text-slate-700 dark:text-slate-200">{fmtDate(m.fecha)}</span>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-[11px] text-slate-500 dark:text-slate-400">Costo unit.</span>
+                        <span className="font-semibold text-slate-900 dark:text-white tabular-nums">
+                          {m.costo_unitario != null ? fmtMoney(m.costo_unitario) : '—'}
+                        </span>
+                      </div>
+                      <div className="text-right min-w-0">
+                        <span className="block text-[11px] text-slate-500 dark:text-slate-400">Proveedor</span>
+                        <span className="text-slate-700 dark:text-slate-200 truncate block">
+                          {m.proveedor || '—'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.06]">
+                      <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                        Resp.: <strong className="text-slate-700 dark:text-slate-200">{m.nombre_usuario || '—'}</strong>
+                      </span>
+                      {m.comprobante_url ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          icon={<FileText size={14} />}
+                          className="min-h-[44px] shrink-0"
+                          onClick={() => setComprobanteTarget(m)}
+                        >
+                          Ver factura
+                        </Button>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">Sin archivo</span>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+
+              {/* Tabla en escritorio */}
+              <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200 dark:border-white/10">
+                <table className="gm-table-d">
+                  <thead>
+                    <tr>
+                      <th>Fecha</th>
+                      <th>Producto</th>
+                      <th>Cant.</th>
+                      <th>Costo</th>
+                      <th>Proveedor</th>
+                      <th>N.º factura</th>
+                      <th>Responsable</th>
+                      <th>Comprobante</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.map((m) => (
+                      <tr key={m.id_movimiento}>
+                        <td className="whitespace-nowrap text-xs text-slate-600 dark:text-slate-400">
+                          {fmtDate(m.fecha)}
+                        </td>
+                        <td>
+                          <p className="font-semibold text-slate-900 dark:text-white">{m.producto_nombre}</p>
+                          {(m.codigo_personal || m.codigo_barras) && (
+                            <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                              {m.codigo_personal || m.codigo_barras}
+                            </p>
+                          )}
+                        </td>
+                        <td className="font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                          +{m.cantidad}
+                        </td>
+                        <td className="tabular-nums text-xs text-slate-700 dark:text-slate-300">
+                          {m.costo_unitario != null ? fmtMoney(m.costo_unitario) : '—'}
+                        </td>
+                        <td className="text-xs text-slate-700 dark:text-slate-300 max-w-[160px] truncate">
+                          {m.proveedor || '—'}
+                        </td>
+                        <td className="font-mono text-xs font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                          {m.numero_factura_proveedor || '—'}
+                        </td>
+                        <td className="text-xs text-slate-600 dark:text-slate-300">
+                          {m.nombre_usuario || '—'}
+                        </td>
+                        <td>
+                          {m.comprobante_url ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              icon={<FileText size={14} />}
+                              className="min-h-[44px]"
+                              onClick={() => setComprobanteTarget(m)}
+                            >
+                              Ver factura
+                            </Button>
+                          ) : (
+                            <span className="text-xs text-slate-400">Sin archivo</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <Pagination
+                total={total}
+                page={Math.floor(offset / FACTURAS_PAGE_SIZE) + 1}
+                pageSize={FACTURAS_PAGE_SIZE}
+                onPageChange={(nextPage) => setOffset((nextPage - 1) * FACTURAS_PAGE_SIZE)}
+                itemLabel="facturas"
+              />
+            </>
+          )}
+        </div>
+      </Modal>
+
+      <FacturaComprobanteModal
+        open={!!comprobanteTarget}
+        onClose={() => setComprobanteTarget(null)}
+        comprobanteUrl={comprobanteTarget?.comprobante_url}
+        numeroFactura={comprobanteTarget?.numero_factura_proveedor}
+        proveedor={comprobanteTarget?.proveedor}
+        productoNombre={comprobanteTarget?.producto_nombre}
+      />
+    </>
   );
 }
 
@@ -204,8 +525,37 @@ export default function InventoryPage() {
   const [vnMetodoPago,  setVnMetodoPago]  = useState<MetodoPagoVenta>('EFECTIVO');
 
   const [addStockOpen,  setAddStockOpen]  = useState(false);
-  const [addStockVals,  setAddStockVals]  = useState<{ cant: number; costo: number; pvp: number; motivo: string; registrar_gasto: boolean; id_proveedor?: string }>({ cant: 1, costo: 0, pvp: 0, motivo: 'Reposición de inventario', registrar_gasto: false });
+  const [addStockTarget, setAddStockTarget] = useState<Producto | null>(null);
+  const [addStockVals,  setAddStockVals]  = useState<{
+    cant: number;
+    costo: number;
+    pvp: number;
+    motivo: string;
+    registrar_gasto: boolean;
+    id_proveedor?: string;
+    numero_factura_proveedor: string;
+    comprobante_url: string;
+  }>({
+    cant: 1,
+    costo: 0,
+    pvp: 0,
+    motivo: 'Reposición de inventario',
+    registrar_gasto: false,
+    numero_factura_proveedor: '',
+    comprobante_url: '',
+  });
+  const [addStockFacturaError, setAddStockFacturaError] = useState<string | null>(null);
+  const [addStockFacturaUploading, setAddStockFacturaUploading] = useState(false);
   const [addingStock,   setAddingStock]   = useState(false);
+
+  const [createNumeroFactura, setCreateNumeroFactura] = useState('');
+  const [createComprobanteUrl, setCreateComprobanteUrl] = useState('');
+  const [createFacturaError, setCreateFacturaError] = useState<string | null>(null);
+  const [createFacturaUploading, setCreateFacturaUploading] = useState(false);
+
+  const [historialFacturasOpen, setHistorialFacturasOpen] = useState(false);
+  const [historialProductoFiltro, setHistorialProductoFiltro] = useState<Producto | null>(null);
+
   const sellOpKey = useRef(crypto.randomUUID());
   const vnOpKey   = useRef(crypto.randomUUID());
   const addStockOpKey = useRef(crypto.randomUUID());
@@ -219,7 +569,7 @@ export default function InventoryPage() {
   const getDisponible = getStockDisponible;
   const isBajoMinimo = esStockBajoMinimo;
 
-  const { register, handleSubmit, reset, getValues, setValue, formState: { errors } } = useForm<Form>({
+  const { register, handleSubmit, reset, getValues, setValue, watch, formState: { errors } } = useForm<Form>({
     resolver: zodResolver(schema) as Resolver<Form>,
   });
 
@@ -288,7 +638,7 @@ export default function InventoryPage() {
     }
     const rect = btn.getBoundingClientRect();
     const spaceBelow = window.innerHeight - rect.bottom;
-    const openUp = spaceBelow < 290;
+    const openUp = spaceBelow < 360;
     setRowMenu({
       producto,
       top: openUp ? rect.top - 6 : rect.bottom + 6,
@@ -320,10 +670,62 @@ export default function InventoryPage() {
     return () => ctx.revert();
   }, [loading]);
 
+  const resetCreateFactura = useCallback(() => {
+    setCreateNumeroFactura('');
+    setCreateComprobanteUrl('');
+    setCreateFacturaError(null);
+    setCreateFacturaUploading(false);
+  }, []);
+
+  const closeProductModal = useCallback(() => {
+    setBarcodeCameraOpen(false);
+    setModalOpen(false);
+    resetCreateFactura();
+  }, [resetCreateFactura]);
+
+  const openAddStock = useCallback((
+    p: Producto,
+    overrides?: { costo?: number; pvp?: number; id_proveedor?: string },
+  ) => {
+    addStockOpKey.current = crypto.randomUUID();
+    setAddStockTarget(p);
+    setAddStockFacturaError(null);
+    setAddStockFacturaUploading(false);
+    setAddStockVals({
+      cant: 1,
+      costo: overrides?.costo ?? Number(p.costo || 0),
+      pvp: overrides?.pvp ?? Number(p.pvp || 0),
+      motivo: 'Reposición de inventario',
+      registrar_gasto: false,
+      id_proveedor: overrides?.id_proveedor ?? (p.codigo_proveedor || ''),
+      numero_factura_proveedor: '',
+      comprobante_url: '',
+    });
+    setAddStockOpen(true);
+  }, []);
+
+  const closeAddStock = useCallback(() => {
+    setAddStockOpen(false);
+    setAddStockTarget(null);
+    setAddStockFacturaError(null);
+    setAddStockFacturaUploading(false);
+    setAddStockVals((v) => ({
+      ...v,
+      numero_factura_proveedor: '',
+      comprobante_url: '',
+    }));
+  }, []);
+
+  const openHistorialFacturas = useCallback((producto?: Producto | null) => {
+    setHistorialProductoFiltro(producto ?? null);
+    setHistorialFacturasOpen(true);
+  }, []);
+
   const openCreate = useCallback(() => {
     setImageFile(null);
     setPreviewUrl(null);
     setEditTarget(null);
+    resetCreateFactura();
     reset({
       codigo_barras: '', unidad_medida: 'UNIDAD', stock_minimo: 2,
       nombre: '', descripcion: '', codigo_proveedor: '', costo: 0, pvp: 0, stock: 0, id_categoria: undefined,
@@ -334,7 +736,7 @@ export default function InventoryPage() {
     });
     setBarcodeCameraOpen(false);
     setModalOpen(true);
-  }, [productos, reset]);
+  }, [productos, reset, resetCreateFactura]);
 
   useEffect(() => {
     if (loading || !canEdit || !pendingBarcode.current) return;
@@ -348,6 +750,7 @@ export default function InventoryPage() {
     setImageFile(null);
     setPreviewUrl(null);
     setEditTarget(p);
+    resetCreateFactura();
     reset({
       codigo_barras: p.codigo_barras || '', unidad_medida: p.unidad_medida || 'UNIDAD', stock_minimo: p.stock_minimo ?? 2,
       nombre: p.nombre || '', descripcion: p.descripcion || '',
@@ -362,6 +765,24 @@ export default function InventoryPage() {
   };
 
   const onSubmit = async (data: Form) => {
+    const stockInicial = Number(data.stock || 0);
+    if (!editTarget && stockInicial > 0) {
+      if (createFacturaUploading) {
+        toast.warning('Espera a que termine de subir la factura del proveedor.');
+        return;
+      }
+      const errFactura = validarFacturaProveedorIngreso({
+        requerido: true,
+        numeroFactura: createNumeroFactura,
+        comprobanteUrl: createComprobanteUrl,
+      });
+      if (errFactura) {
+        setCreateFacturaError(errFactura);
+        toast.error(errFactura);
+        return;
+      }
+    }
+
     setSaving(true);
     try {
       let finalUrl: string | undefined = undefined;
@@ -376,8 +797,18 @@ export default function InventoryPage() {
       }
 
       const submissionData: Record<string, unknown> = { ...data, ...(finalUrl ? { ruta_imagenproductos: finalUrl } : {}) };
+      const provSeleccionado = proveedores.find((pr) => pr.codigo === data.codigo_proveedor);
+      if (provSeleccionado) {
+        submissionData.proveedor = `${provSeleccionado.nombre} (${provSeleccionado.codigo})`;
+      }
       // HU-27: Nunca alterar stock directamente desde PUT /productos/{id}; usar Kardex entrada/salida/ajuste
-      if (editTarget) delete submissionData.stock;
+      if (editTarget) {
+        delete submissionData.stock;
+      } else if (stockInicial > 0) {
+        submissionData.exigir_factura = true;
+        submissionData.numero_factura_proveedor = createNumeroFactura.trim();
+        submissionData.comprobante_url = createComprobanteUrl.trim();
+      }
 
       if (editTarget) {
         await productosApi.update(editTarget.id_producto, submissionData);
@@ -386,8 +817,7 @@ export default function InventoryPage() {
         await productosApi.create(submissionData);
         toast.success('Producto creado');
       }
-      setBarcodeCameraOpen(false);
-      setModalOpen(false);
+      closeProductModal();
       fetchData();
     } catch (err) { toast.error(getErrorMsg(err)); }
     finally { 
@@ -896,9 +1326,33 @@ export default function InventoryPage() {
                         <span>Gestionar categorías</span>
                       </button>
                     )}
+                    {(isAdmin || canEdit) && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setHeaderMenuOpen(false);
+                          openHistorialFacturas();
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors text-left"
+                      >
+                        <FileText size={15} className="text-slate-500 dark:text-slate-400 shrink-0" />
+                        <span>Historial de facturas</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
+            )}
+            {(isAdmin || canEdit) && (
+              <Button
+                type="button"
+                variant="secondary"
+                icon={<FileText size={16} />}
+                onClick={() => openHistorialFacturas()}
+              >
+                Historial de facturas
+              </Button>
             )}
             {canEdit && (
               <Button icon={<Plus size={16} />} onClick={openCreate}>
@@ -1330,6 +1784,19 @@ export default function InventoryPage() {
                 <button
                   type="button"
                   role="menuitem"
+                  disabled={p.activo === false}
+                  onClick={() => {
+                    setRowMenu(null);
+                    openAddStock(p);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-left"
+                >
+                  <PackagePlus size={14} className="shrink-0" />
+                  <span>Ingresar stock / factura</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
                   onClick={() => {
                     setRowMenu(null);
                     openEdit(p);
@@ -1353,6 +1820,20 @@ export default function InventoryPage() {
                   <span>{p.ruta_imagenproductos ? 'Cambiar foto' : 'Subir foto'}</span>
                 </button>
               </>
+            )}
+            {(isAdmin || canEdit) && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setRowMenu(null);
+                  openHistorialFacturas(p);
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors text-left"
+              >
+                <FileText size={14} className="text-slate-500 dark:text-slate-400 shrink-0" />
+                <span>Historial de facturas</span>
+              </button>
             )}
             {(canEdit || isAdmin) && (
               <div className="my-1.5 border-t border-slate-100 dark:border-white/10" />
@@ -1392,13 +1873,13 @@ export default function InventoryPage() {
       {/* ─── Modal crear/editar ─── */}
       <Modal
         open={modalOpen}
-        onClose={() => { setBarcodeCameraOpen(false); setModalOpen(false); }}
+        onClose={closeProductModal}
         title={editTarget ? 'Editar producto' : 'Nuevo producto'}
         size="lg"
         footer={
           <>
-            <Button variant="secondary" onClick={() => { setBarcodeCameraOpen(false); setModalOpen(false); }}>Cancelar</Button>
-            <Button form="product-form" type="submit" loading={saving}>
+            <Button variant="secondary" onClick={closeProductModal}>Cancelar</Button>
+            <Button form="product-form" type="submit" loading={saving} disabled={createFacturaUploading}>
               {editTarget ? 'Guardar cambios' : 'Crear producto'}
             </Button>
           </>
@@ -1443,16 +1924,11 @@ export default function InventoryPage() {
                 <span>{editTarget ? 'En bodega' : 'Existencia inicial'}</span>
                 {editTarget && (
                   <button type="button" onClick={() => {
-                    addStockOpKey.current = crypto.randomUUID();
-                    setAddStockVals({
-                      cant: 1,
+                    openAddStock(editTarget, {
                       costo: Number(getValues('costo') || 0),
                       pvp: Number(getValues('pvp') || 0),
-                      motivo: 'Reposición de inventario',
-                      registrar_gasto: false,
                       id_proveedor: getValues('codigo_proveedor') || '',
                     });
-                    setAddStockOpen(true);
                   }} className="inline-flex items-center min-h-[44px] px-1 text-[11px] text-gm-red hover:underline font-bold bg-transparent border-none cursor-pointer transition-transform hover:scale-105">
                     + Recibir unidades
                   </button>
@@ -1470,6 +1946,24 @@ export default function InventoryPage() {
               {errors.stock && <p className="text-xs text-gm-red mt-1">{errors.stock.message}</p>}
             </div>
           </div>
+          {!editTarget && Number(watch('stock') || 0) > 0 && (
+            <FacturaProveedorInput
+              numeroFactura={createNumeroFactura}
+              onNumeroFacturaChange={(value) => {
+                setCreateNumeroFactura(value);
+                setCreateFacturaError(null);
+              }}
+              comprobanteUrl={createComprobanteUrl}
+              onComprobanteUrlChange={(url) => {
+                setCreateComprobanteUrl(url);
+                setCreateFacturaError(null);
+              }}
+              requerido
+              disabled={saving}
+              onUploadingChange={setCreateFacturaUploading}
+              error={createFacturaError}
+            />
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label="Alerta cuando queden menos de" type="number" min={0} step={1} error={errors.stock_minimo?.message} {...register('stock_minimo')} />
             <div>
@@ -2087,62 +2581,102 @@ export default function InventoryPage() {
         )}
       </Modal>
 
-      {/* ─── Modal Recibir productos (entrada registrada) ─── */}
+      {/* ─── Modal Ingresar stock con factura (entrada registrada) ─── */}
       <Modal
         open={addStockOpen}
-        onClose={() => setAddStockOpen(false)}
-        title="Recibir productos en bodega"
-        size="sm"
+        onClose={closeAddStock}
+        title="Ingresar stock con factura"
+        description={addStockTarget ? `Producto: ${addStockTarget.nombre} (en bodega: ${addStockTarget.stock})` : undefined}
+        size="md"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setAddStockOpen(false)}>Cancelar</Button>
-            <Button loading={addingStock} onClick={async () => {
-              if (!editTarget) return;
-              if (!addStockVals.cant || addStockVals.cant <= 0) { toast.error('La cantidad debe ser mayor a 0'); return; }
-              if (!addStockVals.motivo.trim() || addStockVals.motivo.trim().length < 2) { toast.error('Indica el motivo del ingreso'); return; }
-              setAddingStock(true);
-              try {
-                const codigo = editTarget.codigo_barras || editTarget.codigo_personal;
-                const provSel = proveedores.find(p => p.codigo === addStockVals.id_proveedor);
-                const proveedorLabel = provSel
-                  ? `${provSel.nombre} (${provSel.codigo})`
-                  : (addStockVals.id_proveedor?.trim() || undefined);
-                await kardexApi.mover(true, {
-                  codigo_barras: codigo,
-                  cantidad: Number(addStockVals.cant),
-                  origen: 'COMPRA_PROVEEDOR',
-                  costo_unitario: Number(addStockVals.costo),
-                  precio_venta: Number(addStockVals.pvp),
-                  motivo: addStockVals.motivo.trim(),
-                  proveedor: proveedorLabel,
-                  registrar_gasto: addStockVals.registrar_gasto,
-                  id_operacion: addStockOpKey.current,
+            <Button variant="secondary" className="min-h-[44px]" onClick={closeAddStock}>Cancelar</Button>
+            <Button
+              className="min-h-[44px]"
+              loading={addingStock}
+              disabled={addStockFacturaUploading}
+              onClick={async () => {
+                if (!addStockTarget) return;
+                if (!addStockVals.cant || addStockVals.cant <= 0) { toast.error('La cantidad debe ser mayor a 0'); return; }
+                if (!addStockVals.motivo.trim() || addStockVals.motivo.trim().length < 2) { toast.error('Indica el motivo del ingreso'); return; }
+                if (addStockFacturaUploading) { toast.warning('Espera a que termine de subir la factura del proveedor.'); return; }
+                const errFactura = validarFacturaProveedorIngreso({
+                  requerido: true,
+                  numeroFactura: addStockVals.numero_factura_proveedor,
+                  comprobanteUrl: addStockVals.comprobante_url,
                 });
-                const nuevoStock = Number(getValues('stock') || 0) + Number(addStockVals.cant);
-                setValue('stock', nuevoStock);
-                setValue('costo', Number(addStockVals.costo));
-                setValue('pvp', Number(addStockVals.pvp));
-                toast.success(`Entrada guardada (+${addStockVals.cant} u.) en ${editTarget.nombre}`);
-                addStockOpKey.current = crypto.randomUUID();
-                setAddStockOpen(false);
-                fetchData();
-              } catch (err) {
-                toast.error(getErrorMsg(err));
-              } finally {
-                setAddingStock(false);
-              }
-            }}>
+                if (errFactura) {
+                  setAddStockFacturaError(errFactura);
+                  toast.error(errFactura);
+                  return;
+                }
+                setAddingStock(true);
+                try {
+                  const codigo = addStockTarget.codigo_barras || addStockTarget.codigo_personal;
+                  const provSel = proveedores.find(p => p.codigo === addStockVals.id_proveedor);
+                  const proveedorLabel = provSel
+                    ? `${provSel.nombre} (${provSel.codigo})`
+                    : (addStockVals.id_proveedor?.trim() || undefined);
+                  await kardexApi.mover(true, {
+                    codigo_barras: codigo,
+                    cantidad: Number(addStockVals.cant),
+                    origen: 'COMPRA_PROVEEDOR',
+                    costo_unitario: Number(addStockVals.costo),
+                    precio_venta: Number(addStockVals.pvp),
+                    motivo: addStockVals.motivo.trim(),
+                    proveedor: proveedorLabel,
+                    exigir_factura: true,
+                    numero_factura_proveedor: addStockVals.numero_factura_proveedor.trim(),
+                    comprobante_url: addStockVals.comprobante_url.trim(),
+                    registrar_gasto: addStockVals.registrar_gasto,
+                    id_operacion: addStockOpKey.current,
+                  });
+                  if (editTarget && editTarget.id_producto === addStockTarget.id_producto) {
+                    const nuevoStock = Number(getValues('stock') || 0) + Number(addStockVals.cant);
+                    setValue('stock', nuevoStock);
+                    setValue('costo', Number(addStockVals.costo));
+                    setValue('pvp', Number(addStockVals.pvp));
+                  }
+                  toast.success(`Entrada guardada (+${addStockVals.cant} u.) en ${addStockTarget.nombre}`);
+                  addStockOpKey.current = crypto.randomUUID();
+                  closeAddStock();
+                  fetchData();
+                } catch (err) {
+                  toast.error(getErrorMsg(err));
+                } finally {
+                  setAddingStock(false);
+                }
+              }}
+            >
               Confirmar entrada de {addStockVals.cant || 0} u.
             </Button>
           </>
         }
       >
         <div className="space-y-4">
+          <FacturaProveedorInput
+            numeroFactura={addStockVals.numero_factura_proveedor}
+            onNumeroFacturaChange={(value) => {
+              setAddStockVals((v) => ({ ...v, numero_factura_proveedor: value }));
+              setAddStockFacturaError(null);
+              addStockOpKey.current = crypto.randomUUID();
+            }}
+            comprobanteUrl={addStockVals.comprobante_url}
+            onComprobanteUrlChange={(url) => {
+              setAddStockVals((v) => ({ ...v, comprobante_url: url }));
+              setAddStockFacturaError(null);
+              addStockOpKey.current = crypto.randomUUID();
+            }}
+            requerido
+            disabled={addingStock}
+            onUploadingChange={setAddStockFacturaUploading}
+            error={addStockFacturaError}
+          />
           <div>
             <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Cantidad a ingresar</label>
             <input 
               type="number" min={1} 
-              className="gm-input-d w-full" 
+              className="gm-input-d w-full min-h-[44px]" 
               value={addStockVals.cant} 
               onChange={e => { setAddStockVals(v => ({ ...v, cant: parseInt(e.target.value || '0', 10) })); addStockOpKey.current = crypto.randomUUID(); }} 
             />
@@ -2151,7 +2685,7 @@ export default function InventoryPage() {
             <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Motivo (obligatorio)</label>
             <input 
               type="text" required
-              className="gm-input-d w-full" 
+              className="gm-input-d w-full min-h-[44px]" 
               placeholder="Ej. Compra factura proveedor #001-234"
               value={addStockVals.motivo} 
               onChange={e => { setAddStockVals(v => ({ ...v, motivo: e.target.value })); addStockOpKey.current = crypto.randomUUID(); }} 
@@ -2162,7 +2696,7 @@ export default function InventoryPage() {
               <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Costo unitario ($)</label>
               <input 
                 type="number" step="0.01" min={0}
-                className="gm-input-d w-full" 
+                className="gm-input-d w-full min-h-[44px]" 
                 value={addStockVals.costo} 
                 onChange={e => { setAddStockVals(v => ({ ...v, costo: parseFloat(e.target.value || '0') })); addStockOpKey.current = crypto.randomUUID(); }} 
               />
@@ -2171,7 +2705,7 @@ export default function InventoryPage() {
               <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">PVP ($)</label>
               <input 
                 type="number" step="0.01" min={0}
-                className="gm-input-d w-full" 
+                className="gm-input-d w-full min-h-[44px]" 
                 value={addStockVals.pvp} 
                 onChange={e => { setAddStockVals(v => ({ ...v, pvp: parseFloat(e.target.value || '0') })); addStockOpKey.current = crypto.randomUUID(); }} 
               />
@@ -2180,11 +2714,11 @@ export default function InventoryPage() {
           <div>
             <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Proveedor</label>
             <div className="flex gap-2">
-              <select className="gm-input-d flex-1 min-w-0" value={addStockVals.id_proveedor || ''} onChange={e => { setAddStockVals(v => ({ ...v, id_proveedor: e.target.value })); addStockOpKey.current = crypto.randomUUID(); }}>
+              <select className="gm-input-d flex-1 min-w-0 min-h-[44px]" value={addStockVals.id_proveedor || ''} onChange={e => { setAddStockVals(v => ({ ...v, id_proveedor: e.target.value })); addStockOpKey.current = crypto.randomUUID(); }}>
                 <option value="">Seleccionar proveedor...</option>
                 {proveedores.map(p => <option key={p.codigo} value={p.codigo}>{p.nombre} ({p.codigo})</option>)}
               </select>
-              <Button variant="secondary" onClick={() => setProvModalOpen(true)}>+</Button>
+              <Button className="min-h-[44px]" variant="secondary" onClick={() => setProvModalOpen(true)}>+</Button>
             </div>
           </div>
           {isAdmin && (
@@ -2199,6 +2733,17 @@ export default function InventoryPage() {
           )}
         </div>
       </Modal>
+
+      {/* ─── Modal Historial de facturas de proveedor ─── */}
+      <HistorialFacturasModal
+        open={historialFacturasOpen}
+        onClose={() => {
+          setHistorialFacturasOpen(false);
+          setHistorialProductoFiltro(null);
+        }}
+        productoFiltro={historialProductoFiltro}
+        onClearProductoFiltro={() => setHistorialProductoFiltro(null)}
+      />
 
       {/* ══ MODAL CREAR PROVEEDOR RÁPIDO ══ */}
       <Modal

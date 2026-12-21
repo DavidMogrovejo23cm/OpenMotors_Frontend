@@ -105,7 +105,25 @@ export const herramientasApi = {
   create: (data: unknown) => api.post('/herramientas', data),
   update: (id: number, data: unknown) => api.put(`/herramientas/${id}`, data),
 };
-export interface Movimiento { id_movimiento: number; fecha: string; tipo_movimiento: string; producto_nombre: string; codigo_personal?: string; codigo_barras?: string; origen?: string; cantidad: number; stock_anterior: number; stock_nuevo: number; id_registro?: number; motivo?: string; nombre_usuario?: string }
+export interface Movimiento {
+  id_movimiento: number;
+  fecha: string;
+  tipo_movimiento: string;
+  producto_nombre: string;
+  codigo_personal?: string;
+  codigo_barras?: string;
+  origen?: string;
+  cantidad: number;
+  stock_anterior: number;
+  stock_nuevo: number;
+  id_registro?: number;
+  motivo?: string;
+  nombre_usuario?: string;
+  numero_factura_proveedor?: string | null;
+  comprobante_url?: string | null;
+  proveedor?: string | null;
+  costo_unitario?: number | null;
+}
 export interface MovimientosPaginadoResp { items: Movimiento[]; total: number; offset: number; limit: number }
 export interface EscaneoBusquedaResp {
   encontrado: boolean;
@@ -116,16 +134,20 @@ export interface EscaneoBusquedaResp {
   resumen_existencias?: { en_bodega: number; apartado_ordenes: number; disponible: number };
   producto?: Producto;
 }
+export type KardexMovimientosParams = Record<string, string | number | boolean | undefined> & {
+  solo_con_factura?: boolean;
+};
 export const kardexApi = {
   buscar: (codigo: string) => api.get<EscaneoBusquedaResp>(`/kardex/escanear/${encodeURIComponent(codigo)}`),
   mover: (entrada: boolean, data: unknown) => api.post(`/kardex/${entrada ? 'entrada' : 'salida'}`, data),
   ajuste: (data: { id_producto?: number; codigo_barras?: string; nuevo_stock?: number; cantidad_delta?: number; motivo: string; id_operacion?: string }) =>
     api.post('/kardex/ajuste', data),
-  movimientos: (params?: Record<string, string | number | undefined>) =>
+  subirFacturaProveedor: (file: File) => subirEvidencia(file, '/kardex/subir-factura-proveedor', true),
+  movimientos: (params?: KardexMovimientosParams) =>
     api.get<Movimiento[]>('/kardex/movimientos', { params: { limit: 200, ...params } }),
-  movimientosPaginado: (params?: Record<string, string | number | undefined>) =>
+  movimientosPaginado: (params?: KardexMovimientosParams) =>
     api.get<MovimientosPaginadoResp>('/kardex/movimientos/paginado', { params }),
-  exportarCsvUrl: (params?: Record<string, string | number | undefined>) => {
+  exportarCsvUrl: (params?: KardexMovimientosParams) => {
     const qs = new URLSearchParams();
     Object.entries(params ?? {}).forEach(([k, v]) => { if (v !== undefined && v !== '') qs.set(k, String(v)); });
     return `${BASE_URL}/kardex/exportar${qs.toString() ? `?${qs.toString()}` : ''}`;

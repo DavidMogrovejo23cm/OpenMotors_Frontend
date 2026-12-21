@@ -97,3 +97,24 @@ export function labelMetodoPago(metodo?: string | null): string {
   const found = METODOS_PAGO_VENTA.find((m) => m.value === metodo.toUpperCase());
   return found ? found.label : metodo;
 }
+
+export function validarFacturaProveedorIngreso({
+  requerido,
+  numeroFactura,
+  comprobanteUrl,
+}: {
+  requerido: boolean;
+  numeroFactura?: string | null;
+  comprobanteUrl?: string | null;
+}): string | null {
+  if (!requerido) return null;
+  const num = (numeroFactura ?? '').trim();
+  const url = (comprobanteUrl ?? '').trim();
+  if (num.length < 2) {
+    return 'Ingresa el N.º de factura del proveedor (mínimo 2 caracteres).';
+  }
+  if (!url) {
+    return 'Adjunta la foto o PDF de la factura del proveedor.';
+  }
+  return null;
+}

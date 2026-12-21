@@ -9,6 +9,7 @@ import {
   mergeVentaItems,
   METODOS_PAGO_VENTA,
   totalItemsVenta,
+  validarFacturaProveedorIngreso,
   validarItemsVenta,
 } from '../src/lib/inventarioHelpers.ts';
 
@@ -93,4 +94,31 @@ test('METODOS_PAGO_VENTA y labelMetodoPago cubren métodos esperados y sin clasi
   );
   assert.equal(labelMetodoPago('TRANSFERENCIA'), 'Transferencia');
   assert.equal(labelMetodoPago(null), 'Sin clasificar');
+});
+
+test('validarFacturaProveedorIngreso exige número >= 2 chars y comprobante cuando requerido=true', () => {
+  assert.equal(
+    validarFacturaProveedorIngreso({ requerido: false, numeroFactura: '', comprobanteUrl: '' }),
+    null,
+  );
+  assert.match(
+    validarFacturaProveedorIngreso({ requerido: true, numeroFactura: '', comprobanteUrl: '/api/archivos/f.jpg' }) ?? '',
+    /factura/i,
+  );
+  assert.match(
+    validarFacturaProveedorIngreso({ requerido: true, numeroFactura: ' 1 ', comprobanteUrl: '/api/archivos/f.jpg' }) ?? '',
+    /mínimo 2/i,
+  );
+  assert.match(
+    validarFacturaProveedorIngreso({ requerido: true, numeroFactura: '001-002-000012345', comprobanteUrl: '   ' }) ?? '',
+    /foto o PDF/i,
+  );
+  assert.equal(
+    validarFacturaProveedorIngreso({
+      requerido: true,
+      numeroFactura: '001-002-000012345',
+      comprobanteUrl: '/api/archivos/facturas/123.pdf',
+    }),
+    null,
+  );
 });
