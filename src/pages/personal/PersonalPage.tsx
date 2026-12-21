@@ -293,20 +293,20 @@ export default function PersonalPage() {
       <div className="gm-card-d rounded-2xl p-4 flex flex-wrap items-end gap-3">
         {(tab === 'asistencia' || tab === 'desempeno') && (
           <>
-            <label className="text-xs font-semibold">
+            <label className="text-xs font-semibold w-full sm:w-auto">
               <span className="block mb-1 opacity-70">Desde</span>
-              <input type="date" className="gm-input-d" value={fechaInicio} onChange={e => setFechaInicio(e.target.value)} />
+              <input type="date" className="gm-input-d w-full sm:w-auto" value={fechaInicio} onChange={e => setFechaInicio(e.target.value)} />
             </label>
-            <label className="text-xs font-semibold">
+            <label className="text-xs font-semibold w-full sm:w-auto">
               <span className="block mb-1 opacity-70">Hasta</span>
-              <input type="date" className="gm-input-d" value={fechaFin} onChange={e => setFechaFin(e.target.value)} />
+              <input type="date" className="gm-input-d w-full sm:w-auto" value={fechaFin} onChange={e => setFechaFin(e.target.value)} />
             </label>
           </>
         )}
         {isAdmin && (
-          <label className="text-xs font-semibold">
+          <label className="text-xs font-semibold w-full sm:w-auto">
             <span className="block mb-1 opacity-70">Empleado</span>
-            <select className="gm-select-d" value={empleadoFiltro} onChange={e => setEmpleadoFiltro(e.target.value)}>
+            <select className="gm-select-d w-full sm:w-auto" value={empleadoFiltro} onChange={e => setEmpleadoFiltro(e.target.value)}>
               <option value="">Todo el personal</option>
               {personal.map(p => (
                 <option key={p.id_usuario} value={p.id_usuario}>{p.nombre_completo}</option>
@@ -315,12 +315,12 @@ export default function PersonalPage() {
           </label>
         )}
         {isAdmin && tab === 'asistencia' && (
-          <Button onClick={abrirNuevaAsistencia} icon={<Plus size={14} />}>
+          <Button className="w-full sm:w-auto" onClick={abrirNuevaAsistencia} icon={<Plus size={14} />}>
             Registrar asistencia
           </Button>
         )}
         {isAdmin && tab === 'desempeno' && (
-          <Button variant="secondary" onClick={exportarDesempenoExcel} icon={<Download size={14} />}>
+          <Button className="w-full sm:w-auto" variant="secondary" onClick={exportarDesempenoExcel} icon={<Download size={14} />}>
             Exportar Excel
           </Button>
         )}
@@ -343,7 +343,34 @@ export default function PersonalPage() {
             </div>
           )}
 
-          <div className="gm-card-d rounded-2xl overflow-hidden">
+          <div className="space-y-3 md:hidden">
+            {!horarios.length ? (
+              <div className="gm-card-d rounded-2xl p-8 text-center text-sm opacity-60">
+                No hay horarios configurados aún.
+              </div>
+            ) : horariosPag.items.map(h => (
+              <article key={`${h.id_usuario}-${h.dia_semana}`} className="gm-card-d rounded-2xl p-4 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm truncate">{h.nombre_empleado ?? `Empleado #${h.id_usuario}`}</p>
+                    <p className="text-xs opacity-70">{DIAS_SEMANA[h.dia_semana] ?? h.dia_semana} · {h.turno}</p>
+                  </div>
+                  {h.es_laborable
+                    ? <span className="text-xs text-emerald-500 dark:text-emerald-400 font-bold shrink-0">Laborable</span>
+                    : <span className="text-xs opacity-50 shrink-0">Descanso</span>}
+                </div>
+                {h.es_laborable && (
+                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/60 dark:border-white/[0.06] text-xs">
+                    <div><span className="block opacity-60">Entrada</span><strong>{h.hora_entrada}</strong></div>
+                    <div><span className="block opacity-60">Salida</span><strong>{h.hora_salida}</strong></div>
+                    <div className="text-right"><span className="block opacity-60">Descanso</span><strong>{h.minutos_descanso} min</strong></div>
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+
+          <div className="hidden md:block gm-card-d rounded-2xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="gm-table-d">
                 <thead>
@@ -387,7 +414,38 @@ export default function PersonalPage() {
             <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Faltas / Permisos</p><p className="text-2xl font-black text-rose-400">{(asistencia?.resumen.conteo_estados?.FALTA ?? 0) + (asistencia?.resumen.conteo_estados?.PERMISO ?? 0)}</p></div>
           </div>
 
-          <div className="gm-card-d rounded-2xl overflow-hidden">
+          <div className="space-y-3 md:hidden">
+            {!asistencia?.items.length ? (
+              <div className="gm-card-d rounded-2xl p-8 text-center text-sm opacity-60">
+                No hay registros de asistencia en este rango.
+              </div>
+            ) : asistenciaPag.items.map(a => (
+              <article key={a.id_asistencia} className="gm-card-d rounded-2xl p-4 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm truncate">{a.nombre_empleado ?? `#${a.id_usuario}`}</p>
+                    <p className="text-xs opacity-70">{fmtDate(a.fecha)} · {a.turno}</p>
+                  </div>
+                  <span className="font-bold text-xs px-2 py-0.5 rounded-full bg-slate-200/70 dark:bg-white/10 shrink-0">{a.estado}</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/60 dark:border-white/[0.06] text-xs">
+                  <div><span className="block opacity-60">Entrada</span><strong>{a.hora_entrada ?? '—'}</strong></div>
+                  <div><span className="block opacity-60">Salida</span><strong>{a.hora_salida ?? '—'}</strong></div>
+                  <div className="text-right"><span className="block opacity-60">Horas</span><strong className="text-emerald-500 dark:text-emerald-400">{a.horas_trabajadas} h</strong></div>
+                </div>
+                {(a.observaciones || isAdmin) && (
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <p className="text-xs opacity-70 truncate">{a.observaciones ?? '—'}</p>
+                    {isAdmin && (
+                      <Button size="sm" variant="secondary" onClick={() => abrirEditarAsistencia(a)}>Editar</Button>
+                    )}
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+
+          <div className="hidden md:block gm-card-d rounded-2xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="gm-table-d">
                 <thead>
@@ -438,7 +496,32 @@ export default function PersonalPage() {
             <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Diagnósticos</p><p className="text-2xl font-black text-amber-400">{desempeno?.resumen.diagnosticos_realizados ?? 0}</p></div>
           </div>
 
-          <div className="gm-card-d rounded-2xl overflow-hidden">
+          <div className="space-y-3 md:hidden">
+            {!desempeno?.mecanicos.length ? (
+              <div className="gm-card-d rounded-2xl p-8 text-center text-sm opacity-60">
+                No hay actividad de mecánicos en este período.
+              </div>
+            ) : desempenoPag.items.map(m => (
+              <article key={m.id_mecanico} className="gm-card-d rounded-2xl p-4 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <Link to={`/perfiles/${m.id_mecanico}`} className="font-bold text-sm text-gm-red hover:underline">
+                    {m.nombre_mecanico}
+                  </Link>
+                  <span className="text-xs font-bold text-emerald-500 dark:text-emerald-400 shrink-0">{m.tasa_finalizacion}% fin.</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-200/60 dark:border-white/[0.06] text-xs">
+                  <div><span className="block opacity-60">Asignadas</span><strong>{m.ordenes_asignadas}</strong></div>
+                  <div><span className="block opacity-60">Completadas</span><strong className="text-emerald-500 dark:text-emerald-400">{m.ordenes_completadas}</strong></div>
+                  <div><span className="block opacity-60">En proceso</span><strong>{m.ordenes_en_proceso}</strong></div>
+                  <div><span className="block opacity-60">Cumpl. plazo</span><strong>{m.cumplimiento_plazos_pct != null ? `${m.cumplimiento_plazos_pct}%` : '—'}</strong></div>
+                  <div><span className="block opacity-60">Horas taller</span><strong>{m.horas_taller} h</strong></div>
+                  <div><span className="block opacity-60">Asistencia / Diag.</span><strong>{m.horas_asistencia} h · {m.diagnosticos_realizados}</strong></div>
+                </div>
+              </article>
+            ))}
+          </div>
+
+          <div className="hidden md:block gm-card-d rounded-2xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="gm-table-d">
                 <thead>
@@ -514,7 +597,7 @@ export default function PersonalPage() {
       <Modal open={horarioEmpId > 0} onClose={() => setHorarioEmpId(0)} title="Configurar horario semanal" size="lg">
         <form onSubmit={guardarHorario} className="space-y-3">
           {semanaForm.map((d, idx) => (
-            <div key={d.dia_semana} className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-center border-b border-white/[0.06] pb-2">
+            <div key={d.dia_semana} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 items-center border-b border-white/[0.06] pb-2">
               <label className="flex items-center gap-2 text-sm font-bold">
                 <input
                   type="checkbox"
@@ -584,7 +667,7 @@ export default function PersonalPage() {
                   {personal.map(p => <option key={p.id_usuario} value={p.id_usuario}>{p.nombre_completo}</option>)}
                 </select>
               </label>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <label className="block text-sm">
                   Fecha *
                   <input type="date" required className="gm-input-d w-full mt-1" value={asistForm.fecha} onChange={e => setAsistForm(f => ({ ...f, fecha: e.target.value }))} />
@@ -613,7 +696,7 @@ export default function PersonalPage() {
           </label>
 
           {(asistForm.estado === 'PRESENTE' || asistForm.estado === 'TARDANZA') && (
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <label className="block text-xs">
                 Entrada
                 <input type="time" className="gm-input-d w-full mt-1" value={asistForm.hora_entrada} onChange={e => setAsistForm(f => ({ ...f, hora_entrada: e.target.value }))} />

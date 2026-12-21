@@ -36,8 +36,11 @@ import {
 import { buildOrderWhatsappUrl } from '../../lib/whatsapp';
 import {
   buildRecepcionPayload,
+  construirDesgloseCobroOrden,
+  construirResumenCierreOrden,
   parseEvidenciasList,
   parseHorasEstimadas,
+  parseHorasRequeridas,
   resolveNextOrderTab,
   sanitizeNumericInput,
   type OrderTabKey,
@@ -46,6 +49,7 @@ import {
 import { Foto, Firma } from '../../components/taller/Evidencia';
 import { MantenimientoPredictivoSimple } from '../../components/taller/MantenimientoPredictivoSimple';
 import RepuestosOrdenModal from '../../components/taller/RepuestosOrdenModal';
+import { ResumenCierreOrdenCard } from '../../components/taller/ResumenCierreOrdenCard';
 import Button from '../../components/ui/Button';
 import Badge, { type BadgeVariant } from '../../components/ui/Badge';
 import Modal from '../../components/ui/Modal';
@@ -208,7 +212,7 @@ function Field({
   required?: boolean;
   min?: number;
   max?: number;
-  step?: number;
+  step?: number | 'any';
   placeholder?: string;
 }) {
   return (
@@ -242,7 +246,9 @@ export default function OrdenPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleteConfirmed, setDeleteConfirmed] = useState(false);
   const [deletingOrder, setDeletingOrder] = useState(false);
+  const [confirmDeleteBitacoraId, setConfirmDeleteBitacoraId] = useState<number | null>(null);
   const [tab, setTab] = useState<TabKey>('ingreso');
   const initialTabSet = useRef(false);
 
@@ -405,6 +411,8 @@ export default function OrdenPage() {
   };
 
   const doneCount = Object.values(doneTabs).filter(Boolean).length;
+  const resumenCierre = construirResumenCierreOrden(flow);
+  const desgloseCobro = construirDesgloseCobroOrden(flow);
   const pagoBadgeVariant =
     r.estado_pago === 'PAGADO' ? 'success' : r.estado_pago === 'PARCIAL' ? 'info' : 'warning';
   const pagoLabel =
@@ -434,6 +442,13 @@ export default function OrdenPage() {
     }
     if (flow.bitacoras.length === 0) {
       return { text: 'Registra al menos un avance del trabajo realizado.', actionLabel: 'Ir a Trabajo', targetTab: 'trabajo' };
+    }
+    if (resumenCierre.tareas.abiertas > 0 && r.estado < 2) {
+      return {
+        text: `Hay ${resumenCierre.tareas.abiertas} tarea${resumenCierre.tareas.abiertas === 1 ? '' : 's'} pendiente${resumenCierre.tareas.abiertas === 1 ? '' : 's'} o en proceso. Complétala${resumenCierre.tareas.abiertas === 1 ? '' : 's'} o cancélala${resumenCierre.tareas.abiertas === 1 ? '' : 's'} antes del control de calidad.`,
+        actionLabel: 'Ir a Trabajo',
+        targetTab: 'trabajo',
+      };
     }
     if (r.estado < 2) {
       return { text: 'Cuando termines la reparación, registra el control de calidad.', actionLabel: 'Ir a Cierre', targetTab: 'cierre' };
@@ -625,6 +640,7 @@ export default function OrdenPage() {
   })();
 
   const handleDeleteOrder = async () => {
+    if (!canDeleteThisOrder || !deleteConfirmed) return;
     setDeletingOrder(true);
     try {
       await registrosApi.remove(orderId);
@@ -653,10 +669,10 @@ export default function OrdenPage() {
         />
       )}
       {/* Breadcrumb discreto */}
-      <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+      <div className="flex items-center justify-end md:justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
         <Link
           to={staff ? '/registros' : '/portal'}
-          className="inline-flex items-center gap-1.5 font-semibold hover:text-slate-900 dark:hover:text-white"
+          className="hidden md:inline-flex items-center gap-1.5 font-semibold hover:text-slate-900 dark:hover:text-white"
         >
           <ArrowLeft size={14} /> {staff ? 'Órdenes de trabajo' : 'Mi portal'}
         </Link>
@@ -686,7 +702,7 @@ export default function OrdenPage() {
                 <span className="plate-tag">{r.placa}</span>
                 <OrderStatusBadge estado={r.estado} forClient={!staff} />
               </div>
-              <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-200 break-words">
                 {r.marca_vehiculo} {r.modelo_vehiculo} · Cliente: {r.nombre_cliente}
               </p>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
@@ -727,8 +743,11 @@ export default function OrdenPage() {
                 variant="danger"
                 size="md"
                 icon={<Trash2 size={15} />}
-                onClick={() => setConfirmDeleteOpen(true)}
-                className="w-full sm:w-auto min-h-[40px]"
+                onClick={() => {
+                  setDeleteConfirmed(false);
+                  setConfirmDeleteOpen(true);
+                }}
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px]"
               >
                 Eliminar orden
               </Button>
@@ -737,24 +756,24 @@ export default function OrdenPage() {
         </div>
 
         {/* Resumen económico y de pago */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3 border-t border-slate-200 dark:border-white/10">
-          <div className="om-surface-alt px-3 py-2.5">
+        <div className="grid grid-cols-1 min-[360px]:grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3 border-t border-slate-200 dark:border-white/10">
+          <div className="om-surface-alt px-3 py-2.5 min-w-0 overflow-hidden">
             <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">Estado de orden</span>
-            <div className="mt-1"><OrderStatusBadge estado={r.estado} forClient={!staff} /></div>
+            <div className="mt-1 max-w-full"><OrderStatusBadge estado={r.estado} forClient={!staff} /></div>
           </div>
-          <div className="om-surface-alt px-3 py-2.5">
+          <div className="om-surface-alt px-3 py-2.5 min-w-0 overflow-hidden">
             <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">Estado de pago</span>
-            <div className="mt-1"><Badge variant={pagoBadgeVariant}>{pagoLabel}</Badge></div>
+            <div className="mt-1 max-w-full"><Badge variant={pagoBadgeVariant}>{pagoLabel}</Badge></div>
           </div>
-          <div className="om-surface-alt px-3 py-2.5">
+          <div className="om-surface-alt px-3 py-2.5 min-w-0 overflow-hidden">
             <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">Total actual</span>
-            <strong className="block text-base font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5">
+            <strong className="block text-base font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5 break-words">
               {fmtMoney(r.costo_total)}
             </strong>
           </div>
-          <div className="om-surface-alt px-3 py-2.5">
+          <div className="om-surface-alt px-3 py-2.5 min-w-0 overflow-hidden">
             <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">Saldo pendiente</span>
-            <strong className={`block text-base font-extrabold tabular-nums mt-0.5 ${saldoPendiente > 0 ? 'text-[#C81E2B] dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
+            <strong className={`block text-base font-extrabold tabular-nums mt-0.5 break-words ${saldoPendiente > 0 ? 'text-[#C81E2B] dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
               {fmtMoney(saldoPendiente)}
             </strong>
           </div>
@@ -839,10 +858,10 @@ export default function OrdenPage() {
                   <input
                     type="number"
                     name="horas_estimadas"
-                    min={0.5}
-                    step={0.5}
+                    min={0.01}
+                    step="any"
                     defaultValue={r.horas_estimadas ?? ''}
-                    placeholder="Ej. 4"
+                    placeholder="Ej. 0.30, 1, 2"
                     className="gm-input-d block w-full mt-1 min-h-[44px]"
                   />
                 </label>
@@ -1210,7 +1229,7 @@ export default function OrdenPage() {
                 >
                   <div className="space-y-1.5">
                     <span className="block text-xs font-bold uppercase tracking-wider opacity-65">Tipo de revisión</span>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 min-[420px]:grid-cols-3 gap-2">
                       {ORIGEN_OPTIONS.map(opt => {
                         const active = diagOrigen === opt.value;
                         return (
@@ -1358,16 +1377,61 @@ export default function OrdenPage() {
             subtitle="Registra lo que vas haciendo, horas trabajadas y fotos de evidencia (no hace falta cerrar el presupuesto antes)."
           >
             {!flow.bitacoras.length && <p className="text-sm opacity-60">Todavía no hay avances registrados.</p>}
-            {flow.bitacoras.map(log => (
-              <article key={log.id_bitacora} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 space-y-2 text-sm">
-                <p className="text-xs opacity-65">
-                  {fmtDate(log.fecha)} · {log.horas_trabajadas} h
-                  {log.nombre_mecanico ? ` · ${log.nombre_mecanico}` : ''}
-                </p>
-                <p>{log.descripcion_trabajo}</p>
-                <ImageList data={log.fotos_evidencia} />
-              </article>
-            ))}
+            {flow.bitacoras.map(log => {
+              const puedeEliminarAvance = canWork && (isAdmin || log.id_mecanico === user?.id_usuario);
+              const confirmando = confirmDeleteBitacoraId === log.id_bitacora;
+              return (
+                <article key={log.id_bitacora} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 space-y-2 text-sm">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-xs opacity-65">
+                      {fmtDate(log.fecha)} · {log.horas_trabajadas} h
+                      {log.nombre_mecanico ? ` · ${log.nombre_mecanico}` : ''}
+                    </p>
+                    {puedeEliminarAvance && !confirmando && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setConfirmDeleteBitacoraId(log.id_bitacora)}
+                        title="Eliminar avance"
+                        aria-label="Eliminar avance"
+                        className="text-slate-400 hover:text-red-600 dark:hover:text-red-400 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:p-1 sm:-m-1 inline-flex items-center justify-center rounded transition-colors shrink-0"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                  <p>{log.descripcion_trabajo}</p>
+                  <ImageList data={log.fotos_evidencia} />
+                  {puedeEliminarAvance && confirmando && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-xs">
+                      <span className="text-slate-600 dark:text-slate-300">¿Eliminar este avance?</span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setConfirmDeleteBitacoraId(null)}
+                          className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1 rounded-lg border border-slate-200 dark:border-white/15 text-slate-600 dark:text-slate-300 font-semibold"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            run(() => tallerApi.eliminarBitacora(log.id_bitacora), 'Avance eliminado').then(ok => {
+                              if (ok) setConfirmDeleteBitacoraId(null);
+                            });
+                          }}
+                          className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1 rounded-lg bg-red-600 text-white font-semibold hover:bg-red-700"
+                        >
+                          Eliminar
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
 
             {canWork && receptionReady && hasDiag && (
               <form
@@ -1376,12 +1440,17 @@ export default function OrdenPage() {
                   e.preventDefault();
                   const form = e.currentTarget;
                   const v = values(form);
+                  const horas = parseHorasRequeridas(v.horas);
+                  if (!horas.ok || horas.value === null) {
+                    toast.error(horas.error || 'Las horas trabajadas deben ser mayores a 0');
+                    return;
+                  }
                   run(
                     () =>
                       tallerApi.bitacora({
                         id_registro: orderId,
                         descripcion_trabajo: v.descripcion,
-                        horas_trabajadas: Number(v.horas),
+                        horas_trabajadas: horas.value,
                         fotos_evidencia: trabajoFoto || null,
                       }),
                     'Avance guardado',
@@ -1397,7 +1466,7 @@ export default function OrdenPage() {
                   <div className="sm:col-span-2">
                     <Field name="descripcion" label="¿Qué trabajo se realizó?" placeholder="Ej. Cambio de pastillas delanteras y purgado" required />
                   </div>
-                  <Field name="horas" label="Horas" type="number" min={0} step={0.25} required defaultValue={1} />
+                  <Field name="horas" label="Horas" type="number" min={0.01} step="any" placeholder="Ej. 0.30, 1, 2" required defaultValue={1} />
                 </div>
                 <Foto
                   label="Foto del trabajo (opcional)"
@@ -1625,7 +1694,7 @@ export default function OrdenPage() {
                 </label>
                 <div className="flex gap-2 items-end">
                   <div className="flex-1 min-w-0">
-                    <Field name="horas" label="Horas" type="number" min={0.5} step={0.5} />
+                    <Field name="horas" label="Horas" type="number" min={0.01} step="any" placeholder="Ej. 0.30, 1" />
                   </div>
                   <Button type="submit" loading={busy} className="min-h-[44px] shrink-0">
                     Agregar
@@ -2236,6 +2305,9 @@ export default function OrdenPage() {
          ═══════════════════════════════════════════ */}
       {tab === 'cierre' && (
         <div className="space-y-4">
+          {/* Resumen consolidado del trabajo realizado antes del cierre */}
+          <ResumenCierreOrdenCard resumen={resumenCierre} onNavigateTab={setTab} />
+
           {/* 1. Control de calidad */}
           <Card
             title="1. Control de calidad"
@@ -2255,12 +2327,25 @@ export default function OrdenPage() {
             ))}
 
             {canWork && !qualityPassed && (
-              !approvedBudget || flow.bitacoras.length === 0 ? (
-                <div className="rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200 dark:border-white/10 p-3 text-xs text-slate-600 dark:text-slate-300 space-y-2">
-                  <p>Para aprobar el control de calidad primero necesitas:</p>
-                  <ul className="list-disc pl-5 space-y-1">
-                    {!approvedBudget && <li>Tener el presupuesto aprobado (puedes aprobarlo en la pestaña Presupuesto).</li>}
-                    {flow.bitacoras.length === 0 && <li>Registrar al menos un avance en la pestaña Trabajo.</li>}
+              !resumenCierre.puedeGuardarCalidad ? (
+                <div className="rounded-xl bg-amber-50/90 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-3.5 text-xs text-amber-950 dark:text-amber-100 space-y-2.5">
+                  <p className="font-bold flex items-center gap-1.5">
+                    <AlertCircle size={15} className="shrink-0" />
+                    No puedes guardar el control de calidad hasta resolver lo siguiente:
+                  </p>
+                  <ul className="space-y-2">
+                    {resumenCierre.bloqueosCalidad.map(bloq => (
+                      <li key={bloq.codigo} className="flex flex-wrap items-center justify-between gap-2">
+                        <span>• {bloq.mensaje}</span>
+                        <button
+                          type="button"
+                          onClick={() => setTab(bloq.targetTab)}
+                          className="font-bold underline underline-offset-2 shrink-0"
+                        >
+                          {bloq.actionLabel}
+                        </button>
+                      </li>
+                    ))}
                   </ul>
                 </div>
               ) : (
@@ -2268,6 +2353,10 @@ export default function OrdenPage() {
                   className="space-y-3 pt-2 border-t border-slate-200/70 dark:border-white/10"
                   onSubmit={e => {
                     e.preventDefault();
+                    if (!resumenCierre.puedeGuardarCalidad) {
+                      toast.error(resumenCierre.bloqueosCalidad[0]?.mensaje ?? 'Aún hay requisitos pendientes antes del control de calidad');
+                      return;
+                    }
                     const v = values(e.currentTarget);
                     run(
                       () =>
@@ -2318,20 +2407,62 @@ export default function OrdenPage() {
             subtitle="Registra abonos o el pago total. El sistema prepara la liquidación automáticamente."
             action={<Badge variant={pagoBadgeVariant}>{pagoLabel}</Badge>}
           >
-            <div className="grid grid-cols-3 gap-2 text-center text-xs">
-              <div className="rounded-xl bg-slate-100/70 dark:bg-white/[0.03] p-2.5">
+            <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-2 text-center text-xs">
+              <div className="rounded-xl bg-slate-100/70 dark:bg-white/[0.03] p-2.5 min-w-0 overflow-hidden">
                 <span className="block opacity-60">Total</span>
-                <strong className="text-sm tabular-nums">{fmtMoney(r.costo_total)}</strong>
+                <strong className="text-sm tabular-nums break-words">{fmtMoney(r.costo_total)}</strong>
               </div>
-              <div className="rounded-xl bg-slate-100/70 dark:bg-white/[0.03] p-2.5">
+              <div className="rounded-xl bg-slate-100/70 dark:bg-white/[0.03] p-2.5 min-w-0 overflow-hidden">
                 <span className="block opacity-60">Cobrado</span>
-                <strong className="text-sm text-emerald-600 tabular-nums">{fmtMoney(r.monto_pagado ?? 0)}</strong>
+                <strong className="text-sm text-emerald-600 tabular-nums break-words">{fmtMoney(r.monto_pagado ?? 0)}</strong>
               </div>
-              <div className="rounded-xl bg-slate-100/70 dark:bg-white/[0.03] p-2.5">
+              <div className="rounded-xl bg-slate-100/70 dark:bg-white/[0.03] p-2.5 min-w-0 overflow-hidden">
                 <span className="block opacity-60">Saldo</span>
-                <strong className="text-sm text-gm-red tabular-nums">{fmtMoney(saldoPendiente)}</strong>
+                <strong className="text-sm text-gm-red tabular-nums break-words">{fmtMoney(saldoPendiente)}</strong>
               </div>
             </div>
+
+            {desgloseCobro.lineas.length > 0 && (
+              <div className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] px-3 py-2.5 space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-1.5 border-b border-slate-200/70 dark:border-white/10">
+                  <span className="font-bold uppercase tracking-wider text-[11px] text-slate-600 dark:text-slate-300">
+                    Desglose de costos
+                  </span>
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                    {desgloseCobro.subtotalManoObra > 0 && (
+                      <span>Mano de obra: <strong className="text-slate-700 dark:text-slate-200">{fmtMoney(desgloseCobro.subtotalManoObra)}</strong></span>
+                    )}
+                    {desgloseCobro.subtotalRepuestos > 0 && (
+                      <span>Repuestos: <strong className="text-slate-700 dark:text-slate-200">{fmtMoney(desgloseCobro.subtotalRepuestos)}</strong></span>
+                    )}
+                    {desgloseCobro.subtotalDanos > 0 && (
+                      <span>Adicionales: <strong className="text-slate-700 dark:text-slate-200">{fmtMoney(desgloseCobro.subtotalDanos)}</strong></span>
+                    )}
+                  </div>
+                </div>
+                <ul className="space-y-1">
+                  {desgloseCobro.lineas.map(linea => (
+                    <li key={linea.key} className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-200">
+                      <span className="min-w-0 truncate">
+                        {linea.descripcion}
+                        {linea.cantidad != null && linea.precioUnitario != null && (
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {' '}({linea.cantidad} × {fmtMoney(linea.precioUnitario)})
+                          </span>
+                        )}
+                      </span>
+                      <span className="shrink-0 font-semibold tabular-nums">{fmtMoney(linea.subtotal)}</span>
+                    </li>
+                  ))}
+                  {desgloseCobro.descuento > 0 && (
+                    <li className="flex items-center justify-between gap-2 text-emerald-700 dark:text-emerald-300">
+                      <span>Descuento aplicado</span>
+                      <span className="shrink-0 font-semibold tabular-nums">−{fmtMoney(desgloseCobro.descuento)}</span>
+                    </li>
+                  )}
+                </ul>
+              </div>
+            )}
 
             {!!r.pagos?.length && (
               <div className="space-y-1.5 text-sm">
@@ -2531,55 +2662,78 @@ export default function OrdenPage() {
         </div>
       )}
 
-      <Modal
-        open={confirmDeleteOpen}
-        onClose={() => { if (!deletingOrder) setConfirmDeleteOpen(false); }}
-        title={`Eliminar orden #${r.id_registro}`}
-        description="Esta acción es irreversible y solo aplica a órdenes en estado Pendiente o En proceso."
-        size="md"
-        footer={
-          <div className="flex items-center justify-end gap-2">
-            <Button
-              variant="secondary"
-              disabled={deletingOrder}
-              onClick={() => setConfirmDeleteOpen(false)}
-            >
-              Cancelar
-            </Button>
-            <Button
-              variant="danger"
-              loading={deletingOrder}
-              icon={<Trash2 size={15} />}
-              onClick={() => { void handleDeleteOrder(); }}
-            >
-              Eliminar orden
-            </Button>
-          </div>
-        }
-      >
-        <div className="space-y-3 text-sm">
-          <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] p-3.5 space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Placa</span>
-              <span className="font-bold text-slate-900 dark:text-white">{r.placa}</span>
+      {canDeleteThisOrder && (
+        <Modal
+          open={confirmDeleteOpen}
+          onClose={() => {
+            if (!deletingOrder) {
+              setConfirmDeleteOpen(false);
+              setDeleteConfirmed(false);
+            }
+          }}
+          title={`Eliminar orden #${r.id_registro}`}
+          description="Esta acción es irreversible y solo aplica a órdenes en estado Pendiente o En proceso."
+          size="md"
+          footer={
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                variant="secondary"
+                disabled={deletingOrder}
+                onClick={() => {
+                  setConfirmDeleteOpen(false);
+                  setDeleteConfirmed(false);
+                }}
+              >
+                Cancelar
+              </Button>
+              <Button
+                variant="danger"
+                loading={deletingOrder}
+                disabled={!deleteConfirmed || deletingOrder}
+                icon={<Trash2 size={15} />}
+                onClick={() => { void handleDeleteOrder(); }}
+              >
+                Confirmar eliminación
+              </Button>
             </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Cliente</span>
-              <span className="text-slate-800 dark:text-slate-200">{r.nombre_cliente}</span>
+          }
+        >
+          <div className="space-y-3 text-sm">
+            <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] p-3.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Placa</span>
+                <span className="font-bold text-slate-900 dark:text-white">{r.placa}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Cliente</span>
+                <span className="text-slate-800 dark:text-slate-200">{r.nombre_cliente}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Estado actual</span>
+                <OrderStatusBadge estado={r.estado} />
+              </div>
             </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Estado actual</span>
-              <OrderStatusBadge estado={r.estado} />
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-300/60 bg-amber-50 dark:border-amber-500/30 dark:bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
+              <AlertCircle size={16} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+              <p>
+                Se eliminará la orden junto con su recepción, diagnóstico y presupuestos asociados, liberando las reservas activas de repuestos. No se permitirá eliminar si existen pagos, movimientos de caja o salidas registradas en Kardex.
+              </p>
             </div>
+            <label className="flex items-start gap-2.5 rounded-xl border border-red-200 dark:border-red-500/30 bg-red-50/70 dark:bg-red-500/10 p-3 text-xs text-red-900 dark:text-red-200 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 rounded accent-[#C81E2B] shrink-0"
+                checked={deleteConfirmed}
+                onChange={e => setDeleteConfirmed(e.target.checked)}
+                disabled={deletingOrder}
+              />
+              <span>
+                Confirmo que deseo eliminar permanentemente la <strong>orden #{r.id_registro}</strong>.
+              </span>
+            </label>
           </div>
-          <div className="flex items-start gap-2.5 rounded-xl border border-amber-300/60 bg-amber-50 dark:border-amber-500/30 dark:bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
-            <AlertCircle size={16} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-            <p>
-              Se eliminará la orden junto con su recepción, diagnóstico y presupuestos asociados, liberando las reservas activas de repuestos. No se permitirá eliminar si existen pagos, movimientos de caja o salidas registradas en Kardex.
-            </p>
-          </div>
-        </div>
-      </Modal>
+        </Modal>
+      )}
     </div>
   );
 }

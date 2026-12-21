@@ -18,6 +18,7 @@ interface ModalProps {
   size?:        'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl' | '4xl';
   footer?:      ReactNode;
   portal?:      boolean;
+  dismissible?: boolean;
 }
 
 const sizes: Record<string, string> = {
@@ -32,7 +33,7 @@ const sizes: Record<string, string> = {
 
 let activeModalLocks = 0;
 
-function lockBackgroundScroll() {
+export function lockBackgroundScroll() {
   activeModalLocks += 1;
   if (activeModalLocks === 1) {
     document.documentElement.classList.add('modal-open');
@@ -40,7 +41,7 @@ function lockBackgroundScroll() {
   }
 }
 
-function unlockBackgroundScroll() {
+export function unlockBackgroundScroll() {
   activeModalLocks = Math.max(0, activeModalLocks - 1);
   if (activeModalLocks === 0) {
     document.documentElement.classList.remove('modal-open');
@@ -62,6 +63,32 @@ function findScrollableAncestor(target: EventTarget | null, boundary: HTMLElemen
   return null;
 }
 
+function findHorizontalScrollableAncestor(target: EventTarget | null, boundary: HTMLElement | null): HTMLElement | null {
+  let node = target instanceof HTMLElement ? target : null;
+  while (node && node !== boundary) {
+    const style = window.getComputedStyle(node);
+    const canScrollX = (style.overflowX === 'auto' || style.overflowX === 'scroll') && node.scrollWidth > node.clientWidth + 1;
+    if (canScrollX) return node;
+    node = node.parentElement;
+  }
+  if (boundary) {
+    const style = window.getComputedStyle(boundary);
+    if ((style.overflowX === 'auto' || style.overflowX === 'scroll') && boundary.scrollWidth > boundary.clientWidth + 1) {
+      return boundary;
+    }
+  }
+  return null;
+}
+
+function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
+  if (!container) return [];
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter((el) => el.getClientRects().length > 0 && el.getAttribute('aria-hidden') !== 'true');
+}
+
 export default function Modal({
   open,
   onClose,
@@ -71,23 +98,60 @@ export default function Modal({
   size = 'md',
   footer,
   portal = true,
+  dismissible = true,
 }: ModalProps) {
   const backdropRef = useRef<HTMLDivElement>(null);
   const panelRef    = useRef<HTMLDivElement>(null);
   const bodyRef     = useRef<HTMLDivElement>(null);
   const onCloseRef  = useRef(onClose);
+  const dismissRef  = useRef(dismissible);
+  const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
   const titleId     = useId();
 
   onCloseRef.current = onClose;
+  dismissRef.current = dismissible;
 
   useEffect(() => {
     if (!open) return;
 
     lockBackgroundScroll();
+    prevFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const raf = requestAnimationFrame(() => {
+      if (!panelRef.current) return;
+      if (panelRef.current.contains(document.activeElement)) return;
+      const bodyFocusables = getFocusableElements(bodyRef.current);
+      const panelFocusables = getFocusableElements(panelRef.current);
+      const initialTarget = bodyFocusables[0] ?? panelFocusables[0] ?? panelRef.current;
+      initialTarget.focus({ preventScroll: true });
+    });
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCloseRef.current();
+      if (e.key === 'Escape' && dismissRef.current) {
+        onCloseRef.current();
+        return;
+      }
+      if (e.key === 'Tab' && panelRef.current) {
+        const focusables = getFocusableElements(panelRef.current);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          panelRef.current.focus({ preventScroll: true });
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === first || !panelRef.current.contains(document.activeElement)) {
+            e.preventDefault();
+            last.focus({ preventScroll: true });
+          }
+        } else if (document.activeElement === last || !panelRef.current.contains(document.activeElement)) {
+          e.preventDefault();
+          first.focus({ preventScroll: true });
+        }
+      }
     };
 
     const onWheel = (e: WheelEvent) => {
@@ -109,42 +173,69 @@ export default function Modal({
     };
 
     const onTouchStart = (e: TouchEvent) => {
+      touchStartX.current = e.touches[0]?.clientX ?? null;
       touchStartY.current = e.touches[0]?.clientY ?? null;
     };
 
     const onTouchMove = (e: TouchEvent) => {
-      if (!panelRef.current?.contains(e.target as Node)) {
+      const target = e.target as HTMLElement | null;
+      if (!panelRef.current?.contains(target)) {
         e.preventDefault();
         return;
       }
-      const scrollable = findScrollableAncestor(e.target, bodyRef.current);
+      // No interferir con gestos nativos sobre canvas (firmas), sliders o selects
+      if (target?.closest('canvas, select, input[type="range"]')) {
+        return;
+      }
+      const currentX = e.touches[0]?.clientX ?? null;
+      const currentY = e.touches[0]?.clientY ?? null;
+      const deltaX = touchStartX.current !== null && currentX !== null ? touchStartX.current - currentX : 0;
+      const deltaY = touchStartY.current !== null && currentY !== null ? touchStartY.current - currentY : 0;
+      // Permitir desplazamiento horizontal cuando un ancestro tiene overflowX scrollable
+      const horizontalScrollable = findHorizontalScrollableAncestor(target, bodyRef.current);
+      if (horizontalScrollable && Math.abs(deltaX) > Math.abs(deltaY)) {
+        return;
+      }
+      // Permitir micro-movimientos del dedo al tocar botones/checkboxes en iOS sin cancelar el click
+      if (Math.abs(deltaY) < 6) {
+        return;
+      }
+      const scrollable = findScrollableAncestor(target, bodyRef.current);
       if (!scrollable) {
         e.preventDefault();
         return;
       }
-      const currentY = e.touches[0]?.clientY ?? null;
-      if (touchStartY.current !== null && currentY !== null) {
-        const deltaY = touchStartY.current - currentY; // > 0 baja contenido, < 0 sube
-        const atTop = scrollable.scrollTop <= 0 && deltaY < 0;
-        const atBottom =
-          scrollable.scrollTop + scrollable.clientHeight >= scrollable.scrollHeight - 1 && deltaY > 0;
-        if (atTop || atBottom) {
-          e.preventDefault();
-        }
+      const atTop = scrollable.scrollTop <= 0 && deltaY < 0;
+      const atBottom =
+        scrollable.scrollTop + scrollable.clientHeight >= scrollable.scrollHeight - 1 && deltaY > 0;
+      if (atTop || atBottom) {
+        e.preventDefault();
       }
+    };
+
+    const onTouchEnd = () => {
+      touchStartX.current = null;
+      touchStartY.current = null;
     };
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('touchstart', onTouchStart, { passive: true });
     window.addEventListener('touchmove', onTouchMove, { passive: false });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
 
     return () => {
+      cancelAnimationFrame(raf);
       unlockBackgroundScroll();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('wheel', onWheel);
       window.removeEventListener('touchstart', onTouchStart);
       window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', onTouchEnd);
+      const prev = prevFocusRef.current;
+      if (prev && prev.isConnected) {
+        prev.focus({ preventScroll: true });
+      }
     };
   }, [open]);
 
@@ -154,15 +245,18 @@ export default function Modal({
     <div
       ref={backdropRef}
       className="fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4 z-[9999] bg-slate-950/55 dark:bg-black/75 overflow-hidden overscroll-none touch-none"
-      onClick={(e) => e.target === backdropRef.current && onCloseRef.current()}
+      onClick={(e) => {
+        if (dismissible && e.target === backdropRef.current) onCloseRef.current();
+      }}
     >
       <div
         ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
         className={cn(
-          'relative w-full max-w-full rounded-t-2xl sm:rounded-xl flex flex-col max-h-[90dvh] sm:max-h-[90vh] overflow-hidden touch-auto',
+          'relative w-full max-w-full rounded-t-2xl sm:rounded-xl flex flex-col max-h-[92dvh] overflow-hidden touch-auto outline-none',
           'bg-white dark:bg-[#161B24] border border-slate-200 dark:border-white/10 shadow-modal text-slate-900 dark:text-slate-100',
           sizes[size] ?? 'sm:max-w-md',
         )}
@@ -182,14 +276,16 @@ export default function Modal({
                 </p>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => onCloseRef.current()}
-              className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors shrink-0"
-              aria-label="Cerrar ventana"
-            >
-              <X size={18} />
-            </button>
+            {dismissible && (
+              <button
+                type="button"
+                onClick={() => onCloseRef.current()}
+                className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors shrink-0"
+                aria-label="Cerrar ventana"
+              >
+                <X size={18} />
+              </button>
+            )}
           </div>
         )}
 

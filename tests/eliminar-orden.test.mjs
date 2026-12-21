@@ -28,10 +28,31 @@ test('RecordsPage y OrdenPage implementan botón y modal de eliminación condici
   assert.match(recordsSrc, /isAdmin\s*&&\s*\(r\.estado\s*===\s*0\s*\|\|\s*r\.estado\s*===\s*1\)/);
   assert.match(recordsSrc, /registrosApi\.remove\(/);
   assert.match(recordsSrc, /Eliminar orden/);
+  assert.match(recordsSrc, /deleteConfirmed/);
+  assert.match(recordsSrc, /Confirmar eliminación/);
 
   assert.match(ordenSrc, /isAdmin\s*&&\s*\(r\.estado\s*===\s*0\s*\|\|\s*r\.estado\s*===\s*1\)/);
   assert.match(ordenSrc, /registrosApi\.remove\(/);
   assert.match(ordenSrc, /Eliminar orden/);
+  assert.match(ordenSrc, /deleteConfirmed/);
+  assert.match(ordenSrc, /Confirmar eliminación/);
+
+  const layoutSrc = readSrc('components/layout/AppLayout.tsx');
+  assert.match(layoutSrc, /(?:fixed inset-0|h-\[100dvh\]\s+min-h-\[100dvh\])\s+flex flex-col overflow-hidden overscroll-none/);
+  assert.match(layoutSrc, /overscroll-y-contain/);
+
+  // Integridad de todos los modales (portales, TermsModal interactivo, sin pointer-events: none en main)
+  const termsSrc = readSrc('components/ui/TermsModal.tsx');
+  const modalSrc = readSrc('components/ui/Modal.tsx');
+  const cssSrc = readSrc('index.css');
+  const moreSrc = readSrc('components/mobile/MobileMore.tsx');
+
+  assert.match(termsSrc, /<Modal[\s\S]*dismissible=\{false\}/);
+  assert.match(termsSrc, /Acepto los términos y condiciones/);
+  assert.match(modalSrc, /createPortal\(dialog,\s*document\.body\)/);
+  assert.match(modalSrc, /Math\.abs\(deltaY\)\s*<\s*6/);
+  assert.match(moreSrc, /createPortal\(/);
+  assert.doesNotMatch(cssSrc, /body\.modal-open\s+main[^}]*pointer-events:\s*none/);
 });
 
 test('Optimizaciones frontend: xlsx-js-style se importa dinámicamente y useNotifications no descarga carrosApi.list() para staff', () => {

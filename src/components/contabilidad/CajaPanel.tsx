@@ -134,13 +134,13 @@ export default function CajaPanel() {
   return (
     <div className="space-y-6">
       {/* KPIs de Caja */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-        <div className="gm-card-d rounded-2xl p-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="gm-card-d rounded-2xl p-5 min-w-0">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs uppercase font-bold opacity-60">Saldo en caja</span>
-            <Wallet size={16} className="text-emerald-400" />
+            <Wallet size={16} className="text-emerald-400 shrink-0" />
           </div>
-          <p className="text-2xl font-black text-emerald-400 tabular-nums">
+          <p className="text-xl sm:text-2xl font-black text-emerald-400 tabular-nums min-w-0 break-words">
             {fmtMoney(resumen?.saldo_actual ?? 0)}
           </p>
           <p className="text-[11px] opacity-55 mt-1">
@@ -148,27 +148,27 @@ export default function CajaPanel() {
           </p>
         </div>
 
-        <div className="gm-card-d rounded-2xl p-5">
+        <div className="gm-card-d rounded-2xl p-5 min-w-0">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs uppercase font-bold opacity-60">Ingresos hoy</span>
-            <ArrowUpRight size={16} className="text-blue-400" />
+            <ArrowUpRight size={16} className="text-blue-400 shrink-0" />
           </div>
-          <p className="text-2xl font-black text-blue-400 tabular-nums">
+          <p className="text-xl sm:text-2xl font-black text-blue-400 tabular-nums min-w-0 break-words">
             {fmtMoney(resumen?.ingresos_hoy ?? 0)}
           </p>
         </div>
 
-        <div className="gm-card-d rounded-2xl p-5">
+        <div className="gm-card-d rounded-2xl p-5 min-w-0">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs uppercase font-bold opacity-60">Retiros hoy</span>
-            <ArrowDownRight size={16} className="text-rose-400" />
+            <ArrowDownRight size={16} className="text-rose-400 shrink-0" />
           </div>
-          <p className="text-2xl font-black text-rose-400 tabular-nums">
+          <p className="text-xl sm:text-2xl font-black text-rose-400 tabular-nums min-w-0 break-words">
             {fmtMoney(resumen?.retiros_hoy ?? 0)}
           </p>
         </div>
 
-        <div className="gm-card-d rounded-2xl p-5 flex flex-col justify-center gap-2">
+        <div className="gm-card-d rounded-2xl p-5 flex flex-col justify-center gap-2 min-w-0">
           {!resumen?.caja_abierta ? (
             <Button onClick={() => setOpenModal('apertura')} icon={<Unlock size={14} />}>
               Abrir caja
@@ -201,17 +201,17 @@ export default function CajaPanel() {
 
       {/* Filtros de movimientos de caja */}
       <div className="gm-card-d rounded-2xl p-4 flex flex-wrap gap-3 items-end">
-        <label className="text-xs font-semibold">
+        <label className="text-xs font-semibold w-full sm:w-auto">
           <span className="block mb-1 opacity-70">Desde</span>
-          <input type="date" className="gm-input-d" value={fechaInicio} onChange={e => setFechaInicio(e.target.value)} />
+          <input type="date" className="gm-input-d w-full sm:w-auto" value={fechaInicio} onChange={e => setFechaInicio(e.target.value)} />
         </label>
-        <label className="text-xs font-semibold">
+        <label className="text-xs font-semibold w-full sm:w-auto">
           <span className="block mb-1 opacity-70">Hasta</span>
-          <input type="date" className="gm-input-d" value={fechaFin} onChange={e => setFechaFin(e.target.value)} />
+          <input type="date" className="gm-input-d w-full sm:w-auto" value={fechaFin} onChange={e => setFechaFin(e.target.value)} />
         </label>
-        <label className="text-xs font-semibold">
+        <label className="text-xs font-semibold w-full sm:w-auto">
           <span className="block mb-1 opacity-70">Tipo</span>
-          <select className="gm-select-d" value={tipoFiltro} onChange={e => setTipoFiltro(e.target.value)}>
+          <select className="gm-select-d w-full sm:w-auto" value={tipoFiltro} onChange={e => setTipoFiltro(e.target.value)}>
             <option value="">Todos</option>
             <option value="APERTURA">Apertura</option>
             <option value="INGRESO">Ingreso</option>
@@ -219,7 +219,7 @@ export default function CajaPanel() {
             <option value="CIERRE">Cierre / Arqueo</option>
           </select>
         </label>
-        <Button variant="secondary" size="sm" onClick={() => void cargar()} icon={<RefreshCw size={13} />}>
+        <Button variant="secondary" size="sm" className="w-full sm:w-auto" onClick={() => void cargar()} icon={<RefreshCw size={13} />}>
           Actualizar
         </Button>
       </div>
@@ -230,7 +230,43 @@ export default function CajaPanel() {
           <h3 className="text-sm font-bold">Movimientos auditados de caja</h3>
           <span className="text-xs opacity-50">{movimientos.length} registros</span>
         </div>
-        <div className="overflow-x-auto">
+        <div className="space-y-3 p-3.5 md:hidden">
+          {loading ? (
+            <p className="text-center py-6 opacity-50 text-sm">Cargando movimientos…</p>
+          ) : !movimientos.length ? (
+            <p className="text-center py-8 opacity-50 text-sm">No hay movimientos de caja registrados.</p>
+          ) : movimientos.map(m => (
+            <article key={m.id_movimiento} className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/50 dark:bg-white/[0.02] p-3.5 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-xs opacity-70">{fmtDate(m.fecha)} {m.fecha.slice(11, 16)}</span>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  m.tipo === 'INGRESO' || m.tipo === 'APERTURA'
+                    ? 'bg-emerald-500/15 text-emerald-500 dark:text-emerald-400'
+                    : m.tipo === 'RETIRO'
+                      ? 'bg-rose-500/15 text-rose-500 dark:text-rose-400'
+                      : 'bg-blue-500/15 text-blue-500 dark:text-blue-400'
+                }`}>
+                  {m.tipo}
+                </span>
+              </div>
+              <p className="text-sm font-semibold break-words">{m.motivo}</p>
+              {m.referencia && <p className="text-xs opacity-65">Ref.: {m.referencia}</p>}
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/60 dark:border-white/[0.06] text-xs">
+                <div>
+                  <span className="block opacity-60">Monto</span>
+                  <strong className={`text-sm font-bold tabular-nums ${m.tipo === 'RETIRO' ? 'text-rose-500 dark:text-rose-400' : 'text-emerald-500 dark:text-emerald-400'}`}>
+                    {m.tipo === 'RETIRO' ? '-' : '+'}{fmtMoney(m.monto)}
+                  </strong>
+                </div>
+                <div className="text-right">
+                  <span className="block opacity-60">Saldo resultante</span>
+                  <strong className="text-sm font-black tabular-nums">{fmtMoney(m.saldo_resultante)}</strong>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+        <div className="hidden md:block overflow-x-auto">
           <table className="gm-table-d">
             <thead>
               <tr>
@@ -280,7 +316,33 @@ export default function CajaPanel() {
           <div className="px-5 py-3.5 border-b border-white/[0.06]">
             <h3 className="text-sm font-bold">Historial de aperturas y arqueos</h3>
           </div>
-          <div className="overflow-x-auto">
+          <div className="space-y-3 p-3.5 md:hidden">
+            {cierres.map(c => (
+              <article key={c.id_cierre} className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/50 dark:bg-white/[0.02] p-3.5 space-y-2.5 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-bold">Apertura: {fmtDate(c.fecha_apertura)}</p>
+                    <p className="opacity-70">Cierre: {c.fecha_cierre ? fmtDate(c.fecha_cierre) : '—'}</p>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full font-bold bg-slate-200/70 dark:bg-white/10">{c.estado}</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-200/60 dark:border-white/[0.06]">
+                  <div><span className="block opacity-60">Inicial</span><strong>{fmtMoney(c.monto_inicial)}</strong></div>
+                  <div><span className="block opacity-60">Ingresos</span><strong className="text-emerald-500 dark:text-emerald-400">{fmtMoney(c.total_ingresos)}</strong></div>
+                  <div><span className="block opacity-60">Retiros</span><strong className="text-rose-500 dark:text-rose-400">{fmtMoney(c.total_retiros)}</strong></div>
+                  <div><span className="block opacity-60">Esperado</span><strong>{fmtMoney(c.saldo_esperado)}</strong></div>
+                  <div><span className="block opacity-60">Contado</span><strong>{c.monto_fisico_contado != null ? fmtMoney(c.monto_fisico_contado) : '—'}</strong></div>
+                  <div>
+                    <span className="block opacity-60">Diferencia</span>
+                    <strong className={c.diferencia != null && c.diferencia < 0 ? 'text-rose-500 dark:text-rose-400' : 'text-emerald-500 dark:text-emerald-400'}>
+                      {c.diferencia != null ? fmtMoney(c.diferencia) : '—'}
+                    </strong>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
             <table className="gm-table-d">
               <thead>
                 <tr>

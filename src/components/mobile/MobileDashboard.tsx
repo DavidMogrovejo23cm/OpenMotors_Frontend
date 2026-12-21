@@ -13,7 +13,6 @@ import {
   Clock,
   CheckCircle2,
   Plus,
-  Globe,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { carrosApi, registrosApi, productosApi, facturasApi } from '../../lib/api';
@@ -31,6 +30,7 @@ export default function MobileDashboard() {
   const [productos, setProductos] = useState<Producto[]>([]);
   const [facturas, setFacturas] = useState<Factura[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Buenos días' : hour < 18 ? 'Buenas tardes' : 'Buenas noches';
@@ -45,10 +45,14 @@ export default function MobileDashboard() {
       isAdmin ? facturasApi.list() : Promise.resolve({ data: [] }),
     ];
     const [m, r, p, f] = await Promise.allSettled(promises);
+    let hasError = false;
     if (m.status === 'fulfilled') setCarros(m.value.data);
+    else hasError = true;
     if (r.status === 'fulfilled') setRegistros(r.value.data);
+    else hasError = true;
     if (p.status === 'fulfilled') setProductos(p.value.data);
     if (f.status === 'fulfilled') setFacturas(f.value.data);
+    setLoadError(hasError);
     setLoading(false);
   }, [isAdmin, isMecanico]);
 
@@ -104,6 +108,22 @@ export default function MobileDashboard() {
     );
   }
 
+  if (loadError && registros.length === 0 && carros.length === 0) {
+    return (
+      <StateBlock
+        kind="error"
+        icon={AlertTriangle}
+        title="No se pudo cargar el panel"
+        description="Verifica la conexión con el servidor e intenta nuevamente."
+        actionLabel="Reintentar"
+        onAction={() => {
+          setLoading(true);
+          void load();
+        }}
+      />
+    );
+  }
+
   /* ── Vista CLIENTE móvil ── */
   if (!isAdmin && !isMecanico) {
     const myCarros = carros.filter((m) => m.id_usuario === user?.id_usuario);
@@ -120,30 +140,44 @@ export default function MobileDashboard() {
           <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white leading-tight">
             Hola, {firstName}
           </h1>
-          <div className="grid grid-cols-2 gap-2.5 pt-1">
-            <Link
-              to="/portal"
-              className="flex items-center justify-center gap-2 min-h-[44px] px-3 rounded-lg bg-[#C81E2B] !text-white text-sm font-semibold"
-            >
-              <Globe size={16} /> Mi portal
-            </Link>
-            <Link
-              to="/mi-carro"
-              className="flex items-center justify-center gap-2 min-h-[44px] px-3 rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-800 dark:text-white text-sm font-semibold"
-            >
-              <Car size={16} /> Mis vehículos
-            </Link>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300 pt-0.5">
+            <span>
+              <strong className="font-bold text-slate-900 dark:text-white tabular-nums">{myCarros.length}</strong>{' '}
+              vehículo{myCarros.length === 1 ? '' : 's'}
+            </span>
+            <span>
+              <strong className="font-bold text-slate-900 dark:text-white tabular-nums">{myActive.length}</strong>{' '}
+              {myActive.length === 1 ? 'orden activa' : 'órdenes activas'}
+            </span>
+            <span>
+              <strong className="font-bold text-slate-900 dark:text-white tabular-nums">{myRegs.length}</strong>{' '}
+              en historial
+            </span>
           </div>
+          {myCarros.length === 0 && (
+            <div className="pt-1">
+              <Link
+                to="/mi-carro"
+                className="inline-flex items-center justify-center gap-2 w-full min-h-[44px] px-3 rounded-lg bg-[#C81E2B] !text-white text-sm font-semibold"
+              >
+                <Car size={16} /> Registrar mi vehículo
+              </Link>
+            </div>
+          )}
         </section>
 
         {myActive.length === 0 ? (
           <StateBlock
             kind="empty"
             icon={CheckCircle2}
-            title="Sin órdenes activas"
-            description="Consulta tu historial y mantenimiento en Mi portal."
-            actionLabel="Abrir mi portal"
-            actionTo="/portal"
+            title={myCarros.length === 0 ? 'Sin vehículos registrados' : 'Sin órdenes activas'}
+            description={
+              myCarros.length === 0
+                ? 'Registra tu vehículo para seguir tus revisiones y mantenimientos.'
+                : 'Tus vehículos no tienen órdenes en curso en este momento.'
+            }
+            actionLabel={myCarros.length === 0 ? 'Registrar mi vehículo' : undefined}
+            actionTo={myCarros.length === 0 ? '/mi-carro' : undefined}
           />
         ) : (
           <section className="space-y-3">
@@ -205,12 +239,6 @@ export default function MobileDashboard() {
               <Wrench size={16} /> Ver órdenes
             </Link>
           )}
-          <Link
-            to="/carros"
-            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-800 dark:text-white text-sm font-semibold"
-          >
-            <Car size={16} /> Vehículos
-          </Link>
         </div>
 
         {isAdmin && (
@@ -237,6 +265,21 @@ export default function MobileDashboard() {
                   {pendientes} pendiente{pendientes === 1 ? '' : 's'} de iniciar
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">Toca para revisar</p>
+              </div>
+              <ChevronRight size={16} className="text-slate-400" />
+            </Link>
+          )}
+          {finalizadas > 0 && (
+            <Link
+              to="/registros?estado=2"
+              className="om-surface border-l-4 border-l-emerald-600 p-3.5 flex items-center gap-3"
+            >
+              <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-bold text-slate-900 dark:text-white">
+                  {finalizadas} listo{finalizadas === 1 ? '' : 's'} para entrega
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Toca para cobrar o entregar</p>
               </div>
               <ChevronRight size={16} className="text-slate-400" />
             </Link>

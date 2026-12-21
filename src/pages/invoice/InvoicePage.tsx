@@ -178,14 +178,14 @@ export default function InvoicePage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {id?.startsWith('f_') && isAdmin && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 w-full sm:w-auto">
               <input
                 type="email"
                 aria-label="Correo para enviar comprobante"
                 placeholder={correoCliente || 'correo@cliente.com'}
                 value={resendEmail}
                 onChange={e => setResendEmail(e.target.value)}
-                className="gm-input-d text-xs w-48"
+                className="gm-input-d text-xs w-full sm:w-48"
               />
               <button
                 type="button"
@@ -299,7 +299,7 @@ export default function InvoicePage() {
           </div>
         </div>
 
-        <dl aria-label="Resumen de pago" className="grid grid-cols-3 gap-3 px-6 py-4 border-b border-gray-200">
+        <dl aria-label="Resumen de pago" className="grid grid-cols-1 sm:grid-cols-3 gap-3 px-6 py-4 border-b border-gray-200">
           <div><dt className="text-xs font-semibold text-gray-600">Total del servicio</dt><dd className="font-bold text-base text-gray-900">{fmtMoney(subtotalFactura)}</dd></div>
           <div><dt className="text-xs font-semibold text-gray-600">Total abonado</dt><dd className="font-bold text-base text-emerald-800">{fmtMoney(reg.monto_pagado ?? 0)}</dd></div>
           <div><dt className="text-xs font-semibold text-gray-600">Deuda pendiente</dt><dd className="font-bold text-base" style={{ color: saldoFactura > 0 ? '#991B1B' : '#111827' }}>{fmtMoney(saldoFactura)}</dd></div>
@@ -309,7 +309,7 @@ export default function InvoicePage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-0 border-b border-gray-200">
 
           {/* Cliente */}
-          <div className="p-6 border-r border-gray-200">
+          <div className="p-6 border-b sm:border-b-0 sm:border-r border-gray-200">
             <div className="rounded-xl p-4" style={{ border: '1px solid #E5E7EB', background: '#F9FAFB' }}>
             <h2 className="text-[10px] font-black uppercase tracking-[0.22em] text-gray-400 mb-3">
               Datos del Cliente
@@ -369,7 +369,7 @@ export default function InvoicePage() {
               </div>
             )}
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {([
                 ['Marca',  reg.marca_vehiculo || '—'],
                 ['Modelo', reg.modelo_vehiculo || '—'],
@@ -413,58 +413,60 @@ export default function InvoicePage() {
               </span>
             )}
           </div>
-          <table className="w-full" style={{ borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ background: '#0C0C10' }}>
-                {['', 'Cant.', 'Descripción del servicio / repuesto', 'P. Unit.', 'Total'].map((h, idx) => (
-                  <th key={idx} className={`px-3 py-2.5 ${idx >= 3 ? 'text-right' : 'text-left'}`}
-                      style={{ color: 'rgba(255,255,255,0.75)', fontSize: 9, fontWeight: 800,
-                               textTransform: 'uppercase', letterSpacing: '0.1em', width: idx === 0 ? 4 : undefined }}>
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {!hayDetalles && (
-                <tr style={{ borderBottom: "1px solid #F0F1F3" }}>
-                  <td style={{ width: 4, background: "#0C0C10", padding: 0 }} />
-                  <td className="px-3 py-3.5 text-sm text-gray-600">1</td>
-                  <td className="px-3 py-3.5">
-                    <p className="text-sm font-bold text-gray-800">{reg.tipo_servicio || "Servicio"}</p>
-                    {reg.descripcion && (
-                      <p className="text-xs text-gray-500 mt-0.5 font-normal leading-relaxed">{reg.descripcion}</p>
-                    )}
-                  </td>
-                  <td className="px-3 py-3.5 text-sm text-gray-600 text-right">{fmtMoney(reg.costo_total || 0)}</td>
-                  <td className="px-3 py-3.5 text-sm font-black text-gray-900 text-right">{fmtMoney(reg.costo_total || 0)}</td>
+          <div className="overflow-x-auto">
+            <table className="w-full" style={{ borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ background: '#0C0C10' }}>
+                  {['', 'Cant.', 'Descripción del servicio / repuesto', 'P. Unit.', 'Total'].map((h, idx) => (
+                    <th key={idx} className={`px-3 py-2.5 ${idx >= 3 ? 'text-right' : 'text-left'}`}
+                        style={{ color: 'rgba(255,255,255,0.75)', fontSize: 9, fontWeight: 800,
+                                 textTransform: 'uppercase', letterSpacing: '0.1em', width: idx === 0 ? 4 : undefined }}>
+                      {h}
+                    </th>
+                  ))}
                 </tr>
-              )}
-              {detalles.map((d, i) => {
-                const kind = detalleKind(d);
-                const isDesc = kind === "descuento";
-                return (
-                  <tr key={i} style={{ borderBottom: "1px solid #F0F1F3", background: i % 2 === 0 ? "#FFFCFC" : "#FFFFFF" }}>
-                    <td style={{ width: 4, background: isDesc ? "#10B981" : "#0C0C10", padding: 0 }} />
-                    <td className="px-3 py-3 text-sm text-gray-500 font-mono text-center">{d.cantidad ?? 1}</td>
-                    <td className="px-3 py-3">
-                      <p className="text-sm font-bold text-gray-800">{cleanDescripcion(d.descripcion) || "Detalle"}</p>
-                      {isDesc && <p className="text-[10px] text-emerald-500 mt-0.5 font-semibold">Descuento histórico</p>}
+              </thead>
+              <tbody>
+                {!hayDetalles && (
+                  <tr style={{ borderBottom: "1px solid #F0F1F3" }}>
+                    <td style={{ width: 4, background: "#0C0C10", padding: 0 }} />
+                    <td className="px-3 py-3.5 text-sm text-gray-600">1</td>
+                    <td className="px-3 py-3.5">
+                      <p className="text-sm font-bold text-gray-800">{reg.tipo_servicio || "Servicio"}</p>
+                      {reg.descripcion && (
+                        <p className="text-xs text-gray-500 mt-0.5 font-normal leading-relaxed">{reg.descripcion}</p>
+                      )}
                     </td>
-                    <td className="px-3 py-3 text-sm text-gray-500 text-right">{fmtMoney(Number(d.precioUnitario ?? 0))}</td>
-                    <td className={`px-3 py-3 text-sm font-black text-right ${isDesc ? "text-emerald-700" : "text-gray-800"}`}>{fmtMoney(Number(d.subtotal ?? 0))}</td>
+                    <td className="px-3 py-3.5 text-sm text-gray-600 text-right">{fmtMoney(reg.costo_total || 0)}</td>
+                    <td className="px-3 py-3.5 text-sm font-black text-gray-900 text-right">{fmtMoney(reg.costo_total || 0)}</td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                )}
+                {detalles.map((d, i) => {
+                  const kind = detalleKind(d);
+                  const isDesc = kind === "descuento";
+                  return (
+                    <tr key={i} style={{ borderBottom: "1px solid #F0F1F3", background: i % 2 === 0 ? "#FFFCFC" : "#FFFFFF" }}>
+                      <td style={{ width: 4, background: isDesc ? "#10B981" : "#0C0C10", padding: 0 }} />
+                      <td className="px-3 py-3 text-sm text-gray-500 font-mono text-center">{d.cantidad ?? 1}</td>
+                      <td className="px-3 py-3">
+                        <p className="text-sm font-bold text-gray-800">{cleanDescripcion(d.descripcion) || "Detalle"}</p>
+                        {isDesc && <p className="text-[10px] text-emerald-500 mt-0.5 font-semibold">Descuento histórico</p>}
+                      </td>
+                      <td className="px-3 py-3 text-sm text-gray-500 text-right">{fmtMoney(Number(d.precioUnitario ?? 0))}</td>
+                      <td className={`px-3 py-3 text-sm font-black text-right ${isDesc ? "text-emerald-700" : "text-gray-800"}`}>{fmtMoney(Number(d.subtotal ?? 0))}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         {/* ── Total + Técnico ── */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-0 border-b border-gray-200">
 
           {/* Info técnico */}
-          <div className="p-6 border-r border-gray-200">
+          <div className="p-6 border-b sm:border-b-0 sm:border-r border-gray-200">
             <h2 className="text-[10px] font-black uppercase tracking-[0.18em] text-gray-400 mb-3">
               Técnico Responsable
             </h2>

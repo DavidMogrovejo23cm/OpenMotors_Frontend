@@ -141,11 +141,11 @@ function CarroCard({
             </Badge>
           </div>
           {canManage && (
-            <div className="absolute top-2.5 right-2.5 flex items-center gap-1">
+            <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 sm:gap-1">
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onEdit(carro); }}
-                className="w-8 h-8 rounded-lg bg-white/95 dark:bg-[#161B24]/95 border border-slate-200 dark:border-white/15 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:text-[#C81E2B]"
+                className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-8 sm:h-8 rounded-lg bg-white/95 dark:bg-[#161B24]/95 border border-slate-200 dark:border-white/15 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:text-[#C81E2B]"
                 aria-label={`Editar ${carro.placa}`}
                 title="Editar vehículo"
               >
@@ -155,7 +155,7 @@ function CarroCard({
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onDelete(carro); }}
-                  className="w-8 h-8 rounded-lg bg-white/95 dark:bg-[#161B24]/95 border border-slate-200 dark:border-white/15 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:text-red-700"
+                  className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-8 sm:h-8 rounded-lg bg-white/95 dark:bg-[#161B24]/95 border border-slate-200 dark:border-white/15 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:text-red-700"
                   aria-label={`Eliminar ${carro.placa}`}
                   title="Eliminar vehículo"
                 >

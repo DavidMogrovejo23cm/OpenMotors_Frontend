@@ -242,7 +242,58 @@ function TabPagos({ idEmpleado }: { idEmpleado: number }) {
       </div>
 
       <div className="gm-card-d rounded-2xl overflow-hidden">
-        <div className="overflow-x-auto dark-scroll">
+        <div className="space-y-3 p-3.5 md:hidden">
+          {loading ? (
+            [1,2,3].map(i => (
+              <div key={i} className="rounded-xl p-4 border border-slate-200/80 dark:border-white/10 space-y-2">
+                <div className="skeleton-d h-3.5 w-24 rounded" />
+                <div className="skeleton-d h-4 w-40 rounded" />
+              </div>
+            ))
+          ) : pagos.length === 0 ? (
+            <div className="py-12 text-center flex flex-col items-center gap-3">
+              <DollarSign size={28} className="dark:text-white/12 text-slate-900/12" />
+              <p className="text-sm dark:text-white/25 text-slate-900/25">Sin pagos registrados</p>
+            </div>
+          ) : pagos.map((p) => (
+            <article key={p.id_pago} className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/50 dark:bg-white/[0.02] p-3.5 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <span className={`text-sm font-bold ${VARIANT_CONCEPTO[p.concepto] ?? 'dark:text-white/75 text-slate-800'}`}>
+                    {p.concepto}
+                  </span>
+                  <p className="text-xs dark:text-white/45 text-slate-500">{fmtDate(p.fecha)}</p>
+                </div>
+                <span className="font-black dark:text-white/90 text-slate-900 tabular-nums text-base">
+                  {fmtMoney(Number(p.monto))}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/60 dark:border-white/[0.06] text-xs">
+                <div>
+                  <span className="block dark:text-white/40 text-slate-500">Período</span>
+                  <strong className="dark:text-white/80 text-slate-800">{p.periodo_cubierto ?? '—'}</strong>
+                </div>
+                <div className="text-right">
+                  <span className="block dark:text-white/40 text-slate-500">Método</span>
+                  <strong className="dark:text-white/80 text-slate-800">{p.metodo_pago ?? '—'}</strong>
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <p className="text-xs dark:text-white/45 text-slate-500 truncate">{p.notas ?? 'Sin notas'}</p>
+                <button
+                  type="button"
+                  onClick={() => handleEliminar(p.id_pago)}
+                  className="icon-btn danger !w-10 !h-10 shrink-0"
+                  title="Anular pago"
+                  aria-label="Anular pago"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+        <div className="hidden md:block overflow-x-auto dark-scroll">
           <table className="gm-table-d">
             <thead>
               <tr>
@@ -316,7 +367,7 @@ function TabPagos({ idEmpleado }: { idEmpleado: number }) {
               {CONCEPTOS.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Fecha</label>
               <input
@@ -350,7 +401,7 @@ function TabPagos({ idEmpleado }: { idEmpleado: number }) {
               onChange={e => setForm(f => ({ ...f, periodo_cubierto: e.target.value }))}
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Monto ($)</label>
               <input
@@ -622,7 +673,7 @@ function TabLaboral({ idEmpleado }: { idEmpleado: number }) {
             type="text"
             value={cargo}
             onChange={e => setCargo(e.target.value)}
-            className="input-dark w-full text-sm"
+            className="gm-input-d w-full text-sm"
             placeholder="Ej. Mecánico senior"
           />
         </div>
@@ -635,7 +686,7 @@ function TabLaboral({ idEmpleado }: { idEmpleado: number }) {
             type="text"
             value={especialidad}
             onChange={e => setEspecialidad(e.target.value)}
-            className="input-dark w-full text-sm"
+            className="gm-input-d w-full text-sm"
             placeholder="Ej. Motores / Electricidad / Frenos"
           />
         </div>
@@ -648,7 +699,7 @@ function TabLaboral({ idEmpleado }: { idEmpleado: number }) {
             type="date"
             value={fechaIngreso}
             onChange={e => setFechaIngreso(e.target.value)}
-            className="input-dark w-full text-sm"
+            className="gm-input-d w-full text-sm"
           />
         </div>
 
@@ -659,7 +710,7 @@ function TabLaboral({ idEmpleado }: { idEmpleado: number }) {
           <select
             value={tipoContrato}
             onChange={e => setTipoContrato(e.target.value)}
-            className="input-dark w-full text-sm"
+            className="gm-select-d w-full text-sm"
           >
             {TIPOS_CONTRATO.map(opt => (
               <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -674,7 +725,7 @@ function TabLaboral({ idEmpleado }: { idEmpleado: number }) {
           <select
             value={modalidadPago}
             onChange={e => setModalidadPago(e.target.value as PerfilLaboralAPI['modalidad_pago'])}
-            className="input-dark w-full text-sm"
+            className="gm-select-d w-full text-sm"
           >
             {MODALIDADES_PAGO.map(opt => (
               <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -692,7 +743,7 @@ function TabLaboral({ idEmpleado }: { idEmpleado: number }) {
             step="0.01"
             value={tarifaHora}
             onChange={e => setTarifaHora(e.target.value)}
-            className="input-dark w-full text-sm"
+            className="gm-input-d w-full text-sm"
           />
         </div>
 
@@ -706,7 +757,7 @@ function TabLaboral({ idEmpleado }: { idEmpleado: number }) {
             step="0.01"
             value={salarioBase}
             onChange={e => setSalarioBase(e.target.value)}
-            className="input-dark w-full text-sm"
+            className="gm-input-d w-full text-sm"
           />
         </div>
 
@@ -718,7 +769,7 @@ function TabLaboral({ idEmpleado }: { idEmpleado: number }) {
             type="text"
             value={contactoEmergencia}
             onChange={e => setContactoEmergencia(e.target.value)}
-            className="input-dark w-full text-sm"
+            className="gm-input-d w-full text-sm"
             placeholder="Nombre y teléfono de contacto"
           />
         </div>
@@ -732,7 +783,7 @@ function TabLaboral({ idEmpleado }: { idEmpleado: number }) {
           rows={3}
           value={observaciones}
           onChange={e => setObservaciones(e.target.value)}
-          className="input-dark w-full text-sm"
+          className="gm-input-d w-full text-sm"
           placeholder="Notas sobre certificaciones, horario especial o acuerdos..."
         />
       </div>
@@ -803,7 +854,7 @@ export default function EmpleadoDetailPage() {
         <button
           type="button"
           onClick={() => navigate(consumeNavBack(location.pathname, location.search, false))}
-          className="inline-flex items-center gap-1.5 text-[11px] dark:text-white/30 text-slate-900/30 hover:dark:text-white/60 hover:text-slate-900/60 transition-colors font-semibold tracking-wide mb-4"
+          className="hidden md:inline-flex items-center gap-1.5 text-[11px] dark:text-white/30 text-slate-900/30 hover:dark:text-white/60 hover:text-slate-900/60 transition-colors font-semibold tracking-wide mb-4"
         >
           <ChevronLeft size={13} /> Volver a {getRouteTitle(getPreviousNavTarget(location.pathname, location.search, false))}
         </button>
@@ -832,12 +883,12 @@ export default function EmpleadoDetailPage() {
       </div>
 
       {/* ─── Tabs ─── */}
-      <div className="section-enter tab-nav max-w-lg">
+      <div className="section-enter tab-nav flex w-full max-w-full sm:max-w-lg overflow-x-auto no-scrollbar">
         {TABS.map(({ id: tabId, label, icon: Icon }) => (
           <button
             key={tabId}
             onClick={() => setTab(tabId)}
-            className={`tab-btn flex items-center justify-center gap-1.5 ${tab === tabId ? 'active' : ''}`}
+            className={`tab-btn flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 sm:shrink ${tab === tabId ? 'active' : ''}`}
           >
             <Icon size={13} />
             {label}

@@ -777,7 +777,7 @@ export default function EscaneoPage() {
         <button
           type="button"
           onClick={() => navigate(consumeNavBack(location.pathname, location.search, isCliente))}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#C81E2B] hover:underline"
+          className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold text-[#C81E2B] hover:underline"
         >
           <ArrowLeft size={14} /> Volver a {prevTitle}
         </button>
@@ -1789,7 +1789,82 @@ export default function EscaneoPage() {
               )}
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Vista móvil en tarjetas */}
+            <div className="space-y-3 p-3.5 md:hidden">
+              {movimientos.length === 0 ? (
+                <div className="text-center py-8 text-sm text-slate-500 dark:text-slate-400">
+                  {filtroCodigo || filtroTipo || fechaInicio || fechaFin ? (
+                    <div className="space-y-2">
+                      <p>No se encontraron movimientos para este filtro.</p>
+                      <button
+                        type="button"
+                        onClick={() => { setFiltroCodigo(''); setFiltroTipo(''); setFechaInicio(''); setFechaFin(''); setOffset(0); }}
+                        className="text-xs font-semibold text-[#C81E2B] hover:underline"
+                      >
+                        Limpiar filtros
+                      </button>
+                    </div>
+                  ) : (
+                    'Sin movimientos registrados todavía.'
+                  )}
+                </div>
+              ) : movimientos.map(m => {
+                const tipoStyle =
+                  m.tipo_movimiento === 'ENTRADA'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/25'
+                    : m.tipo_movimiento === 'SALIDA'
+                      ? 'bg-red-50 text-[#C81E2B] border-red-200/80 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/25'
+                      : 'bg-violet-50 text-violet-700 border-violet-200/80 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/25';
+                return (
+                  <article key={m.id_movimiento} className="rounded-xl border border-slate-200/90 dark:border-white/10 bg-slate-50/50 dark:bg-white/[0.02] p-3.5 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-bold text-sm text-slate-900 dark:text-white leading-snug">{m.producto_nombre}</p>
+                        {(m.codigo_personal || m.codigo_barras) && (
+                          <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                            {m.codigo_personal || m.codigo_barras}
+                          </p>
+                        )}
+                      </div>
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border shrink-0 ${tipoStyle}`}>
+                        {TIPO_LABEL[m.tipo_movimiento] ?? m.tipo_movimiento}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-xs">
+                      <div className="min-w-0">
+                        <span className="block text-[11px] text-slate-500 dark:text-slate-400">Cant.</span>
+                        <strong className="text-slate-900 dark:text-white tabular-nums">{m.cantidad}</strong>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-[11px] text-slate-500 dark:text-slate-400">Existencias</span>
+                        <span className="text-slate-700 dark:text-slate-200 tabular-nums">{m.stock_anterior} → <strong>{m.stock_nuevo}</strong></span>
+                      </div>
+                      <div className="text-right min-w-0">
+                        <span className="block text-[11px] text-slate-500 dark:text-slate-400">Fecha</span>
+                        <span className="text-slate-600 dark:text-slate-300">{fmtDate(m.fecha)}</span>
+                      </div>
+                    </div>
+
+                    <div className="text-xs text-slate-600 dark:text-slate-400 space-y-0.5 pt-1 border-t border-slate-200/60 dark:border-white/[0.06]">
+                      <p className="truncate">
+                        <strong className="text-slate-700 dark:text-slate-300">Concepto:</strong> {(m.origen && ORIGEN_LABEL[m.origen]) || m.origen || '—'}
+                      </p>
+                      <p className="truncate">
+                        <strong className="text-slate-700 dark:text-slate-300">Resp.:</strong> {m.id_registro ? `Orden #${m.id_registro}` : 'Mostrador'} · {m.nombre_usuario ?? '—'}
+                      </p>
+                      {m.motivo && (
+                        <p className="line-clamp-2">
+                          <strong className="text-slate-700 dark:text-slate-300">Motivo:</strong> {m.motivo}
+                        </p>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="gm-table-d">
                 <thead>
                   <tr>

@@ -27,14 +27,14 @@ export default function Badge({ children, variant = 'default', className, dot, i
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-semibold leading-5 whitespace-nowrap',
+        'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-semibold leading-snug max-w-full whitespace-normal break-words text-left',
         variants[variant],
         className,
       )}
     >
       {icon ? <span className="shrink-0 flex items-center" aria-hidden="true">{icon}</span> : null}
       {!icon && dot ? <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" aria-hidden="true" /> : null}
-      {children}
+      <span className="min-w-0">{children}</span>
     </span>
   );
 }

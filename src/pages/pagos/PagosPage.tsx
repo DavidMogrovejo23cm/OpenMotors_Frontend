@@ -158,12 +158,18 @@ export default function PagosPage() {
       </div>
       {vista === 'ordenes' && (
         <>
-          <label>Pago<select className="gm-input-d block" value={pagoFiltro} onChange={e => { setPagoFiltro(e.target.value); setPage(1); }}>
-            <option value="TODOS">Todos</option>{Object.entries(PAGO_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select></label>
-          <label>Trabajo<select className="gm-input-d block" value={trabajoFiltro} onChange={e => { setTrabajoFiltro(e.target.value); setPage(1); }}>
-            <option value="TODOS">Todos</option>{Object.entries(ESTADO_REGISTRO).map(([v, c]) => <option key={v} value={v}>{c.label}</option>)}
-          </select></label>
+          <label className="flex flex-col gap-1 w-full sm:w-auto text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <span>Pago</span>
+            <select className="gm-select-d block w-full sm:w-auto" value={pagoFiltro} onChange={e => { setPagoFiltro(e.target.value); setPage(1); }}>
+              <option value="TODOS">Todos</option>{Object.entries(PAGO_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 w-full sm:w-auto text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <span>Trabajo</span>
+            <select className="gm-select-d block w-full sm:w-auto" value={trabajoFiltro} onChange={e => { setTrabajoFiltro(e.target.value); setPage(1); }}>
+              <option value="TODOS">Todos</option>{Object.entries(ESTADO_REGISTRO).map(([v, c]) => <option key={v} value={v}>{c.label}</option>)}
+            </select>
+          </label>
         </>
       )}
     </div>
@@ -190,7 +196,30 @@ export default function PagosPage() {
                 <p className="text-xl font-black text-amber-400">{fmtMoney(cli.saldo_total_pendiente)}</p>
               </div>
             </div>
-            <div className="overflow-x-auto">
+            <div className="space-y-3 md:hidden">
+              {cli.ordenes.map(o => (
+                <article key={o.id_registro} className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/50 dark:bg-white/[0.02] p-3.5 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <Link to={`/ordenes/${o.id_registro}`} className="font-bold text-sm text-gm-red hover:underline">
+                        Orden #{o.id_registro} · {o.placa}
+                      </Link>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 truncate">{o.marca_vehiculo} · {o.tipo_servicio}</p>
+                    </div>
+                    <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0">{fmtDate(o.fecha)}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/60 dark:border-white/[0.06] text-xs">
+                    <div className="min-w-0"><span className="block opacity-60">Total</span><strong className="tabular-nums">{fmtMoney(o.costo_total)}</strong></div>
+                    <div className="min-w-0"><span className="block opacity-60">Abonado</span><strong className="tabular-nums">{fmtMoney(o.monto_pagado)}</strong></div>
+                    <div className="text-right min-w-0"><span className="block opacity-60">Saldo</span><strong className="text-amber-500 dark:text-amber-400 tabular-nums">{fmtMoney(o.saldo_pendiente)}</strong></div>
+                  </div>
+                  <div className="pt-1">
+                    <Button size="sm" className="w-full" onClick={() => abrirModalPago(o)}>Registrar abono</Button>
+                  </div>
+                </article>
+              ))}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
               <table className="gm-table-d">
                 <thead>
                   <tr><th>Orden</th><th>Fecha</th><th>Vehículo</th><th>Servicio</th><th>Total</th><th>Abonado</th><th>Saldo</th><th>Acción</th></tr>
@@ -227,7 +256,50 @@ export default function PagosPage() {
       </div>
     ) : (
       <div className="space-y-4">
-        <div className="gm-card-d rounded-xl overflow-x-auto">
+        <div className="space-y-3 md:hidden">
+          {!filtered.length ? (
+            <div className="gm-card-d rounded-xl p-8 text-center text-sm opacity-70">
+              No hay órdenes para estos filtros.
+            </div>
+          ) : ordenesPag.items.map(r => {
+            const saldo = r.saldo_pendiente ?? r.costo_total;
+            return (
+              <article key={r.id_registro} className="gm-card-d rounded-xl p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm truncate">#{r.id_registro} · {r.placa}</p>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 truncate">{r.nombre_cliente}</p>
+                    {r.revision_estado && <p className="text-[11px] text-amber-500 mt-0.5">Estado histórico por revisar</p>}
+                  </div>
+                  <div className="text-right shrink-0 space-y-0.5 text-[11px]">
+                    <span className="block font-semibold">{ESTADO_REGISTRO[r.estado]?.label}</span>
+                    <span className="block opacity-70">{PAGO_LABEL[r.estado_pago ?? 'PENDIENTE']}</span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/60 dark:border-white/[0.06] text-xs">
+                  <div className="min-w-0"><span className="block opacity-60">Total</span><strong className="tabular-nums">{fmtMoney(r.costo_total)}</strong></div>
+                  <div className="min-w-0"><span className="block opacity-60">Cobrado</span><strong className="tabular-nums">{fmtMoney(r.monto_pagado ?? 0)}</strong></div>
+                  <div className="text-right min-w-0"><span className="block opacity-60">Saldo</span><strong className="text-amber-500 dark:text-amber-400 tabular-nums">{fmtMoney(saldo)}</strong></div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <Link
+                    to={`/invoice/${r.id_registro}`}
+                    className="inline-flex items-center justify-center min-h-[44px] sm:min-h-[40px] px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-white/10 flex-1"
+                  >
+                    Comprobante
+                  </Link>
+                  {saldo > 0 && (
+                    <Button size="sm" className="flex-1 min-h-[44px] sm:min-h-[40px]" onClick={() => abrirModalPago(r)}>
+                      Registrar pago
+                    </Button>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+
+        <div className="hidden md:block gm-card-d rounded-xl overflow-x-auto">
           <table className="gm-table-d"><thead><tr><th>Orden / cliente</th><th>Trabajo</th><th>Pago</th><th>Total</th><th>Cobrado</th><th>Saldo</th><th>Acción</th></tr></thead>
             <tbody>{ordenesPag.items.map(r => <tr key={r.id_registro}>
               <td>#{r.id_registro} · {r.placa}<small className="block">{r.nombre_cliente}</small>{r.revision_estado && <small className="block text-amber-500">Estado histórico por revisar</small>}</td>

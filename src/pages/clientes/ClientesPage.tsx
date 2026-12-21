@@ -603,20 +603,20 @@ function ClienteCard({ client, regs, carros, onSelect }: {
 
         {/* Resumen uniforme (misma altura en todas las cards) */}
         <div className="mt-auto pt-3 border-t border-slate-100 dark:border-white/[0.07] space-y-3">
-          <div className="grid grid-cols-3 divide-x divide-slate-200/80 dark:divide-white/10 rounded-lg bg-slate-50/90 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.07] py-2">
-            <div className="px-2 text-center">
-              <p className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">{carros.length}</p>
-              <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">Vehículos</p>
+          <div className="grid grid-cols-1 min-[360px]:grid-cols-3 divide-y min-[360px]:divide-y-0 min-[360px]:divide-x divide-slate-200/80 dark:divide-white/10 rounded-lg bg-slate-50/90 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.07] py-1 min-[360px]:py-2">
+            <div className="px-2 py-1.5 min-[360px]:py-0 text-center min-w-0">
+              <p className="text-sm font-bold text-slate-900 dark:text-white tabular-nums truncate">{carros.length}</p>
+              <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide truncate">Vehículos</p>
             </div>
-            <div className="px-2 text-center">
-              <p className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">{regs.length}</p>
-              <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">Visitas</p>
+            <div className="px-2 py-1.5 min-[360px]:py-0 text-center min-w-0">
+              <p className="text-sm font-bold text-slate-900 dark:text-white tabular-nums truncate">{regs.length}</p>
+              <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide truncate">Visitas</p>
             </div>
-            <div className="px-2 text-center">
-              <p className={`text-sm font-bold tabular-nums ${total > 0 ? 'text-[#C81E2B] dark:text-red-400' : 'text-slate-700 dark:text-slate-300'}`}>
+            <div className="px-2 py-1.5 min-[360px]:py-0 text-center min-w-0">
+              <p className={`text-sm font-bold tabular-nums truncate ${total > 0 ? 'text-[#C81E2B] dark:text-red-400' : 'text-slate-700 dark:text-slate-300'}`}>
                 {fmtMoney(total)}
               </p>
-              <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">Total</p>
+              <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide truncate">Total</p>
             </div>
           </div>
 
@@ -1184,9 +1184,9 @@ export default function ClientesPage() {
                     onClick={() => { setOfertaRoles(prev => active ? prev.filter(r => r !== id) : [...prev, id]); setTipoFiltro(''); }}
                     className="px-3 py-1.5 rounded-lg text-[12px] font-bold transition-all"
                     style={{
-                      background: active ? `${color}18` : 'rgba(255,255,255,0.04)',
-                      color: active ? color : 'rgba(255,255,255,0.35)',
-                      border: `1px solid ${active ? `${color}35` : 'rgba(255,255,255,0.08)'}`,
+                      background: active ? `${color}18` : 'var(--om-surface-alt)',
+                      color: active ? color : 'var(--om-muted)',
+                      border: `1px solid ${active ? `${color}35` : 'var(--om-border)'}`,
                     }}
                   >
                     {label}
@@ -1204,9 +1204,9 @@ export default function ClientesPage() {
                 onClick={() => setTipoFiltro('')}
                 className="px-3 py-1.5 rounded-lg text-[12px] font-bold transition-all"
                 style={{
-                  background: !tipoFiltro ? 'rgba(245,158,11,0.15)' : 'rgba(255,255,255,0.04)',
-                  color: !tipoFiltro ? '#F59E0B' : 'rgba(255,255,255,0.35)',
-                  border: `1px solid ${!tipoFiltro ? 'rgba(245,158,11,0.3)' : 'rgba(255,255,255,0.08)'}`,
+                  background: !tipoFiltro ? 'rgba(245,158,11,0.15)' : 'var(--om-surface-alt)',
+                  color: !tipoFiltro ? '#F59E0B' : 'var(--om-muted)',
+                  border: `1px solid ${!tipoFiltro ? 'rgba(245,158,11,0.3)' : 'var(--om-border)'}`,
                 }}
               >
                 Todos
@@ -1220,9 +1220,9 @@ export default function ClientesPage() {
                     onClick={() => setTipoFiltro(active ? '' : tipo)}
                     className="px-3 py-1.5 rounded-lg text-[12px] font-bold transition-all"
                     style={{
-                      background: active ? 'rgba(245,158,11,0.15)' : 'rgba(255,255,255,0.04)',
-                      color: active ? '#F59E0B' : 'rgba(255,255,255,0.35)',
-                      border: `1px solid ${active ? 'rgba(245,158,11,0.3)' : 'rgba(255,255,255,0.08)'}`,
+                      background: active ? 'rgba(245,158,11,0.15)' : 'var(--om-surface-alt)',
+                      color: active ? '#F59E0B' : 'var(--om-muted)',
+                      border: `1px solid ${active ? 'rgba(245,158,11,0.3)' : 'var(--om-border)'}`,
                     }}
                   >
                     {tipo} <span style={{ opacity: 0.6 }}>({count})</span>
@@ -1248,13 +1248,7 @@ export default function ClientesPage() {
               placeholder="Escribe el mensaje que deseas enviar a tus clientes..."
               value={ofertaMensaje}
               onChange={e => setOfertaMensaje(e.target.value)}
-              className="w-full rounded-xl px-4 py-3 text-sm resize-none focus:outline-none focus:ring-1"
-              style={{
-                background: 'rgba(255,255,255,0.04)',
-                border: '1px solid rgba(255,255,255,0.1)',
-                color: 'rgba(255,255,255,0.8)',
-                lineHeight: '1.6',
-              }}
+              className="gm-input-d w-full rounded-xl px-4 py-3 text-sm resize-none leading-relaxed"
             />
           </div>
 

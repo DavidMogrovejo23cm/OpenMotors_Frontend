@@ -81,7 +81,7 @@ export default function HerramientasPage() {
 
       {/* Barra de filtros centrada y alineada */}
       <div className="flex flex-wrap items-center gap-4 bg-white/40 dark:bg-slate-900/40 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800/80">
-        <label className="flex flex-col gap-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
+        <label className="flex flex-col gap-1 w-full sm:w-auto text-xs font-semibold text-slate-700 dark:text-slate-300">
           <span>Buscar</span>
           <div className="search-d w-full sm:w-80">
             <Search size={14} />
@@ -99,10 +99,10 @@ export default function HerramientasPage() {
           </div>
         </label>
 
-        <label className="flex flex-col gap-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
+        <label className="flex flex-col gap-1 w-full sm:w-auto text-xs font-semibold text-slate-700 dark:text-slate-300">
           <span>Estado</span>
           <select
-            className="gm-select-d w-48"
+            className="gm-select-d w-full sm:w-48"
             value={estado}
             onChange={(e) => { setEstado(e.target.value); setPage(1); }}
           >
@@ -129,7 +129,61 @@ export default function HerramientasPage() {
         </p>
       ) : (
         <div className="space-y-4">
-          <div className="gm-card-d rounded-xl overflow-x-auto border border-slate-200/80 dark:border-slate-800 shadow-xs">
+          <div className="space-y-3 md:hidden">
+            {!filteredItems.length ? (
+              <div className="gm-card-d rounded-xl p-8 text-center text-slate-500 dark:text-slate-400 text-sm border border-slate-200/80 dark:border-slate-800">
+                Todavía no hay herramientas registradas.
+              </div>
+            ) : paginated.items.map((h) => (
+              <article key={h.id_herramienta} className="gm-card-d rounded-xl p-4 space-y-2.5 border border-slate-200/80 dark:border-slate-800">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-mono text-xs font-semibold text-slate-500 dark:text-slate-400">{h.codigo}</p>
+                    <h3 className="font-bold text-sm text-slate-900 dark:text-white leading-snug">{h.nombre}</h3>
+                  </div>
+                  <span className="inline-block px-2 py-0.5 rounded text-xs font-medium bg-slate-100 dark:bg-slate-800 shrink-0">
+                    {estados[h.estado] ?? h.estado}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/60 dark:border-white/[0.06] text-xs">
+                  <div>
+                    <span className="block text-slate-500 dark:text-slate-400">Categoría · Cant.</span>
+                    <strong>{h.categoria || 'GENERAL'} · {h.cantidad ?? 1}</strong>
+                  </div>
+                  <div>
+                    <span className="block text-slate-500 dark:text-slate-400">Serie / Marca</span>
+                    <strong>{h.numero_serie || '—'}{h.marca ? ` · ${h.marca}` : ''}</strong>
+                  </div>
+                  <div className="col-span-2">
+                    <span className="block text-slate-500 dark:text-slate-400">Ubicación</span>
+                    <span>{h.ubicacion || '—'}</span>
+                  </div>
+                  {h.observaciones && (
+                    <div className="col-span-2">
+                      <span className="block text-slate-500 dark:text-slate-400">Observaciones</span>
+                      <span className="line-clamp-2">{h.observaciones}</span>
+                    </div>
+                  )}
+                </div>
+                {isAdmin && (
+                  <div className="pt-1 flex justify-end">
+                    <Button
+                      size="sm"
+                      className="w-full"
+                      onClick={() => {
+                        setEdit(h);
+                        setOpen(true);
+                      }}
+                    >
+                      Editar
+                    </Button>
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+
+          <div className="hidden md:block gm-card-d rounded-xl overflow-x-auto border border-slate-200/80 dark:border-slate-800 shadow-xs">
             <table className="gm-table-d w-full">
               <thead>
                 <tr>

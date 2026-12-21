@@ -118,6 +118,7 @@ html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
+  overscroll-behavior: none;
   width: 100%;
 }
 
@@ -128,11 +129,12 @@ body {
   color: var(--om-ink);
   line-height: 1.5;
   overflow-x: hidden;
+  overscroll-behavior: none;
   text-rendering: optimizeLegibility;
 }
 
 #root {
-  min-height: 100vh;
+  min-height: 100dvh;
   overflow-x: clip;
   max-width: 100%;
   background-color: var(--om-bg);
@@ -144,14 +146,12 @@ html.modal-open,
 body.modal-open {
   overflow: hidden !important;
   overscroll-behavior: none !important;
-  touch-action: none !important;
 }
 body.modal-open main,
 body.modal-open .gallery-content,
 body.modal-open .gallery-sidebar nav {
   overflow: hidden !important;
   overscroll-behavior: none !important;
-  pointer-events: none !important;
 }
 
 /* Foco accesible y visible */
@@ -181,6 +181,15 @@ body.modal-open .gallery-sidebar nav {
 .gm-topbar {
   background-color: var(--om-surface);
   border-bottom: 1px solid var(--om-border);
+  touch-action: manipulation;
+}
+.gm-topbar button,
+.gm-topbar a {
+  touch-action: manipulation;
+}
+.notif-panel {
+  touch-action: pan-y;
+  overscroll-behavior: contain;
 }
 
 .gallery-sidebar {
@@ -205,6 +214,7 @@ body.modal-open .gallery-sidebar nav {
   border-radius: var(--om-radius-lg);
   box-shadow: var(--om-shadow-sm);
   color: var(--om-ink);
+  min-width: 0;
   transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
 }
 
@@ -219,30 +229,34 @@ body.modal-open .gallery-sidebar nav {
   border: 1px solid var(--om-border);
   border-radius: var(--om-radius-lg);
   box-shadow: var(--om-shadow-sm);
+  min-width: 0;
 }
 
 .om-surface-alt {
   background-color: var(--om-surface-alt);
   border: 1px solid var(--om-border);
   border-radius: var(--om-radius-md);
+  min-width: 0;
 }
 
 /* Métricas limpias */
 .metric-card {
   padding: 16px 18px;
   position: relative;
+  overflow: hidden;
 }
 .metric-card:hover {
   border-color: var(--om-border-strong);
   box-shadow: var(--om-shadow-md);
 }
 .metric-num {
-  font-size: 1.75rem;
+  font-size: clamp(1.25rem, 4.8vw, 1.75rem);
   font-weight: 700;
   color: var(--om-ink);
   line-height: 1.15;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 .metric-label {
   font-size: 12.5px;
@@ -860,7 +874,7 @@ html[data-theme="light"] [class~="text-slate-900/60"] { color: var(--om-muted); 
 
 @keyframes gm-spin { to { transform: rotate(360deg); } }
 
-@media (max-width: 768px) {
+@media (max-width: 960px), (max-height: 540px) and (orientation: landscape) {
   .login-layout {
     grid-template-columns: 1fr;
     grid-template-rows: auto 1fr;
@@ -888,6 +902,7 @@ html[data-theme="light"] [class~="text-slate-900/60"] { color: var(--om-muted); 
 }
 .gm-tabbar-item {
   flex: 1;
+  min-width: 0;
   min-height: 56px;
   display: flex;
   flex-direction: column;
@@ -910,6 +925,10 @@ html[data-theme="light"] [class~="text-slate-900/60"] { color: var(--om-muted); 
   font-size: 11px;
   font-weight: 600;
   line-height: 1.1;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .gm-tabbar-ind {
   position: absolute;
@@ -983,7 +1002,13 @@ html[data-theme="light"] .text-purple-400 { color: #6D28D9; }
   .gm-table-d th, .gm-table-d td { padding: 9px 10px; }
   .search-d { width: 100%; max-width: 100%; min-width: 0; }
   .gm-wfull-m { width: 100% !important; min-width: 0 !important; }
-  /* 16px evita el auto-zoom y desplazamiento horizontal de iOS al enfocar campos */
+}
+
+/* 16px evita el auto-zoom y desplazamiento horizontal de iOS en portrait y landscape */
+@media (max-width: 960px), (hover: none) and (pointer: coarse) {
+  input,
+  select,
+  textarea,
   .gm-input,
   .gm-input-d,
   .gm-select-d,
@@ -992,6 +1017,47 @@ html[data-theme="light"] .text-purple-400 { color: #6D28D9; }
   .search-d input,
   .search-d .gm-input-d {
     font-size: 16px;
+  }
+}
+
+/* Áreas táctiles cómodas (≥ 44px) en móvil y dispositivos táctiles */
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  .icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+  }
+  .filter-chip,
+  .tab-btn {
+    min-height: 44px;
+  }
+  .gm-input,
+  .gm-input-d,
+  .gm-select-d,
+  select.gm-input-d {
+    min-height: 44px;
+    height: 44px;
+  }
+  textarea.gm-input-d {
+    height: auto;
+    min-height: 88px;
+  }
+}
+
+/* Compactación ligera en móviles en orientación horizontal (landscape) */
+@media (max-height: 500px) and (orientation: landscape) {
+  .gm-topbar > div {
+    height: 48px;
+    min-height: 44px;
+  }
+  .gm-tabbar-item {
+    min-height: 44px;
+    padding: 4px;
+    gap: 2px;
+  }
+  .gm-tabbar-lbl {
+    font-size: 10px;
   }
 }
 

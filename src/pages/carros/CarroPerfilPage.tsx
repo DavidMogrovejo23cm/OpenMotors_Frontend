@@ -360,7 +360,8 @@ export default function CarroPerfilPage() {
       <button
         type="button"
         onClick={handleBack}
-        style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 700, color: isDark ? 'rgba(255,255,255,0.4)' : 'rgba(21,21,27,0.6)', background: 'none', border: 'none', cursor: 'pointer', marginBottom: 22, padding: 0 }}
+        className="hidden md:inline-flex items-center gap-[7px] mb-[22px] p-0 bg-transparent border-0 cursor-pointer text-[12.5px] font-bold"
+        style={{ color: isDark ? 'rgba(255,255,255,0.4)' : 'rgba(21,21,27,0.6)' }}
         onMouseEnter={e => (e.currentTarget.style.color = isDark ? '#EBEBEB' : '#15151B')}
         onMouseLeave={e => (e.currentTarget.style.color = isDark ? 'rgba(255,255,255,0.4)' : 'rgba(21,21,27,0.6)')}
       >

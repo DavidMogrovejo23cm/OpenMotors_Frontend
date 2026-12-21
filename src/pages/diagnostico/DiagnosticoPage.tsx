@@ -434,7 +434,7 @@ export default function DiagnosticoPage() {
         {/* Tipo de revisión */}
         <div className="space-y-1.5">
           <span className="block text-xs font-bold uppercase tracking-wider opacity-65">Tipo de revisión</span>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 min-[420px]:grid-cols-3 gap-2">
             {ORIGEN_OPTIONS.map(opt => {
               const active = origen === opt.value;
               return (

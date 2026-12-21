@@ -142,24 +142,46 @@ function ActivityAreaChart({
 export default function DashboardPage() {
   const { user, isAdmin } = useAuth();
   const [showTerms, setShowTerms] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 767px)').matches
+      : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mql = window.matchMedia('(max-width: 767px)');
+    const onChange = (e: MediaQueryListEvent) => setIsMobileViewport(e.matches);
+    setIsMobileViewport(mql.matches);
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, []);
 
   useEffect(() => {
     if (user && !isAdmin) {
-      const accepted = localStorage.getItem(`terms_accepted_${user.id_usuario}`);
-      if (!accepted) setShowTerms(true);
+      try {
+        const accepted = localStorage.getItem(`terms_accepted_${user.id_usuario}`);
+        if (!accepted) setShowTerms(true);
+      } catch {
+        setShowTerms(true);
+      }
     }
   }, [user, isAdmin]);
 
   const handleAcceptTerms = () => {
     if (user) {
-      localStorage.setItem(`terms_accepted_${user.id_usuario}`, 'true');
+      try {
+        localStorage.setItem(`terms_accepted_${user.id_usuario}`, 'true');
+      } catch {
+        // Ignorar si el navegador bloquea almacenamiento local
+      }
     }
     setShowTerms(false);
   };
 
   return (
     <>
-      {isNativeApp ? <MobileDashboard /> : <WebDashboard />}
+      {isNativeApp || isMobileViewport ? <MobileDashboard /> : <WebDashboard />}
       {showTerms && <TermsModal onAccept={handleAcceptTerms} />}
     </>
   );
@@ -692,25 +714,38 @@ function WebDashboard() {
         }
         actions={
           <>
-            <Button variant="ghost" size="sm" onClick={load} icon={<RefreshCw size={14} />}>
-              Actualizar
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={load}
+              icon={<RefreshCw size={14} />}
+              className="px-2.5 text-xs md:px-3 md:text-[13px]"
+            >
+              <span className="hidden sm:inline">Actualizar</span>
+              <span className="sr-only sm:hidden">Actualizar</span>
             </Button>
             {isAdmin && (
-              <Button variant="secondary" onClick={printWeeklyReport} icon={<Printer size={15} />}>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={printWeeklyReport}
+                icon={<Printer size={15} />}
+                className="px-2.5 text-xs md:min-h-[44px] md:px-4 md:py-2 md:text-sm"
+              >
                 Reporte semanal
               </Button>
             )}
             {isAdmin ? (
               <Link
                 to="/registros?nueva=1"
-                className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-lg text-[13.5px] font-semibold bg-[#C81E2B] !text-white hover:bg-[#A11520] transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 md:gap-2 min-h-[40px] px-3 py-1.5 md:px-4 md:py-2 rounded-lg text-xs md:text-[13.5px] font-semibold bg-[#C81E2B] !text-white hover:bg-[#A11520] transition-colors"
               >
                 <Plus size={16} /> Crear orden
               </Link>
             ) : (
               <Link
                 to="/registros"
-                className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-lg text-[13.5px] font-semibold bg-[#C81E2B] !text-white hover:bg-[#A11520] transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 md:gap-2 min-h-[40px] px-3 py-1.5 md:px-4 md:py-2 rounded-lg text-xs md:text-[13.5px] font-semibold bg-[#C81E2B] !text-white hover:bg-[#A11520] transition-colors"
               >
                 <Wrench size={15} /> Ver órdenes
               </Link>
@@ -904,7 +939,7 @@ function WebDashboard() {
                         </div>
                       </div>
 
-                      <div className="flex sm:flex-col items-center sm:items-end justify-between gap-1.5 shrink-0 pl-15 sm:pl-0">
+                      <div className="flex sm:flex-col items-center sm:items-end justify-between gap-1.5 shrink-0 pl-0">
                         <OrderStatusBadge estado={r.estado} />
                         <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                           <span>{fmtDate(r.fecha)}</span>

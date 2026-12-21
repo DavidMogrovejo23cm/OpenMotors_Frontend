@@ -204,7 +204,7 @@ export function useNotifications() {
               id: genId('pending', r.id_registro), type: 'pending_order', priority: 'low', read: false, createdAt: today,
               title: 'Orden pendiente sin atender',
               message: `${r.placa} — ${r.nombre_cliente} desde ${toIsoStr(r.fecha)}`,
-              link: '/registros',
+              link: `/ordenes/${r.id_registro}`,
             });
           });
 
@@ -219,7 +219,7 @@ export function useNotifications() {
               priority: vencida ? 'high' : 'medium', read: false, createdAt: today,
               title: vencida ? 'Entrega estimada vencida' : 'Entrega programada para hoy',
               message: `${r.placa} - ${r.nombre_cliente} - ${r.tipo_servicio || 'Servicio'}`,
-              link: '/registros',
+              link: `/ordenes/${r.id_registro}`,
             });
           });
       }

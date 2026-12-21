@@ -255,21 +255,16 @@ export default function FacturaEditor({
   const border  = isDark ? 'rgba(255,255,255,0.08)' : '#E4E7EC';
   const txt     = isDark ? '#EBEBEB' : '#15151B';
   const muted   = isDark ? 'rgba(255,255,255,0.45)' : 'rgba(21,21,27,0.55)';
-  const inputBg = isDark ? '#1A1A22' : '#FFFFFF';
-
-  const inputStyle: React.CSSProperties = {
-    height: 34, borderRadius: 8, padding: '0 8px', background: inputBg,
-    border: `1px solid ${border}`, color: txt, fontSize: 13, outline: 'none', boxSizing: 'border-box',
-  };
 
   const renderRow = (i: LineItem) => {
     const esInv = i.idProducto != null;
     const esDesc = i.kind === 'descuento';
+    const showCosto = i.kind === 'repuesto' && !esInv && !esDesc;
     const sub = i.precio * i.cantidad;
     const rowColor = esDesc ? '#10B981' : i.kind === 'mano' ? '#3B82F6' : '#F59E0B';
     return (
-      <div key={i.uid} style={{ background: surface, border: `1px solid ${border}`, borderRadius: 10, padding: '10px 12px', marginBottom: 8 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+      <div key={i.uid} className="rounded-xl p-3 mb-2 border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03]">
+        <div className="flex items-center gap-2 mb-2">
           {esDesc
             ? <Gift size={14} color="#10B981" />
             : i.kind === 'mano'
@@ -279,8 +274,14 @@ export default function FacturaEditor({
             {esDesc ? `Descuento histórico` : i.kind === 'mano' ? 'Mano de obra' : esInv ? 'Repuesto · inventario' : 'Repuesto manual'}
           </span>
           {!readOnly && (
-            <button onClick={() => remove(i.uid)} style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: '#EF4444', display: 'flex' }} title="Quitar">
-              <Trash2 size={14} />
+            <button
+              type="button"
+              onClick={() => remove(i.uid)}
+              className="ml-auto inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors cursor-pointer"
+              title="Quitar"
+              aria-label="Quitar ítem"
+            >
+              <Trash2 size={16} />
             </button>
           )}
         </div>
@@ -309,7 +310,7 @@ export default function FacturaEditor({
             disabled={readOnly}
             onChange={e => patch(i.uid, { nombre: e.target.value })}
             placeholder={i.kind === 'mano' ? 'Ej. Mano de obra: cambio de aceite' : 'Ej. Pastillas de freno (compra externa)'}
-            style={{ ...inputStyle, width: '100%', marginBottom: 8, opacity: readOnly ? 0.7 : 1 }}
+            className="gm-input-d w-full min-h-[44px] mb-2"
           />
         )}
 
@@ -319,46 +320,49 @@ export default function FacturaEditor({
             value={i.categoria}
             disabled={readOnly}
             onChange={e => patch(i.uid, { categoria: e.target.value })}
-            style={{ ...inputStyle, width: '100%', marginBottom: 8, opacity: readOnly ? 0.7 : 1 }}
+            className="gm-select-d w-full min-h-[44px] mb-2"
           >
             {CATEGORIAS_REPUESTO.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}
           </select>
         )}
 
-        {/* Cantidad · precio · subtotal */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span style={{ fontSize: 11, color: muted }}>Cant.</span>
+        {/* Cantidad · costo · PVP · subtotal */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-end">
+          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 min-w-0">
+            <span>Cant.</span>
             <input
               type="number" min={1} value={i.cantidad}
               disabled={readOnly || esDesc}
               onChange={e => patch(i.uid, { cantidad: Math.max(1, parseInt(e.target.value) || 1) })}
-              style={{ ...inputStyle, width: 58, opacity: readOnly ? 0.7 : 1 }}
+              className="gm-input-d w-full min-h-[44px] mt-1 tabular-nums"
             />
-          </div>
-          {i.kind === 'repuesto' && !esInv && !esDesc && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <span style={{ fontSize: 11, color: muted }}>Costo</span>
+          </label>
+          {showCosto && (
+            <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 min-w-0">
+              <span>Costo</span>
               <input
                 type="number" min={0} step="0.01" value={i.costo}
                 disabled={readOnly}
                 onChange={e => patch(i.uid, { costo: Math.max(0, parseFloat(e.target.value) || 0) })}
-                style={{ ...inputStyle, width: 78, opacity: readOnly ? 0.7 : 1 }}
+                className="gm-input-d w-full min-h-[44px] mt-1 tabular-nums"
                 title="Cuanto te cuesta comprar este repuesto"
               />
-            </div>
+            </label>
           )}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span style={{ fontSize: 11, color: muted }}>{i.kind === 'repuesto' && !esInv ? 'PVP' : '$ c/u'}</span>
+          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 min-w-0">
+            <span>{i.kind === 'repuesto' && !esInv ? 'PVP' : '$ c/u'}</span>
             <input
               type="number" min={0} step="0.01" value={i.precio}
               disabled={esInv || readOnly || esDesc}
               onChange={e => patch(i.uid, { precio: Math.max(0, parseFloat(e.target.value) || 0) })}
-              style={{ ...inputStyle, width: 84, opacity: (esInv || readOnly || esDesc) ? 0.6 : 1 }}
+              className="gm-input-d w-full min-h-[44px] mt-1 tabular-nums"
               title={esInv ? 'Precio tomado del inventario (PVP)' : undefined}
             />
+          </label>
+          <div className={`flex flex-col justify-center text-right min-w-0 min-h-[44px] ${showCosto ? '' : 'col-span-2 sm:col-span-2'}`}>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">Subtotal</span>
+            <span className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">{fmtMoney(sub)}</span>
           </div>
-          <span style={{ marginLeft: 'auto', fontSize: 14, fontWeight: 800, color: txt }}>{fmtMoney(sub)}</span>
         </div>
       </div>
     );
@@ -424,31 +428,48 @@ export default function FacturaEditor({
 
           {/* Botones para agregar */}
           {!readOnly && (
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button onClick={addMano} style={addBtn('#3B82F6', isDark)}>
-                <Wrench size={13} /> Mano de obra
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={addMano}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-bold border border-blue-500/35 bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20 transition-colors cursor-pointer"
+              >
+                <Wrench size={14} /> Mano de obra
               </button>
-              <button onClick={() => { setProdOpen(v => !v); setProdQuery(''); }} style={addBtn('#F59E0B', isDark)}>
-                <Package size={13} /> Repuesto inventario
+              <button
+                type="button"
+                onClick={() => { setProdOpen(v => !v); setProdQuery(''); }}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-bold border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20 transition-colors cursor-pointer"
+              >
+                <Package size={14} /> Repuesto inventario
               </button>
-              <button onClick={addManual} style={addBtn('#10B981', isDark)}>
-                <Plus size={13} /> Repuesto manual
+              <button
+                type="button"
+                onClick={addManual}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-bold border border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+              >
+                <Plus size={14} /> Repuesto manual
               </button>
             </div>
           )}
 
           {/* Buscador de productos del inventario */}
           {prodOpen && (
-            <div style={{ background: surface, border: `1px solid ${border}`, borderRadius: 10, padding: 10 }}>
-              <div style={{ position: 'relative', marginBottom: 8 }}>
-                <Search size={13} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: muted }} />
+            <div className="rounded-xl p-2.5 border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03]">
+              <div className="relative mb-2">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                 <input
                   autoFocus value={prodQuery} onChange={e => setProdQuery(e.target.value)}
                   placeholder="Buscar repuesto por nombre o código…"
-                  style={{ ...inputStyle, width: '100%', paddingLeft: 34, paddingRight: 30 }}
+                  className="gm-input-d w-full min-h-[44px] has-prefix has-suffix"
                 />
-                <button onClick={() => setProdOpen(false)} style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: muted, display: 'flex' }}>
-                  <X size={14} />
+                <button
+                  type="button"
+                  onClick={() => setProdOpen(false)}
+                  aria-label="Cerrar buscador de repuestos"
+                  className="absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center min-w-[44px] min-h-[44px] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                >
+                  <X size={15} />
                 </button>
               </div>
               <div style={{ maxHeight: 200, overflowY: 'auto' }}>
@@ -456,9 +477,10 @@ export default function FacturaEditor({
                   <p style={{ fontSize: 12, color: muted, textAlign: 'center', padding: '12px 0' }}>Sin productos</p>
                 ) : prodsFiltrados.map(p => (
                   <button
+                    type="button"
                     key={p.id_producto}
                     onClick={() => addProducto(p)}
-                    style={{ width: '100%', textAlign: 'left', display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', background: 'none', border: 'none', borderBottom: `1px solid ${border}`, cursor: 'pointer' }}
+                    className="w-full text-left flex items-center gap-2.5 px-2.5 py-2.5 min-h-[44px] border-b border-slate-200 dark:border-white/10 last:border-b-0 hover:bg-slate-100 dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
                   >
                     {p.ruta_imagenproductos ? (
                       <img src={p.ruta_imagenproductos} alt={p.nombre}
@@ -518,12 +540,4 @@ export default function FacturaEditor({
       )}
     </Modal>
   );
-}
-
-function addBtn(color: string, isDark: boolean): React.CSSProperties {
-  return {
-    display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700,
-    color, background: isDark ? `${color}1a` : `${color}14`,
-    border: `1px solid ${color}40`, borderRadius: 9, padding: '8px 12px', cursor: 'pointer',
-  };
 }

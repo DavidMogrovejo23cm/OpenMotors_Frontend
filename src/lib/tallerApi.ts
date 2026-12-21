@@ -69,6 +69,7 @@ export const tallerApi = {
   liberar: (id: number, motivo?: string) => api.post(`/reservas/${id}/liberar`, { motivo: motivo || 'Liberación solicitada por ajuste' }),
   bitacora: (data: unknown) => api.post('/reparaciones/bitacora', data),
   editarBitacora: (idBitacora: number, data: unknown) => api.put(`/reparaciones/bitacora/${idBitacora}`, data),
+  eliminarBitacora: (idBitacora: number) => api.delete(`/reparaciones/bitacora/${idBitacora}`),
   dano: (data: unknown) => api.post('/reparaciones/danos-adicionales', data),
   decidirDano: (id: number, aprobado: boolean, consumirRepuestos = true) =>
     api.post(`/reparaciones/danos-adicionales/${id}/decision`, {

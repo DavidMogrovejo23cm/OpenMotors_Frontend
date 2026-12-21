@@ -111,6 +111,17 @@ export default function AppLayout() {
     };
   }, [mobileMenuOpen]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(min-width: 768px)');
+    const onChange = () => {
+      if (mq.matches) setMobileMenuOpen(false);
+    };
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
   /* Keep-alive para evitar reposo del backend */
   useEffect(() => {
     const ping = () => healthApi.check().catch(() => {});
@@ -121,6 +132,15 @@ export default function AppLayout() {
 
   const showBack = shouldShowGlobalBack(location.pathname, isCliente);
   const routeTitle = getRouteTitle(location.pathname);
+  const normalizedPath = (location.pathname || '/').replace(/\/+$/, '') || '/';
+  const isMobileRootRoute =
+    normalizedPath === '/dashboard' ||
+    normalizedPath === '/portal' ||
+    normalizedPath === '/registros' ||
+    normalizedPath === '/carros' ||
+    normalizedPath === '/inventario' ||
+    normalizedPath === '/mi-carro' ||
+    normalizedPath === '/ajustes';
 
   useEffect(() => {
     recordNavVisit(location.pathname, location.search, isCliente);
@@ -193,7 +213,7 @@ export default function AppLayout() {
   const verCliente = !isAdmin && !isMecanico;
 
   return (
-    <div className="gm-app-bg flex flex-col h-screen h-[100dvh] overflow-hidden">
+    <div className="gm-app-bg h-[100dvh] min-h-[100dvh] flex flex-col overflow-hidden overscroll-none">
       {/* Menú móvil completo (web móvil + Android Capacitor) */}
       <MobileMore
         open={mobileMenuOpen}
@@ -207,16 +227,16 @@ export default function AppLayout() {
         onLogout={handleLogout}
       />
 
-      {/* Barra superior */}
+      {/* Barra superior fija (inmóvil en móvil y escritorio) */}
       <header
-        className="gm-topbar sticky top-0 z-50 flex-none"
+        className="gm-topbar relative z-[85] flex-none select-none"
         style={{
-          paddingTop: isNativeApp ? 'env(safe-area-inset-top, 28px)' : undefined,
+          paddingTop: isNativeApp ? 'env(safe-area-inset-top, 28px)' : 'env(safe-area-inset-top, 0px)',
         }}
       >
-        <div className="flex items-center justify-between gap-3 px-3 sm:px-5 h-14">
+        <div className="flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 h-14">
           {/* Izquierda: marca, volver y ubicación */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <Link
               to={verCliente ? '/portal' : '/dashboard'}
               className="flex items-center gap-2 min-w-0 shrink-0"
@@ -233,7 +253,7 @@ export default function AppLayout() {
               </span>
             </Link>
 
-            <span className="hidden sm:inline-block w-px h-5 bg-slate-200 dark:bg-white/10 shrink-0" aria-hidden="true" />
+            <span className="inline-block w-px h-4 sm:h-5 bg-slate-200 dark:bg-white/10 shrink-0" aria-hidden="true" />
 
             {showBack && (
               <button
@@ -241,14 +261,16 @@ export default function AppLayout() {
                 onClick={handleGoBack}
                 title={`Volver a ${prevTitle}`}
                 aria-label={`Volver a ${prevTitle}`}
-                className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#242D3D] transition-colors shrink-0"
+                className={`${
+                  isMobileRootRoute ? 'hidden md:inline-flex' : 'inline-flex'
+                } items-center gap-1.5 min-h-[44px] md:min-h-[34px] px-2.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#242D3D] transition-colors shrink-0`}
               >
                 <ArrowLeft size={14} aria-hidden="true" />
                 <span>Volver</span>
               </button>
             )}
 
-            <span className="hidden sm:inline-block text-sm font-semibold text-slate-700 dark:text-slate-200 truncate">
+            <span className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 truncate min-w-0">
               {routeTitle}
             </span>
           </div>
@@ -275,7 +297,7 @@ export default function AppLayout() {
               onClick={toggleTheme}
               aria-label={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
               title={theme === 'dark' ? 'Modo claro' : 'Modo oscuro'}
-              className="flex items-center justify-center w-9 h-9 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/10 transition-colors"
+              className="hidden md:inline-flex items-center justify-center w-9 h-9 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/10 transition-colors"
             >
               {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
             </button>
@@ -305,8 +327,8 @@ export default function AppLayout() {
           onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
         />
 
-        <main ref={mainRef} className="gallery-content flex-1 min-w-0 overflow-y-auto overflow-x-hidden h-full">
-          <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full pb-24 md:pb-10">
+        <main ref={mainRef} className="gallery-content flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain h-full">
+          <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full pb-[calc(6rem+env(safe-area-inset-bottom,0px))] md:pb-10">
             <ErrorBoundary resetKey={location.pathname}>
               <Outlet context={lastNonClientRoute.current} />
             </ErrorBoundary>

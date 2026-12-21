@@ -10,7 +10,7 @@ import { sanitizarMatrizAoa } from '../../lib/excelSafe';
 import {
   TrendingUp, DollarSign, Wallet, Plus, Trash2,
   ArrowUpRight, ArrowDownRight, BarChart2, Receipt, Calendar,
-  Download, TrendingDown, Target, Activity, Printer,
+  Download, TrendingDown, Target, Activity, Printer, MoreVertical,
 } from 'lucide-react';
 import {
   ComposedChart, Bar, Line, XAxis, YAxis, Tooltip,
@@ -610,6 +610,9 @@ export default function ContabilidadPage() {
   const [modalGasto,    setModalGasto]    = useState(false);
   const [savingGasto,   setSavingGasto]   = useState(false);
   const [vistaContab,   setVistaContab]   = useState<'finanzas' | 'caja'>('finanzas');
+  const [masAccionesOpen, setMasAccionesOpen] = useState(false);
+  const masAccionesRef = useRef<HTMLDivElement>(null);
+  const masAccionesBtnRef = useRef<HTMLButtonElement>(null);
   const [categoriasApi, setCategoriasApi] = useState<CategoriaMovimientoAPI[]>([]);
   const [categoriaFiltro, setCategoriaFiltro] = useState<string>('TODAS');
 
@@ -932,6 +935,29 @@ export default function ContabilidadPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filtroTipo, filtroFecha, filtroMes, filtroAnio]);
 
+  useEffect(() => {
+    if (!masAccionesOpen) return;
+    const firstItem = masAccionesRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
+    firstItem?.focus();
+    const onMouseDown = (e: MouseEvent) => {
+      if (masAccionesRef.current && !masAccionesRef.current.contains(e.target as Node)) {
+        setMasAccionesOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMasAccionesOpen(false);
+        masAccionesBtnRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [masAccionesOpen]);
+
   const FILTROS: { key: FiltroTipo; label: string }[] = [
     { key:'dia',    label:'Día'    },
     { key:'semana', label:'Semana' },
@@ -941,6 +967,71 @@ export default function ContabilidadPage() {
   ];
 
   const yearsOpts = [anioActual-2, anioActual-1, anioActual, anioActual+1].filter(y => y <= anioActual+1);
+
+  const handleImprimirPdf = () => {
+    const w = window.open('', '_blank', 'width=900,height=760');
+    if (!w) { toast.error('Activa las ventanas emergentes para imprimir el reporte PDF'); return; }
+    const labelPeriodo = filtroLabel(filtroTipo, filtroFecha, filtroMes, filtroAnio);
+    const rowsHtml = movimientos.map(m =>
+      `<tr><td>${escapeHtml(fmtDate(m.fecha))}</td><td>${escapeHtml(m.categoria)}</td><td>${escapeHtml(m.desc)}</td><td style="text-align:right;font-weight:700;color:${m.tipo === 'ingreso' ? '#059669' : '#dc2626'}">${m.tipo === 'ingreso' ? '+' : '-'}${escapeHtml(fmtMoney(m.monto))}</td></tr>`
+    ).join('');
+    w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Reporte Financiero OpenMotors — ${escapeHtml(labelPeriodo)}</title><style>body{font-family:Arial,sans-serif;padding:28px;color:#0f172a}h1{margin:0;font-size:22px}.sub{color:#64748b;margin:4px 0 18px}.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:20px}.kpi{padding:12px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc}.kpi small{display:block;color:#64748b;font-size:11px;text-transform:uppercase}.kpi b{font-size:18px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:left}th{background:#f1f5f9;font-size:11px;text-transform:uppercase}</style></head><body><h1>OpenMotors — Reporte Financiero</h1><p class="sub">Período: ${escapeHtml(labelPeriodo)} · Emitido: ${escapeHtml(fmtDate(hoyStr))}</p><div class="kpis"><div class="kpi"><small>Ingresos totales</small><b>${escapeHtml(fmtMoney(ingresosPeriodo))}</b></div><div class="kpi"><small>Gastos totales</small><b>${escapeHtml(fmtMoney(totalGastos))}</b></div><div class="kpi"><small>Balance neto</small><b>${escapeHtml(fmtMoney(balance))}</b></div></div><table><thead><tr><th>Fecha</th><th>Categoría</th><th>Descripción</th><th style="text-align:right">Monto</th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="4">Sin movimientos en el período</td></tr>'}</tbody></table></body></html>`);
+    w.document.close(); w.focus(); setTimeout(() => w.print(), 400);
+  };
+
+  const handleExportarExcel = async () => {
+    const ordered = filtrar(cobrosDeOrdenes(registros));
+    const facturasDirectas = filtrar(facturas.filter(f => f.origen_venta === 'INVENTARIO' && !registros.some(r => r.id_factura === f.id_factura)).map(f => ({ ...f, fecha: f.fecha_emision || f.fecha })));
+    setExportLoading(true);
+    let detallesMap: Map<number, DetalleFila[]> | undefined;
+    try {
+      const results = await Promise.allSettled([
+        ...ordered.map(r => r.id_factura
+          ? detallesFacturaApi.byFactura(r.id_factura).then(res => ({ id: r.id_registro, d: res.data as DetalleFila[] }))
+          : Promise.resolve({ id: r.id_registro, d: r.detalles ?? [] as DetalleFila[] })
+        ),
+        ...facturasDirectas.map(f => detallesFacturaApi.byFactura(f.id_factura).then(res => ({ id: -f.id_factura, d: res.data as DetalleFila[] })))
+      ]);
+      if (results.some(res => res.status === 'rejected')) {
+        throw new Error('No se pudieron cargar todos los detalles del reporte. Intenta de nuevo.');
+      }
+      detallesMap = new Map(
+        results.flatMap(res => res.status === 'fulfilled' ? [[res.value.id, res.value.d]] : [])
+      );
+    } catch (err) { toast.error(getErrorMsg(err)); setExportLoading(false); return; }
+
+    const mockRegistros = facturasDirectas.map(f => {
+      const info = ventaDirectaInfo(f.id_factura, detallesMap?.get(-f.id_factura), productos, proveedores);
+      return {
+        id_registro: -f.id_factura,
+        id_cliente: 0,
+        id_vehiculo: 0,
+        id_encargado: 0,
+        id_factura: f.id_factura,
+        fecha: f.fecha,
+        estado: 3,
+        estado_pago: 'PAGADO' as const,
+        monto_pagado: f.costo_total,
+        tipo: 0,
+        observaciones: info.detalle,
+        kilometraje: 0,
+        nivel_gasolina: '',
+        costo_total: f.costo_total,
+        placa: 'Venta directa',
+        tipo_servicio: info.detalle,
+        nombre_cliente: f.cliente_nombre || 'Consumidor final',
+        marca_vehiculo: 'OpenMotors',
+        modelo_vehiculo: 'Inventario',
+        ruta_imagen_vehiculo: null,
+        descripcion: info.detalle
+      } as RegistroDetalle;
+    });
+
+    await exportarExcel([...filtrar(registros), ...mockRegistros], filtrar(gastos), empleados,
+      filtroLabel(filtroTipo, filtroFecha, filtroMes, filtroAnio), detallesMap, productos, proveedores,
+      filtroTipo, filtroAnio, filtroFecha, [...filtrar(cobrosDeOrdenes(registros)), ...mockRegistros]);
+    setExportLoading(false);
+  };
 
   return (
     <div ref={pageRef} className="space-y-7 pb-10">
@@ -953,108 +1044,92 @@ export default function ContabilidadPage() {
             <h1 className="text-3xl font-black dark:text-white text-slate-900">Finanzas y reportes</h1>
             <p className="dark:text-white/40 text-slate-600 text-sm mt-1">Ingresos, gastos, caja diaria y reportes para descargar o imprimir</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex rounded-xl overflow-hidden border border-slate-200 dark:border-white/10">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <div className="flex w-full sm:w-auto rounded-xl overflow-hidden border border-slate-200 dark:border-white/10">
               <button
                 type="button"
                 onClick={() => setVistaContab('finanzas')}
-                className={`px-3 py-2 text-xs font-bold ${vistaContab === 'finanzas' ? 'bg-gm-red text-white' : 'opacity-65'}`}
+                className={`flex-1 sm:flex-none min-h-[44px] sm:min-h-[36px] px-3 py-2 text-xs font-bold ${vistaContab === 'finanzas' ? 'bg-gm-red text-white' : 'opacity-65'}`}
               >
                 Resumen financiero
               </button>
               <button
                 type="button"
                 onClick={() => setVistaContab('caja')}
-                className={`px-3 py-2 text-xs font-bold ${vistaContab === 'caja' ? 'bg-gm-red text-white' : 'opacity-65'}`}
+                className={`flex-1 sm:flex-none min-h-[44px] sm:min-h-[36px] px-3 py-2 text-xs font-bold ${vistaContab === 'caja' ? 'bg-gm-red text-white' : 'opacity-65'}`}
               >
                 Caja y efectivo
               </button>
             </div>
             {vistaContab === 'finanzas' && (
               <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const w = window.open('', '_blank', 'width=900,height=760');
-                    if (!w) { toast.error('Activa las ventanas emergentes para imprimir el reporte PDF'); return; }
-                    const labelPeriodo = filtroLabel(filtroTipo, filtroFecha, filtroMes, filtroAnio);
-                    const rowsHtml = movimientos.map(m =>
-                      `<tr><td>${escapeHtml(fmtDate(m.fecha))}</td><td>${escapeHtml(m.categoria)}</td><td>${escapeHtml(m.desc)}</td><td style="text-align:right;font-weight:700;color:${m.tipo === 'ingreso' ? '#059669' : '#dc2626'}">${m.tipo === 'ingreso' ? '+' : '-'}${escapeHtml(fmtMoney(m.monto))}</td></tr>`
-                    ).join('');
-                    w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Reporte Financiero OpenMotors — ${escapeHtml(labelPeriodo)}</title><style>body{font-family:Arial,sans-serif;padding:28px;color:#0f172a}h1{margin:0;font-size:22px}.sub{color:#64748b;margin:4px 0 18px}.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:20px}.kpi{padding:12px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc}.kpi small{display:block;color:#64748b;font-size:11px;text-transform:uppercase}.kpi b{font-size:18px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:left}th{background:#f1f5f9;font-size:11px;text-transform:uppercase}</style></head><body><h1>OpenMotors — Reporte Financiero</h1><p class="sub">Período: ${escapeHtml(labelPeriodo)} · Emitido: ${escapeHtml(fmtDate(hoyStr))}</p><div class="kpis"><div class="kpi"><small>Ingresos totales</small><b>${escapeHtml(fmtMoney(ingresosPeriodo))}</b></div><div class="kpi"><small>Gastos totales</small><b>${escapeHtml(fmtMoney(totalGastos))}</b></div><div class="kpi"><small>Balance neto</small><b>${escapeHtml(fmtMoney(balance))}</b></div></div><table><thead><tr><th>Fecha</th><th>Categoría</th><th>Descripción</th><th style="text-align:right">Monto</th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="4">Sin movimientos en el período</td></tr>'}</tbody></table></body></html>`);
-                    w.document.close(); w.focus(); setTimeout(() => w.print(), 400);
-                  }}
-                  className="flex items-center gap-1.5 text-[11px] font-bold px-3 py-2 rounded-xl border border-slate-300 dark:border-white/15 hover:opacity-85"
-                  title="Generar vista imprimible / PDF del reporte financiero"
-                >
-                  <Printer size={13} /> Imprimir / PDF
-                </button>
-                <button
-              disabled={exportLoading}
-              onClick={async () => {
-                const ordered = filtrar(cobrosDeOrdenes(registros));
-                const facturasDirectas = filtrar(facturas.filter(f => f.origen_venta === 'INVENTARIO' && !registros.some(r => r.id_factura === f.id_factura)).map(f => ({ ...f, fecha: f.fecha_emision || f.fecha })));
-                setExportLoading(true);
-                let detallesMap: Map<number, DetalleFila[]> | undefined;
-                try {
-                  const results = await Promise.allSettled([
-                    ...ordered.map(r => r.id_factura
-                      ? detallesFacturaApi.byFactura(r.id_factura).then(res => ({ id: r.id_registro, d: res.data as DetalleFila[] }))
-                      : Promise.resolve({ id: r.id_registro, d: r.detalles ?? [] as DetalleFila[] })
-                    ),
-                    ...facturasDirectas.map(f => detallesFacturaApi.byFactura(f.id_factura).then(res => ({ id: -f.id_factura, d: res.data as DetalleFila[] })))
-                  ]);
-                  if (results.some(res => res.status === 'rejected')) {
-                    throw new Error('No se pudieron cargar todos los detalles del reporte. Intenta de nuevo.');
-                  }
-                  detallesMap = new Map(
-                    results.flatMap(res => res.status === 'fulfilled' ? [[res.value.id, res.value.d]] : [])
-                  );
-                } catch (err) { toast.error(getErrorMsg(err)); setExportLoading(false); return; }
-                
-                const mockRegistros = facturasDirectas.map(f => {
-                  const info = ventaDirectaInfo(f.id_factura, detallesMap?.get(-f.id_factura), productos, proveedores);
-                  return {
-                    id_registro: -f.id_factura,
-                    id_cliente: 0,
-                    id_vehiculo: 0,
-                    id_encargado: 0,
-                    id_factura: f.id_factura,
-                    fecha: f.fecha,
-                    estado: 3,
-                    estado_pago: 'PAGADO' as const,
-                    monto_pagado: f.costo_total,
-                    tipo: 0,
-                    observaciones: info.detalle,
-                    kilometraje: 0,
-                    nivel_gasolina: '',
-                    costo_total: f.costo_total,
-                    placa: 'Venta directa',
-                    tipo_servicio: info.detalle
-                    ,nombre_cliente: f.cliente_nombre || 'Consumidor final'
-                    ,marca_vehiculo: 'OpenMotors'
-                    ,modelo_vehiculo: 'Inventario'
-                    ,ruta_imagen_vehiculo: null
-                    ,descripcion: info.detalle
-                  } as RegistroDetalle;
-                });
+                <div className="hidden sm:flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleImprimirPdf}
+                    className="flex items-center gap-1.5 text-[11px] font-bold px-3 py-2 rounded-xl border border-slate-300 dark:border-white/15 hover:opacity-85"
+                    title="Generar vista imprimible / PDF del reporte financiero"
+                  >
+                    <Printer size={13} /> Imprimir / PDF
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exportLoading}
+                    onClick={handleExportarExcel}
+                    className="flex items-center gap-1.5 text-[11px] font-bold px-3 py-2 rounded-xl transition-all"
+                    style={{ background: exportLoading ? 'rgba(16,185,129,0.04)' : 'rgba(16,185,129,0.1)',
+                             color: 'var(--om-success)',
+                             border:'1px solid rgba(16,185,129,0.2)', cursor: exportLoading ? 'wait' : 'pointer' }}
+                    title="Exportar a Excel con desglose mano de obra vs repuestos"
+                  >
+                    <Download size={13}/> {exportLoading ? 'Cargando...' : 'Exportar Excel'}
+                  </button>
+                </div>
 
-                await exportarExcel([...filtrar(registros), ...mockRegistros], filtrar(gastos), empleados,
-                  filtroLabel(filtroTipo, filtroFecha, filtroMes, filtroAnio), detallesMap, productos, proveedores,
-                  filtroTipo, filtroAnio, filtroFecha, [...filtrar(cobrosDeOrdenes(registros)), ...mockRegistros]);
-                setExportLoading(false);
-              }}
-              className="flex items-center gap-1.5 text-[11px] font-bold px-3 py-2 rounded-xl transition-all"
-              style={{ background: exportLoading ? 'rgba(16,185,129,0.04)' : 'rgba(16,185,129,0.1)',
-                       color: 'var(--om-success)',
-                       border:'1px solid rgba(16,185,129,0.2)', cursor: exportLoading ? 'wait' : 'pointer' }}
-              title="Exportar a Excel con desglose mano de obra vs repuestos"
-            >
-              <Download size={13}/> {exportLoading ? 'Cargando...' : 'Exportar Excel'}
-            </button>
-            <Button icon={<Plus size={14}/>} onClick={() => setModalGasto(true)}>
-              Registrar gasto
-            </Button>
+                <div className="relative sm:hidden" ref={masAccionesRef}>
+                  <Button
+                    ref={masAccionesBtnRef}
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    icon={<MoreVertical size={15} />}
+                    aria-haspopup="menu"
+                    aria-expanded={masAccionesOpen}
+                    onClick={() => setMasAccionesOpen(v => !v)}
+                  >
+                    Más acciones
+                  </Button>
+                  {masAccionesOpen && (
+                    <div
+                      role="menu"
+                      className="absolute left-0 top-full mt-2 w-52 max-w-[calc(100vw-2rem)] rounded-xl bg-white dark:bg-[#161B24] border border-slate-200 dark:border-white/10 shadow-modal py-1.5 z-40"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => { setMasAccionesOpen(false); handleImprimirPdf(); }}
+                        className="w-full min-h-[44px] flex items-center gap-2.5 px-3 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 text-left"
+                      >
+                        <Printer size={14} className="shrink-0" />
+                        <span>Imprimir / PDF</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={exportLoading}
+                        onClick={() => { setMasAccionesOpen(false); void handleExportarExcel(); }}
+                        className="w-full min-h-[44px] flex items-center gap-2.5 px-3 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-50 text-left"
+                      >
+                        <Download size={14} className="shrink-0" />
+                        <span>{exportLoading ? 'Cargando...' : 'Exportar Excel'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <Button icon={<Plus size={14}/>} onClick={() => setModalGasto(true)} className="flex-1 sm:flex-none">
+                  Registrar gasto
+                </Button>
               </>
             )}
           </div>
@@ -1063,13 +1138,14 @@ export default function ContabilidadPage() {
         {vistaContab === 'finanzas' && (
         <div className="flex flex-wrap items-center gap-3">
           {/* Tabs de tipo */}
-          <div className="flex rounded-xl overflow-hidden shrink-0"
+          <div className="flex flex-wrap w-full sm:w-auto rounded-xl overflow-hidden"
                style={{ border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : '#E4E7EC'}` }}>
             {FILTROS.map(({ key, label }) => (
               <button
                 key={key}
+                type="button"
                 onClick={() => setFiltroTipo(key)}
-                className="min-h-[44px] px-3 py-2 text-sm font-semibold transition-colors"
+                className="flex-1 sm:flex-none min-h-[44px] px-3 py-2 text-xs sm:text-sm font-semibold transition-colors"
                 style={{
                   background: filtroTipo === key
                     ? isDark ? 'rgba(225,20,40,0.18)' : 'rgba(225,20,40,0.12)'
@@ -1077,9 +1153,6 @@ export default function ContabilidadPage() {
                   color: filtroTipo === key
                     ? isDark ? '#fff' : '#C8001A'
                     : 'var(--om-muted)',
-                  borderRight: key !== 'todo'
-                    ? `1px solid ${isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)'}`
-                    : undefined,
                 }}
               >
                 {label}
@@ -1162,16 +1235,16 @@ export default function ContabilidadPage() {
           {[1,2,3,4].map(i => <div key={i} className="gm-card-d rounded-2xl p-6 h-28 skeleton-d"/>)}
         </div>
       ) : (
-        <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
           {KPIs.map(({ label, value, sub, icon: Icon, color, bg, border }) => (
-            <div key={label} className="rounded-2xl p-5 flex flex-col gap-3"
+            <div key={label} className="rounded-2xl p-4 sm:p-5 flex flex-col gap-3 min-w-0"
                  style={{ background:bg, border:`1px solid ${border}` }}>
-              <div className="flex items-center justify-between">
-                <p className="text-[10px] tracking-[0.2em] uppercase font-black dark:text-white/35 text-slate-900/35">{label}</p>
-                <Icon size={16} style={{ color }}/>
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                <p className="text-[10px] tracking-[0.2em] uppercase font-black dark:text-white/35 text-slate-900/35 truncate">{label}</p>
+                <Icon size={16} className="shrink-0" style={{ color }}/>
               </div>
-              <p className="text-2xl font-black tabular-nums" style={{ color }}>{value}</p>
-              <p className="text-[11px] dark:text-white/30 text-slate-900/30">{sub}</p>
+              <p className="text-lg sm:text-2xl font-black tabular-nums min-w-0 break-words" style={{ color }}>{value}</p>
+              <p className="text-[11px] dark:text-white/30 text-slate-900/30 break-words">{sub}</p>
             </div>
           ))}
         </div>
@@ -1287,14 +1360,14 @@ export default function ContabilidadPage() {
           return (
             <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-5">
               {/* MANO DE OBRA */}
-              <div className="rounded-xl p-4" style={{ background: isDark ? 'rgba(59,130,246,0.07)' : 'rgba(59,130,246,0.05)', border: '1px solid rgba(59,130,246,0.15)' }}>
-                <div className="flex items-center justify-between mb-3">
+              <div className="rounded-xl p-4 min-w-0" style={{ background: isDark ? 'rgba(59,130,246,0.07)' : 'rgba(59,130,246,0.05)', border: '1px solid rgba(59,130,246,0.15)' }}>
+                <div className="flex items-center justify-between mb-3 gap-2">
                   <p className="text-[10px] font-black uppercase tracking-wider text-blue-400">💪 Mano de obra</p>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ background: `${hColor(moHealth)}22`, color: hColor(moHealth) }}>
                     {hLabel(moHealth, 'mo')}
                   </span>
                 </div>
-                <p className="text-2xl font-black text-blue-400 tabular-nums">{fmtMoney(cierre.manoRevenue)}</p>
+                <p className="text-lg sm:text-2xl font-black text-blue-400 tabular-nums min-w-0 break-words">{fmtMoney(cierre.manoRevenue)}</p>
                 <p className="text-[11px] text-blue-300/60 mt-1">100% margen — costo $0.00</p>
                 {/* Barra de participación */}
                 <div className="mt-3">
@@ -1309,14 +1382,14 @@ export default function ContabilidadPage() {
               </div>
 
               {/* REPUESTOS */}
-              <div className="rounded-xl p-4" style={{ background: isDark ? 'rgba(245,158,11,0.07)' : 'rgba(245,158,11,0.05)', border: '1px solid rgba(245,158,11,0.15)' }}>
-                <div className="flex items-center justify-between mb-3">
+              <div className="rounded-xl p-4 min-w-0" style={{ background: isDark ? 'rgba(245,158,11,0.07)' : 'rgba(245,158,11,0.05)', border: '1px solid rgba(245,158,11,0.15)' }}>
+                <div className="flex items-center justify-between mb-3 gap-2">
                   <p className="text-[10px] font-black uppercase tracking-wider text-amber-400">🔧 Repuestos</p>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ background: `${hColor(repHealth)}22`, color: hColor(repHealth) }}>
                     {hLabel(repHealth, 'rep')}
                   </span>
                 </div>
-                <p className="text-2xl font-black text-amber-400 tabular-nums">{fmtMoney(cierre.repRevenue)}</p>
+                <p className="text-lg sm:text-2xl font-black text-amber-400 tabular-nums min-w-0 break-words">{fmtMoney(cierre.repRevenue)}</p>
                 <div className="flex gap-4 mt-1">
                   <p className="text-[11px] text-amber-300/60">Costo: {fmtMoney(cierre.repCosto)}</p>
                   <p className="text-[11px] text-amber-300/60">Ganancia: {fmtMoney(cierre.repProfit)}</p>
@@ -1409,10 +1482,10 @@ export default function ContabilidadPage() {
             </p>
           </div>
           <div className="flex flex-col items-end gap-1.5">
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-1"><div className="w-2.5 h-2.5 rounded-sm" style={{ background:'#10B981' }}/><span className="text-[10px] text-white/35 font-semibold">Ingresos</span></div>
-              <div className="flex items-center gap-1"><div className="w-2.5 h-2.5 rounded-sm" style={{ background:'#F43F5E' }}/><span className="text-[10px] text-white/35 font-semibold">Gastos</span></div>
-              <div className="flex items-center gap-1"><div className="w-5 h-0.5 rounded-full" style={{ background:'#F59E0B' }}/><span className="text-[10px] text-white/35 font-semibold">Balance</span></div>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-1"><div className="w-2.5 h-2.5 rounded-sm" style={{ background:'#10B981' }}/><span className="text-[10px] dark:text-white/45 text-slate-600 font-semibold">Ingresos</span></div>
+              <div className="flex items-center gap-1"><div className="w-2.5 h-2.5 rounded-sm" style={{ background:'#F43F5E' }}/><span className="text-[10px] dark:text-white/45 text-slate-600 font-semibold">Gastos</span></div>
+              <div className="flex items-center gap-1"><div className="w-5 h-0.5 rounded-full" style={{ background:'#F59E0B' }}/><span className="text-[10px] dark:text-white/45 text-slate-600 font-semibold">Balance</span></div>
             </div>
           </div>
         </div>
@@ -1431,7 +1504,7 @@ export default function ContabilidadPage() {
           const totalGas = chartGastos.reduce((s,v)=>s+v,0);
           const rentabilidad = totalIng > 0 ? ((totalIng - totalGas) / totalIng * 100) : 0;
           return (
-            <div className="mt-5 pt-5 border-t grid grid-cols-3 gap-4"
+            <div className="mt-5 pt-5 border-t grid grid-cols-1 min-[360px]:grid-cols-3 gap-3 sm:gap-4"
                  style={{ borderColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.06)' }}>
               <div className="text-center">
                 <p className="text-[10px] dark:text-white/25 text-slate-900/25 uppercase tracking-widest mb-1">Tendencia</p>
@@ -1456,12 +1529,12 @@ export default function ContabilidadPage() {
 
       {/* ─── Tabla de movimientos ─── */}
       <div className="section-enter gm-card-d rounded-2xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
+        <div className="px-4 sm:px-5 py-4 border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-bold dark:text-white/80 text-slate-900/80">Movimientos</p>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <select
               aria-label="Filtrar movimientos por categoría"
-              className="gm-select-d text-xs"
+              className="gm-select-d text-xs w-full sm:w-auto"
               value={categoriaFiltro}
               onChange={e => setCategoriaFiltro(e.target.value)}
             >
@@ -1473,7 +1546,58 @@ export default function ContabilidadPage() {
             <span className="text-[10px] dark:text-white/25 text-slate-900/25 font-semibold">{movimientos.length} registros</span>
           </div>
         </div>
-        <div className="overflow-x-auto dark-scroll">
+        {/* Vista móvil en tarjetas */}
+        <div className="space-y-3 p-3.5 md:hidden">
+          {loading ? (
+            [1,2,3].map(i => (
+              <div key={i} className="rounded-xl p-4 border border-slate-200/80 dark:border-white/10 space-y-2">
+                <div className="skeleton-d h-3.5 w-24 rounded" />
+                <div className="skeleton-d h-4 w-48 rounded" />
+                <div className="skeleton-d h-3.5 w-20 rounded" />
+              </div>
+            ))
+          ) : movimientos.length === 0 ? (
+            <div className="py-12 text-center flex flex-col items-center gap-3">
+              <Wallet size={28} className="dark:text-white/12 text-slate-900/12"/>
+              <p className="text-sm dark:text-white/25 text-slate-900/25">Sin movimientos para este período</p>
+            </div>
+          ) : movimientos.map((m, idx) => (
+            <article key={`${m.tipo}-${m.id}-${idx}`} className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/50 dark:bg-white/[0.02] p-3.5 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs dark:text-white/45 text-slate-500">{fmtDate(m.fecha)} · {m.categoria}</p>
+                  <p className="text-sm font-semibold dark:text-white/90 text-slate-900 mt-0.5 break-words">{m.desc}</p>
+                </div>
+                {m.tipo === 'ingreso' ? (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-500 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full shrink-0">
+                    <ArrowUpRight size={10}/> Ingreso
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-red-500 dark:text-red-400 bg-red-500/10 px-2 py-0.5 rounded-full shrink-0">
+                    <ArrowDownRight size={10}/> Gasto
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/60 dark:border-white/[0.06]">
+                <span className={`font-black tabular-nums text-base ${m.tipo==='ingreso'?'text-emerald-500 dark:text-emerald-400':'text-red-500 dark:text-red-400'}`}>
+                  {m.tipo==='ingreso'?'+':'-'}{fmtMoney(m.monto)}
+                </span>
+                {'id_pago' in m && (
+                  <button
+                    type="button"
+                    onClick={() => handleEliminarGasto((m as { id_pago:number }).id_pago)}
+                    className="icon-btn danger !w-10 !h-10"
+                    title="Eliminar gasto"
+                    aria-label="Eliminar gasto"
+                  >
+                    <Trash2 size={14}/>
+                  </button>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+        <div className="hidden md:block overflow-x-auto dark-scroll">
           <table className="gm-table-d">
             <thead>
               <tr>

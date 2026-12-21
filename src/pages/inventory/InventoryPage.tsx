@@ -288,7 +288,7 @@ export default function InventoryPage() {
     }
     const rect = btn.getBoundingClientRect();
     const spaceBelow = window.innerHeight - rect.bottom;
-    const openUp = spaceBelow < 250;
+    const openUp = spaceBelow < 290;
     setRowMenu({
       producto,
       top: openUp ? rect.top - 6 : rect.bottom + 6,
@@ -1061,8 +1061,8 @@ export default function InventoryPage() {
                   <ProductoThumb ruta={p.ruta_imagenproductos} nombre={p.nombre} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
-                      <p className="text-sm font-bold text-slate-900 dark:text-white leading-snug">{p.nombre}</p>
-                      <Badge variant={stVar} icon={<StIcon size={12} />}>{stLabel}</Badge>
+                      <p className="text-sm font-bold text-slate-900 dark:text-white leading-snug min-w-0 break-words">{p.nombre}</p>
+                      <Badge variant={stVar} icon={<StIcon size={12} />} className="shrink-0">{stLabel}</Badge>
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{p.codigo_personal || '—'}</span>
@@ -1072,56 +1072,57 @@ export default function InventoryPage() {
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 dark:border-white/10 text-xs">
-                  <div>
-                    <span className="block text-slate-500">En bodega</span>
+                  <div className="min-w-0">
+                    <span className="block text-slate-500 dark:text-slate-400 truncate">En bodega</span>
                     <strong className="text-slate-900 dark:text-white tabular-nums">{p.stock} {p.unidad_medida === 'LITRO' ? 'L' : 'u.'}</strong>
                   </div>
-                  <div>
-                    <span className="block text-slate-500">Disponible</span>
+                  <div className="min-w-0">
+                    <span className="block text-slate-500 dark:text-slate-400 truncate">Disponible</span>
                     <strong className="text-slate-900 dark:text-white tabular-nums">{disp}</strong>
                   </div>
-                  <div className="text-right">
-                    <span className="block text-slate-500">PVP</span>
+                  <div className="text-right min-w-0">
+                    <span className="block text-slate-500 dark:text-slate-400 truncate">PVP</span>
                     <strong className="text-slate-900 dark:text-white tabular-nums">{fmtMoney(p.pvp)}</strong>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {isAdmin && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={p.activo === false || disp <= 0}
-                      icon={<ShoppingCart size={14} />}
-                      onClick={() => { sellOpKey.current = crypto.randomUUID(); setSellTarget(p); setSellQty('1'); }}
-                      className="flex-1"
-                    >
-                      Venta rápida
-                    </Button>
-                  )}
-                  {canEdit && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      icon={<Pencil size={14} />}
-                      onClick={() => openEdit(p)}
-                      className="flex-1"
-                    >
-                      Editar
-                    </Button>
-                  )}
-                  {canEdit && (
+                {(isAdmin || canEdit) && (
+                  <div className="flex items-center gap-2 pt-1">
+                    {isAdmin ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={p.activo === false || disp <= 0}
+                        icon={<ShoppingCart size={14} />}
+                        onClick={() => { sellOpKey.current = crypto.randomUUID(); setSellTarget(p); setSellQty('1'); }}
+                        className="flex-1 min-h-[44px]"
+                      >
+                        Venta rápida
+                      </Button>
+                    ) : canEdit ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        icon={<Pencil size={14} />}
+                        onClick={() => openEdit(p)}
+                        className="flex-1 min-h-[44px]"
+                      >
+                        Editar
+                      </Button>
+                    ) : null}
                     <button
                       type="button"
-                      onClick={() => handlePhotoClick(p)}
-                      disabled={!!photoUploading[p.id_producto]}
-                      className="icon-btn !w-9 !h-9"
-                      aria-label="Cambiar foto"
+                      onClick={(e) => openRowMenu(p, e.currentTarget)}
+                      className="icon-btn !w-11 !h-11 !min-w-[44px] !min-h-[44px] shrink-0"
+                      aria-label={`Más acciones para ${p.nombre}`}
+                      aria-haspopup="menu"
+                      aria-expanded={rowMenu?.producto.id_producto === p.id_producto}
+                      title="Más acciones"
                     >
-                      <Camera size={15} />
+                      <MoreVertical size={18} />
                     </button>
-                  )}
-                </div>
+                  </div>
+                )}
               </article>
             );
           })
@@ -1325,19 +1326,33 @@ export default function InventoryPage() {
               </>
             )}
             {canEdit && (
-              <button
-                type="button"
-                role="menuitem"
-                disabled={!!photoUploading[p.id_producto]}
-                onClick={() => {
-                  setRowMenu(null);
-                  handlePhotoClick(p);
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-40 transition-colors text-left"
-              >
-                <Camera size={14} className="text-slate-500 dark:text-slate-400 shrink-0" />
-                <span>{p.ruta_imagenproductos ? 'Cambiar foto' : 'Subir foto'}</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setRowMenu(null);
+                    openEdit(p);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors text-left"
+                >
+                  <Pencil size={14} className="text-slate-500 dark:text-slate-400 shrink-0" />
+                  <span>Editar repuesto</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!!photoUploading[p.id_producto]}
+                  onClick={() => {
+                    setRowMenu(null);
+                    handlePhotoClick(p);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-40 transition-colors text-left"
+                >
+                  <Camera size={14} className="text-slate-500 dark:text-slate-400 shrink-0" />
+                  <span>{p.ruta_imagenproductos ? 'Cambiar foto' : 'Subir foto'}</span>
+                </button>
+              </>
             )}
             {(canEdit || isAdmin) && (
               <div className="my-1.5 border-t border-slate-100 dark:border-white/10" />
@@ -1661,9 +1676,9 @@ export default function InventoryPage() {
               </p>
             </div>
             <div>
-              <div className="grid grid-cols-2 gap-2 mb-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
                 <select
-                  className="gm-select-d col-span-2"
+                  className="gm-select-d sm:col-span-2"
                   value={sellCliente.tipo}
                   onChange={e => setSellCliente(v => ({
                     ...v,
@@ -1685,13 +1700,13 @@ export default function InventoryPage() {
                 )}
               </div>
               <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">Cantidad vendida</label>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button type="button" onClick={() => { setSellQty(q => String(Math.max(1, parseInt(q || '1', 10) - 1))); sellOpKey.current = crypto.randomUUID(); }} className="icon-btn"><Minus size={14} /></button>
                 <input type="number" min={1} max={Math.max(1, getDisponible(sellTarget))} value={sellQty} onChange={e => { setSellQty(e.target.value); sellOpKey.current = crypto.randomUUID(); }}
                   className="gm-input-d text-center" style={{ width: 90 }} />
                 <button type="button" onClick={() => { setSellQty(q => String(Math.min(getDisponible(sellTarget), parseInt(q || '1', 10) + 1))); sellOpKey.current = crypto.randomUUID(); }} className="icon-btn"><Plus size={14} /></button>
-                <span className="text-[13px] dark:text-white/40 text-slate-900/40 ml-2">
-                  Total: <strong className="text-emerald-400">{fmtMoney(totalItems(mergeVentaItems(sellTarget, parseInt(sellQty || '0', 10), sellExtras)))}</strong>
+                <span className="text-[13px] dark:text-white/40 text-slate-900/40 sm:ml-2">
+                  Total: <strong className="text-emerald-500 dark:text-emerald-400">{fmtMoney(totalItems(mergeVentaItems(sellTarget, parseInt(sellQty || '0', 10), sellExtras)))}</strong>
                 </span>
               </div>
             </div>
@@ -1795,10 +1810,10 @@ export default function InventoryPage() {
         }
       >
         {vnTarget && vnStep === 'search' && (
-          <div className="grid grid-cols-5 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-5">
 
             {/* ── Columna izquierda: producto + instrucción ── */}
-            <div className="col-span-2 space-y-4">
+            <div className="md:col-span-2 space-y-4">
               <div className="p-4 rounded-xl h-full" style={{ background: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.03)', border: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid #E4E7EC' }}>
                 <p className="text-[10px] dark:text-white/30 text-slate-900/30 uppercase tracking-widest font-bold mb-2">Producto</p>
                 <p className="text-[15px] font-black dark:text-white/90 text-slate-900/90 leading-tight">{vnTarget.nombre}</p>
@@ -1816,7 +1831,7 @@ export default function InventoryPage() {
             </div>
 
             {/* ── Columna derecha: búsqueda + lista de clientes ── */}
-            <div className="col-span-3 space-y-3">
+            <div className="md:col-span-3 space-y-3">
               <div>
                 <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">
                   Seleccionar cliente
@@ -2165,7 +2180,7 @@ export default function InventoryPage() {
           <div>
             <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Proveedor</label>
             <div className="flex gap-2">
-              <select className="gm-input-d flex-1" value={addStockVals.id_proveedor || ''} onChange={e => { setAddStockVals(v => ({ ...v, id_proveedor: e.target.value })); addStockOpKey.current = crypto.randomUUID(); }}>
+              <select className="gm-input-d flex-1 min-w-0" value={addStockVals.id_proveedor || ''} onChange={e => { setAddStockVals(v => ({ ...v, id_proveedor: e.target.value })); addStockOpKey.current = crypto.randomUUID(); }}>
                 <option value="">Seleccionar proveedor...</option>
                 {proveedores.map(p => <option key={p.codigo} value={p.codigo}>{p.nombre} ({p.codigo})</option>)}
               </select>

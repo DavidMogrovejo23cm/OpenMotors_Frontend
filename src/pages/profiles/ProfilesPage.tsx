@@ -37,7 +37,9 @@ import { Car, Gauge } from "lucide-react";
 import Button from "../../components/ui/Button";
 import Modal from "../../components/ui/Modal";
 import Input from "../../components/ui/Input";
+import Pagination from "../../components/ui/Pagination";
 import PasswordStrengthMeter from "../../components/ui/PasswordStrengthMeter";
+import { paginateItems } from "../../lib/pagination";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -359,6 +361,8 @@ export default function ProfilesPage() {
   const [searchEmail, setSearchEmail] = useState("");
   const [estadoFiltro, setEstadoFiltro] = useState<"TODOS" | "ACTIVOS" | "SUSPENDIDOS">("TODOS");
   const [activeTab,  setActiveTab]  = useState("ADMIN");
+  const [page,       setPage]       = useState(1);
+  const [pageSize,   setPageSize]   = useState(12);
   const [roleModal,      setRoleModal]      = useState<{ user: Usuario } | null>(null);
   const [selectedRol,    setSelectedRol]    = useState(0);
   const [selectedModulos, setSelectedModulos] = useState<string[]>([]);
@@ -466,6 +470,12 @@ export default function ProfilesPage() {
       ]);
     });
   }, [usuarios, activeTab, estadoFiltro, search, searchEmail, carrosByUser]);
+
+  const paginated = useMemo(() => paginateItems(filtered, page, pageSize), [filtered, page, pageSize]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [activeTab, estadoFiltro, search, searchEmail]);
 
   const openRoleModal = (u: Usuario) => {
     const currentPerms = u.permisos ?? [];
@@ -833,28 +843,39 @@ export default function ProfilesPage() {
           </div>
         </motion.div>
       ) : (
-        <motion.div
-          key={activeTab}
-          variants={stagger}
-          initial="hidden"
-          animate="show"
-          className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4"
-        >
-            {filtered.map(u => (
-              <UserCard
-                key={u.id_usuario}
-                u={u}
-                roleName={getRolName((u.roles ?? []) as unknown[])}
-                carrosCount={(carrosByUser.get(u.id_usuario) ?? []).length}
-                onAssign={(uu: Usuario) => openRoleModal(uu)}
-                onEdit={isAdmin ? openEditUser : undefined}
-                onToggleActivo={isAdmin && me?.id_usuario !== u.id_usuario ? handleToggleActivo : undefined}
-                onResetPwd={isAdmin ? (uu: Usuario) => { setResetTarget(uu); setResetPwd(""); setResetTempResult(null); } : undefined}
-                onView={(uu: Usuario) => setViewClient(uu)}
-                onDelete={isAdmin ? (uu: Usuario) => setDeleteTarget(uu) : undefined}
-              />
-            ))}
-        </motion.div>
+        <div className="space-y-4">
+          <motion.div
+            key={`${activeTab}-${paginated.page}`}
+            variants={stagger}
+            initial="hidden"
+            animate="show"
+            className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4"
+          >
+              {paginated.items.map(u => (
+                <UserCard
+                  key={u.id_usuario}
+                  u={u}
+                  roleName={getRolName((u.roles ?? []) as unknown[])}
+                  carrosCount={(carrosByUser.get(u.id_usuario) ?? []).length}
+                  onAssign={(uu: Usuario) => openRoleModal(uu)}
+                  onEdit={isAdmin ? openEditUser : undefined}
+                  onToggleActivo={isAdmin && me?.id_usuario !== u.id_usuario ? handleToggleActivo : undefined}
+                  onResetPwd={isAdmin ? (uu: Usuario) => { setResetTarget(uu); setResetPwd(""); setResetTempResult(null); } : undefined}
+                  onView={(uu: Usuario) => setViewClient(uu)}
+                  onDelete={isAdmin ? (uu: Usuario) => setDeleteTarget(uu) : undefined}
+                />
+              ))}
+          </motion.div>
+          <Pagination
+            total={filtered.length}
+            page={paginated.page}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            pageSizeOptions={[12, 24, 48]}
+            itemLabel="usuarios"
+          />
+        </div>
       )}
 
       {/* ══ MODAL: Asignar rol ══ */}
@@ -882,7 +903,7 @@ export default function ProfilesPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Selector de rol */}
             <div>
               <p className="text-[10px] tracking-[0.25em] uppercase font-black dark:text-white/25 text-slate-900/25 mb-3">
@@ -899,7 +920,7 @@ export default function ProfilesPage() {
                     className="flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-all duration-150"
                     style={selectedRol === r.id
                       ? { background: `${r.color}10`, borderColor: `${r.color}40` }
-                      : { background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.07)" }
+                      : { background: isDark ? "rgba(255,255,255,0.02)" : "#F8FAFC", borderColor: isDark ? "rgba(255,255,255,0.07)" : "#E2E8F0" }
                     }
                   >
                     <input
@@ -909,7 +930,10 @@ export default function ProfilesPage() {
                       className="accent-gm-red shrink-0"
                     />
                     <div>
-                      <p className="text-[12px] font-black" style={{ color: selectedRol === r.id ? r.color : "rgba(255,255,255,0.75)" }}>
+                      <p
+                        className={`text-[12px] font-black ${selectedRol === r.id ? "" : "text-slate-700 dark:text-slate-200"}`}
+                        style={selectedRol === r.id ? { color: r.color } : undefined}
+                      >
                         {r.label}
                       </p>
                       <p className="text-[10px] dark:text-white/30 text-slate-900/30">{r.desc}</p>
@@ -1002,7 +1026,7 @@ export default function ProfilesPage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input
               label="Nombre y apellido *"
               placeholder="Juan Pérez"
@@ -1022,7 +1046,7 @@ export default function ProfilesPage() {
               })}
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               {(() => {
                 const usrField = register("nombre_usuario");
@@ -1053,7 +1077,7 @@ export default function ProfilesPage() {
               error={errors.contrasena?.message} {...register("contrasena")} />
           </div>
           <PasswordStrengthMeter password={watchedAddPwd} />
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input label="Correo electrónico *" type="email" placeholder="juan@gmail.com"
               error={errors.correo?.message} {...register("correo")} />
             <Input
@@ -1264,7 +1288,7 @@ export default function ProfilesPage() {
               </div>
 
               {/* Datos de contacto */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {[
                   { icon: Mail,       label: "Correo",   val: viewClient.correo },
                   { icon: Shield,     label: "Cédula",   val: ced ?? "No registrada" },

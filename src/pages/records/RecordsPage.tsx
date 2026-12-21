@@ -189,6 +189,7 @@ export default function RecordsPage() {
   const [nPartes,        setNPartes]        = useState<string[]>([]);
   const [nFecha,         setNFecha]         = useState(isoDateOffset());
   const [nFechaEntrega,  setNFechaEntrega]  = useState(isoDateOffset(1));
+  const [nMecanicoId,    setNMecanicoId]    = useState('');
   const [creatingOrder,  setCreatingOrder]  = useState(false);
 
   /* ─── Vista Reporte de Trabajos por Período (RF-54 / HU-65) ─── */
@@ -237,6 +238,7 @@ export default function RecordsPage() {
 
   /* ─── Eliminación controlada de orden (solo Pendiente o En proceso) ─── */
   const [deleteTarget,  setDeleteTarget]  = useState<RegistroDetalle | null>(null);
+  const [deleteConfirmed, setDeleteConfirmed] = useState(false);
   const [deletingOrder, setDeletingOrder] = useState(false);
 
   const canDeleteOrder = useCallback(
@@ -244,14 +246,27 @@ export default function RecordsPage() {
     [isAdmin],
   );
 
+  const abrirModalEliminarOrden = (r: RegistroDetalle) => {
+    if (!canDeleteOrder(r)) return;
+    setDeleteConfirmed(false);
+    setDeleteTarget(r);
+  };
+
+  const cerrarModalEliminarOrden = () => {
+    if (deletingOrder) return;
+    setDeleteTarget(null);
+    setDeleteConfirmed(false);
+  };
+
   const confirmarEliminarOrden = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !isAdmin || !deleteConfirmed) return;
     setDeletingOrder(true);
     try {
       const targetId = deleteTarget.id_registro;
       await registrosApi.remove(targetId);
       setRegistros(prev => prev.filter(item => item.id_registro !== targetId));
       setDeleteTarget(null);
+      setDeleteConfirmed(false);
       window.dispatchEvent(new CustomEvent('gm:notifications:refresh'));
       toast.success(`Orden #${targetId} eliminada correctamente`);
     } catch (err) {
@@ -366,6 +381,7 @@ export default function RecordsPage() {
     setNCliente(null); setNCarro(null); setNTipo(null);
     setNKm(''); setNObs(''); setNPartes([]);
     setNFecha(isoDateOffset()); setNFechaEntrega(isoDateOffset(1));
+    setNMecanicoId('');
     setPlateQuery(''); setShowQuick(false);
     setQNombre(''); setQCorreo(''); setQContrasena(''); setQTelefono(''); setQCedula(''); setQDireccion('');
     setQMarca(''); setQModelo(''); setQTipoCarro('Otro');
@@ -485,10 +501,14 @@ export default function RecordsPage() {
       const obsFinal = [recomendadosTxt, nObs.trim()].filter(Boolean).join(' ')
         || 'Sin observaciones adicionales';
 
+      const idEncargadoPayload = nMecanicoId
+        ? Number(nMecanicoId)
+        : (isAdmin ? null : me.id_usuario);
+
       const created = await registrosApi.create({
         flujo_integrado: true,
         idCliente:   cliente.id_usuario,
-        idEncargado: me.id_usuario,
+        idEncargado: idEncargadoPayload,
         id_vehiculo: nCarro.id_vehiculo,
         idTipo:      tipo.id_tipo,
         estado:      0, // pendiente hasta comenzar el trabajo
@@ -503,6 +523,7 @@ export default function RecordsPage() {
           precioUnitario:  0,
         }],
       });
+      window.dispatchEvent(new CustomEvent('gm:notifications:refresh'));
       toast.success('Orden creada · Completa su recepción');
       navigate(`/ordenes/${created.data.id_registro}`);
       setNewOrderOpen(false);
@@ -1048,7 +1069,7 @@ export default function RecordsPage() {
 
           {repData && (
             <>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Órdenes</p><p className="text-xl font-black">{repData.resumen.total_ordenes}</p></div>
                 <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Facturado</p><p className="text-xl font-black text-blue-400">{fmtMoney(repData.resumen.total_facturado)}</p></div>
                 <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Cobrado</p><p className="text-xl font-black text-emerald-400">{fmtMoney(repData.resumen.total_cobrado)}</p></div>
@@ -1056,7 +1077,44 @@ export default function RecordsPage() {
                 <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Horas taller</p><p className="text-xl font-black text-purple-400">{repData.resumen.horas_trabajadas_totales} h</p></div>
               </div>
 
-              <div className="gm-card-d rounded-2xl overflow-hidden">
+              {/* Vista móvil en tarjetas */}
+              <div className="space-y-3 md:hidden">
+                {repData.items.length === 0 ? (
+                  <div className="gm-card-d rounded-2xl p-6 text-center text-sm opacity-60">
+                    No hay trabajos registrados en este período y filtros.
+                  </div>
+                ) : (
+                  repData.items.map(it => (
+                    <article key={it.id_registro} className="om-surface p-4 space-y-2.5">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <Link to={`/ordenes/${it.id_registro}`} className="font-bold text-sm text-gm-red hover:underline">
+                            #{it.id_registro}
+                          </Link>
+                          <span className="plate-tag">{it.placa}</span>
+                          <span className="text-xs text-slate-500 dark:text-slate-400">{fmtDate(it.fecha)}</span>
+                        </div>
+                        <OrderStatusBadge estado={it.estado} />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{it.nombre_cliente}</p>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
+                          {it.tipo_servicio} · Resp: {it.nombre_encargado || 'Por asignar'}
+                        </p>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/80 dark:border-white/10 text-xs">
+                        <span className="text-slate-500 dark:text-slate-400 tabular-nums">{it.horas_trabajadas} h</span>
+                        <strong className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
+                          {fmtMoney(it.costo_total)}
+                        </strong>
+                      </div>
+                    </article>
+                  ))
+                )}
+              </div>
+
+              {/* Vista escritorio en tabla */}
+              <div className="hidden md:block gm-card-d rounded-2xl overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="gm-table-d">
                     <thead>
@@ -1290,7 +1348,7 @@ export default function RecordsPage() {
                   {canDeleteOrder(r) && (
                     <button
                       type="button"
-                      onClick={() => setDeleteTarget(r)}
+                      onClick={() => abrirModalEliminarOrden(r)}
                       className="inline-flex items-center justify-center min-h-[42px] min-w-[42px] rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300 dark:hover:bg-red-500/25 transition-colors"
                       title="Eliminar orden"
                       aria-label={`Eliminar orden #${r.id_registro}`}
@@ -1528,7 +1586,7 @@ export default function RecordsPage() {
                             {canDeleteOrder(r) && (
                               <button
                                 type="button"
-                                onClick={() => setDeleteTarget(r)}
+                                onClick={() => abrirModalEliminarOrden(r)}
                                 className="icon-btn !text-red-600 hover:!bg-red-50 dark:!text-red-400 dark:hover:!bg-red-500/15"
                                 title="Eliminar orden"
                                 aria-label={`Eliminar orden #${r.id_registro}`}
@@ -1758,6 +1816,33 @@ export default function RecordsPage() {
             getSubLabel={(t) => t.descripcion}
           />
 
+          {/* Mecánico asignado — opcional: si se deja vacío, la orden aparece y notifica a todos los mecánicos */}
+          {isAdmin && (
+            <div>
+              <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">
+                Mecánico asignado <span className="dark:text-white/25 text-slate-900/25 normal-case font-normal">(opcional)</span>
+              </label>
+              <select
+                className="gm-select-d w-full"
+                value={nMecanicoId}
+                onChange={e => setNMecanicoId(e.target.value)}
+              >
+                <option value="">Sin asignar — visible y notificado para todos los mecánicos</option>
+                {usuarios
+                  .filter(
+                    u =>
+                      u.activo !== false &&
+                      u.roles?.some(r => r.estado === 1 && r.rol?.nombre === 'MECANICO'),
+                  )
+                  .map(m => (
+                    <option key={m.id_usuario} value={m.id_usuario}>
+                      {m.nombre_completo}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
+
           {/* Kilometraje — obligatorio */}
           <div>
             <label className="text-xs font-semibold dark:text-white/50 text-slate-900/50 uppercase tracking-wider block mb-1.5">
@@ -1930,9 +2015,10 @@ export default function RecordsPage() {
       </Modal>
 
       {/* ══════ MODAL CONFIRMAR ELIMINACIÓN DE ORDEN ══════ */}
+      {isAdmin && (
       <Modal
         open={deleteTarget !== null}
-        onClose={() => { if (!deletingOrder) setDeleteTarget(null); }}
+        onClose={cerrarModalEliminarOrden}
         title={deleteTarget ? `Eliminar orden #${deleteTarget.id_registro}` : 'Eliminar orden'}
         description="Esta acción es irreversible y solo aplica a órdenes en estado Pendiente o En proceso."
         size="md"
@@ -1941,17 +2027,18 @@ export default function RecordsPage() {
             <Button
               variant="secondary"
               disabled={deletingOrder}
-              onClick={() => setDeleteTarget(null)}
+              onClick={cerrarModalEliminarOrden}
             >
               Cancelar
             </Button>
             <Button
               variant="danger"
               loading={deletingOrder}
+              disabled={!deleteConfirmed || deletingOrder}
               icon={<Trash2 size={15} />}
               onClick={() => { void confirmarEliminarOrden(); }}
             >
-              Eliminar orden
+              Confirmar eliminación
             </Button>
           </div>
         }
@@ -1980,9 +2067,22 @@ export default function RecordsPage() {
                 Se eliminará la orden junto con su recepción, diagnóstico y presupuestos asociados, y se liberarán las reservas activas de repuestos. No se permitirá eliminar si ya tiene pagos, movimientos de caja o salidas registradas en Kardex.
               </p>
             </div>
+            <label className="flex items-start gap-2.5 rounded-xl border border-red-200 dark:border-red-500/30 bg-red-50/70 dark:bg-red-500/10 p-3 text-xs text-red-900 dark:text-red-200 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 rounded accent-[#C81E2B] shrink-0"
+                checked={deleteConfirmed}
+                onChange={e => setDeleteConfirmed(e.target.checked)}
+                disabled={deletingOrder}
+              />
+              <span>
+                Confirmo que deseo eliminar permanentemente la <strong>orden #{deleteTarget.id_registro}</strong>.
+              </span>
+            </label>
           </div>
         )}
       </Modal>
+      )}
 
     </div>
   );

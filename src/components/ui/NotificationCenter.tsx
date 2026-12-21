@@ -10,6 +10,7 @@ import {
   AlertTriangle, Package, Wrench, Info, CheckCircle,
 } from 'lucide-react';
 import type { Notification, NotifType } from '../../hooks/useNotifications';
+import { isNativeApp } from '../../lib/platform';
 
 const TYPE_CONFIG: Record<NotifType, { icon: typeof Bell; pillClass: string }> = {
   oil_alert:     { icon: Wrench,        pillClass: 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300' },
@@ -76,7 +77,7 @@ function NotifRow({ n, onRead, onDismiss, onNavigate }: {
         <button
           type="button"
           onClick={e => { e.stopPropagation(); onDismiss(n.id); }}
-          className="shrink-0 px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30"
+          className="shrink-0 min-h-[44px] sm:min-h-[36px] px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30"
         >
           Entendido
         </button>
@@ -85,9 +86,9 @@ function NotifRow({ n, onRead, onDismiss, onNavigate }: {
           type="button"
           onClick={e => { e.stopPropagation(); onDismiss(n.id); }}
           aria-label="Descartar notificación"
-          className="w-7 h-7 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 shrink-0"
+          className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-md flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 shrink-0"
         >
-          <X size={13} />
+          <X size={14} />
         </button>
       )}
     </div>
@@ -147,7 +148,11 @@ export function NotificationPanel({
       ref={panelRef}
       role="dialog"
       aria-label="Panel de notificaciones"
-      className="notif-panel fixed left-3 right-3 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[380px] max-w-[calc(100vw-1.5rem)] rounded-xl overflow-hidden z-50 dark-scroll max-h-[75dvh] overflow-y-auto"
+      className={`notif-panel fixed left-3 right-3 ${
+        isNativeApp
+          ? 'top-[calc(3.75rem+env(safe-area-inset-top,28px))]'
+          : 'top-[calc(3.75rem+env(safe-area-inset-top,0px))]'
+      } sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[380px] max-w-[calc(100vw-1.5rem)] rounded-xl overflow-hidden z-[86] dark-scroll max-h-[75dvh] overflow-y-auto`}
     >
       <div className="notif-header flex items-center justify-between px-4 py-3 sticky top-0 border-b border-slate-200 dark:border-white/10 z-10">
         <div className="flex items-center gap-2">
@@ -159,12 +164,12 @@ export function NotificationPanel({
             </span>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1">
           {unread > 0 && (
             <button
               type="button"
               onClick={markAllRead}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+              className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[36px] px-2 rounded-md text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10"
             >
               <CheckCheck size={13} /> Leídas
             </button>
@@ -173,9 +178,9 @@ export function NotificationPanel({
             type="button"
             onClick={onClose}
             aria-label="Cerrar notificaciones"
-            className="w-7 h-7 rounded-md flex items-center justify-center text-slate-500 hover:bg-slate-200/70 dark:hover:bg-white/10"
+            className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-md flex items-center justify-center text-slate-500 hover:bg-slate-200/70 dark:hover:bg-white/10"
           >
-            <X size={14} />
+            <X size={15} />
           </button>
         </div>
       </div>
@@ -232,7 +237,7 @@ export function NotificationBell({ onClick, unread }: { onClick: () => void; unr
     <button
       type="button"
       onClick={onClick}
-      className="relative flex items-center justify-center w-9 h-9 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/10 transition-colors"
+      className="relative flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/10 transition-colors"
       title="Notificaciones"
       aria-label={unread > 0 ? `Notificaciones (${unread} sin leer)` : 'Notificaciones'}
     >

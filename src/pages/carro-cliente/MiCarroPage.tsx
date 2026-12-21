@@ -558,7 +558,7 @@ export default function MiCarroPage() {
                       min={0}
                       value={kmCarro[carro.id_vehiculo] ?? ''}
                       onChange={e => setKmCarro(prev => ({ ...prev, [carro.id_vehiculo]: e.target.value }))}
-                      className="gm-input-d flex-1 min-w-0 !h-9 !min-h-[36px]"
+                      className="gm-input-d flex-1 min-w-0 !min-h-[44px] sm:!h-9 sm:!min-h-[36px]"
                     />
                     <span className="text-xs font-medium text-slate-500 dark:text-slate-400 shrink-0">km</span>
                   </div>
