@@ -11,6 +11,7 @@ import {
   Calendar,
   FileText,
   Check,
+  CheckCircle2,
   Car,
   User,
   Pencil,
@@ -669,14 +670,20 @@ export default function OrdenPage() {
         />
       )}
       {/* Breadcrumb discreto */}
-      <div className="flex items-center justify-end md:justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+      <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
         <Link
           to={staff ? '/registros' : '/portal'}
           className="hidden md:inline-flex items-center gap-1.5 font-semibold hover:text-slate-900 dark:hover:text-white"
         >
           <ArrowLeft size={14} /> {staff ? 'Órdenes de trabajo' : 'Mi portal'}
         </Link>
-        <span>{doneCount} de {TABS.length} fases listas</span>
+        <span className="md:hidden text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          Detalle de servicio
+        </span>
+        <span className={`inline-flex items-center gap-1 font-semibold ${doneCount === TABS.length ? 'text-emerald-700 dark:text-emerald-400' : ''}`}>
+          {doneCount === TABS.length && <CheckCircle2 size={13} aria-hidden="true" />}
+          {doneCount} de {TABS.length} fases listas
+        </span>
       </div>
 
       {/* Cabecera completa de la orden */}
@@ -985,48 +992,52 @@ export default function OrdenPage() {
         </details>
       )}
 
-      {/* 4 fases claras (caben completas en móvil sin perderse) */}
-      <nav
-        className="grid grid-cols-2 sm:grid-cols-4 gap-2"
-        aria-label="Fases de la orden"
-      >
-        {TABS.map(([key, label], idx) => {
-          const active = tab === key;
-          const isDone = doneTabs[key];
-          return (
-            <button
-              key={key}
-              type="button"
-              aria-current={active ? 'step' : undefined}
-              onClick={() => setTab(key)}
-              className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold border transition-colors ${
-                active
-                  ? 'bg-[#C81E2B] !text-white border-[#C81E2B] shadow-sm'
-                  : isDone
-                    ? 'bg-emerald-50/70 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200 hover:border-emerald-400'
-                    : 'bg-white dark:bg-[#161B24] border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-white/25'
-              }`}
-            >
-              {isDone ? (
-                <Check
-                  size={14}
-                  className={active ? 'text-white' : 'text-emerald-700 dark:text-emerald-400'}
-                  aria-hidden="true"
-                />
-              ) : (
-                <span className={`text-[11px] font-bold ${active ? 'text-white/90' : 'text-slate-400'}`}>
-                  {idx + 1}.
+      {/* 4 fases conectadas al contenedor inferior */}
+      <section className="space-y-0">
+        <nav
+          className="grid grid-cols-4 gap-1 sm:gap-1.5 items-end px-0.5 relative z-10"
+          aria-label="Fases de la orden"
+        >
+          {TABS.map(([key, label], idx) => {
+            const active = tab === key;
+            const isDone = doneTabs[key];
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-current={active ? 'step' : undefined}
+                onClick={() => setTab(key)}
+                className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 min-w-0 rounded-t-2xl rounded-b-none border border-b-0 px-1 sm:px-3 transition-all ${
+                  active
+                    ? 'bg-[#C81E2B] !text-white border-[#C81E2B] pt-2.5 pb-3 shadow-sm -mb-px z-10'
+                    : isDone
+                      ? 'bg-emerald-50/90 dark:bg-emerald-500/10 border-emerald-200/80 dark:border-emerald-500/25 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100/70 dark:hover:bg-emerald-500/15 py-2'
+                      : 'bg-slate-100/85 dark:bg-white/[0.04] border-slate-200/90 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-white/[0.08] py-2'
+                }`}
+              >
+                {isDone ? (
+                  <Check
+                    size={13}
+                    className={`shrink-0 ${active ? 'text-white' : 'text-emerald-700 dark:text-emerald-400'}`}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <span className={`text-[10px] sm:text-[11px] font-bold shrink-0 ${active ? 'text-white/90' : 'text-slate-400'}`}>
+                    {idx + 1}.
+                  </span>
+                )}
+                <span className="text-[10.5px] min-[360px]:text-[11.5px] sm:text-sm font-bold leading-tight tracking-tight truncate max-w-full">
+                  {label}
                 </span>
-              )}
-              <span>{label}</span>
-            </button>
-          );
-        })}
-      </nav>
+              </button>
+            );
+          })}
+        </nav>
 
-      {/* ═══════════════════════════════════════════
-          FASE 1: INGRESO (Recepción + Diagnóstico)
-         ═══════════════════════════════════════════ */}
+        <div className="rounded-b-2xl rounded-t-none border border-slate-200/90 dark:border-white/10 border-t-2 border-t-[#C81E2B] bg-slate-50/70 dark:bg-[#11151E]/85 p-2.5 sm:p-4 shadow-sm">
+          {/* ═══════════════════════════════════════════
+              FASE 1: INGRESO (Recepción + Diagnóstico)
+             ═══════════════════════════════════════════ */}
       {tab === 'ingreso' && (
         <div className="space-y-4">
           {/* Recepción */}
@@ -2661,6 +2672,8 @@ export default function OrdenPage() {
           </Card>
         </div>
       )}
+        </div>
+      </section>
 
       {canDeleteThisOrder && (
         <Modal

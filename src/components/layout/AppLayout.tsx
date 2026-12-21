@@ -132,15 +132,6 @@ export default function AppLayout() {
 
   const showBack = shouldShowGlobalBack(location.pathname, isCliente);
   const routeTitle = getRouteTitle(location.pathname);
-  const normalizedPath = (location.pathname || '/').replace(/\/+$/, '') || '/';
-  const isMobileRootRoute =
-    normalizedPath === '/dashboard' ||
-    normalizedPath === '/portal' ||
-    normalizedPath === '/registros' ||
-    normalizedPath === '/carros' ||
-    normalizedPath === '/inventario' ||
-    normalizedPath === '/mi-carro' ||
-    normalizedPath === '/ajustes';
 
   useEffect(() => {
     recordNavVisit(location.pathname, location.search, isCliente);
@@ -235,7 +226,7 @@ export default function AppLayout() {
         }}
       >
         <div className="flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 h-14">
-          {/* Izquierda: marca, volver y ubicación */}
+          {/* Izquierda: marca y ubicación (desktop) */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <Link
               to={verCliente ? '/portal' : '/dashboard'}
@@ -253,7 +244,7 @@ export default function AppLayout() {
               </span>
             </Link>
 
-            <span className="inline-block w-px h-4 sm:h-5 bg-slate-200 dark:bg-white/10 shrink-0" aria-hidden="true" />
+            <span className="hidden md:inline-block w-px h-5 bg-slate-200 dark:bg-white/10 shrink-0" aria-hidden="true" />
 
             {showBack && (
               <button
@@ -261,22 +252,26 @@ export default function AppLayout() {
                 onClick={handleGoBack}
                 title={`Volver a ${prevTitle}`}
                 aria-label={`Volver a ${prevTitle}`}
-                className={`${
-                  isMobileRootRoute ? 'hidden md:inline-flex' : 'inline-flex'
-                } items-center gap-1.5 min-h-[44px] md:min-h-[34px] px-2.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#242D3D] transition-colors shrink-0`}
+                className="hidden md:inline-flex items-center gap-1.5 min-h-[34px] px-2.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#242D3D] transition-colors shrink-0"
               >
                 <ArrowLeft size={14} aria-hidden="true" />
                 <span>Volver</span>
               </button>
             )}
 
-            <span className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 truncate min-w-0">
+            <span className="hidden md:inline text-sm font-semibold text-slate-700 dark:text-slate-200 truncate min-w-0">
               {routeTitle}
             </span>
           </div>
 
-          {/* Derecha: instalar PWA, tema y notificaciones */}
+          {/* Derecha: ubicación móvil, instalar PWA, tema y notificaciones */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <span
+              className="md:hidden inline-flex items-center max-w-[138px] min-[380px]:max-w-[180px] px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-white/10 truncate"
+              title={routeTitle}
+            >
+              {routeTitle}
+            </span>
             {deferredPrompt && (
               <button
                 type="button"

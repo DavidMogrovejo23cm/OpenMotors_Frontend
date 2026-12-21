@@ -331,7 +331,12 @@ export default function CarroPerfilPage() {
     return (
       <div style={{ maxWidth: 800, margin: '0 auto', textAlign: 'center', padding: '60px 20px' }}>
         <p style={{ color: isDark ? 'rgba(255,255,255,0.4)' : 'rgba(21,21,27,0.6)', fontSize: 15 }}>{error || 'Vehículo no encontrado'}</p>
-        <button onClick={handleBack} style={{ marginTop: 18, fontSize: 13, color: '#3B82F6', background: 'none', border: 'none', cursor: 'pointer' }}>
+        <button
+          type="button"
+          onClick={handleBack}
+          className="hidden md:inline-block"
+          style={{ marginTop: 18, fontSize: 13, color: '#3B82F6', background: 'none', border: 'none', cursor: 'pointer' }}
+        >
           Volver a {prevTitle}
         </button>
       </div>

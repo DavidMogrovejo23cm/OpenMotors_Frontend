@@ -803,7 +803,9 @@ export default function EscaneoPage() {
             </p>
           </div>
           <div className="flex items-center gap-3">
-            <Link to={`/ordenes/${orden}`} className="text-xs font-bold text-amber-900 dark:text-amber-200 underline">Volver a la orden</Link>
+            <Link to={`/ordenes/${orden}`} className="text-xs font-bold text-amber-900 dark:text-amber-200 underline">
+              Ir a orden #{orden}
+            </Link>
             <Button type="button" variant="secondary" size="sm" onClick={() => setBloqueoOrden(false)}>
               Cambiar operación
             </Button>

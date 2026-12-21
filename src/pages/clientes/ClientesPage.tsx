@@ -170,11 +170,11 @@ function HistoryPanel({ client, regs, carros, facturas, canEdit, onBack, onEdit 
 
   return (
     <div className="space-y-6">
-      {/* Volver */}
-      <button onClick={onBack}
-        className="flex items-center gap-2 text-[13px] dark:text-white/35 text-slate-900/35 hover:dark:text-white/80 text-slate-900/80 font-semibold transition-colors group">
+      {/* Regresar al listado */}
+      <button type="button" onClick={onBack}
+        className="flex items-center gap-2 min-h-[44px] md:min-h-0 text-[13px] dark:text-white/55 text-slate-600 hover:dark:text-white/90 hover:text-slate-900 font-semibold transition-colors group">
         <ArrowLeft size={14} className="group-hover:-translate-x-0.5 transition-transform" />
-        Volver a clientes
+        Lista de clientes
       </button>
 
       {/* Tarjeta de perfil */}

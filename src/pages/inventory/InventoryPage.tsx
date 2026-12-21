@@ -1800,7 +1800,7 @@ export default function InventoryPage() {
           ) : (
             <>
               <Button variant="secondary" onClick={() => { setVnStep('search'); setVnCliente(null); }}>
-                ← Volver
+                Cambiar cliente
               </Button>
               <Button onClick={confirmVentaNormal} loading={vnSending}>
                 <UserCheck size={14} /> Registrar venta
