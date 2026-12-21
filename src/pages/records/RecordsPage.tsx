@@ -10,6 +10,7 @@ import { sanitizarFilaObjeto } from '../../lib/excelSafe';
 import { matchesSearch } from '../../lib/search';
 import { paginateItems } from '../../lib/pagination';
 import Pagination from '../../components/ui/Pagination';
+import { ArchivoPrivadoImg } from '../../components/ui/ArchivoPrivadoImg';
 import {
   Search, Wrench, ChevronRight,
   Plus, Printer, Phone, Package, History, X, Gauge,
@@ -1275,10 +1276,15 @@ export default function RecordsPage() {
               <article key={r.id_registro} className="om-surface p-4 space-y-3">
                 <div className="flex items-start gap-3">
                   {r.ruta_imagen_vehiculo ? (
-                    <img
+                    <ArchivoPrivadoImg
                       src={r.ruta_imagen_vehiculo}
                       alt={`${r.marca_vehiculo} ${r.modelo_vehiculo}`}
                       className="w-12 h-12 rounded-lg object-cover border border-slate-200 dark:border-white/10 shrink-0"
+                      fallback={(
+                        <div className="w-12 h-12 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 shrink-0">
+                          <Car size={18} aria-hidden="true" />
+                        </div>
+                      )}
                     />
                   ) : (
                     <div className="w-12 h-12 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 shrink-0">
@@ -1417,10 +1423,15 @@ export default function RecordsPage() {
                         <td>
                           <div className="flex items-center gap-3 min-w-[200px]">
                             {r.ruta_imagen_vehiculo ? (
-                              <img
+                              <ArchivoPrivadoImg
                                 src={r.ruta_imagen_vehiculo}
                                 alt={`${r.marca_vehiculo} ${r.modelo_vehiculo}`}
                                 className="w-11 h-11 rounded-lg object-cover border border-slate-200 dark:border-white/10 shrink-0"
+                                fallback={(
+                                  <div className="w-11 h-11 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 shrink-0">
+                                    <Car size={16} aria-hidden="true" />
+                                  </div>
+                                )}
                               />
                             ) : (
                               <div className="w-11 h-11 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 shrink-0">

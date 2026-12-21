@@ -4,7 +4,7 @@
    y facilita consultar evidencias, historial y mantenimiento.
    ───────────────────────────────────────────── */
 
-import { useEffect, useState, useMemo, useCallback } from 'react';
+import { useEffect, useState, useMemo, useCallback, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -15,6 +15,8 @@ import {
   ChevronRight,
   Clock,
   FileImage,
+  Gauge,
+  MessageCircle,
   Plus,
   Search,
   Wrench,
@@ -22,12 +24,16 @@ import {
 } from 'lucide-react';
 import { alertasApi, carrosApi, notificacionesApi, registrosApi, type AlertaAceiteVehiculoAPI, type NotificacionClienteAPI } from '../../lib/api';
 import { usePolling } from '../../hooks/usePolling';
+import { useArchivoPrivadoUrl } from '../../hooks/useArchivoPrivadoUrl';
 import { useAuth } from '../../contexts/AuthContext';
+import { whatsappCitaLink } from '../../lib/constants';
 import { imagenCarro } from '../../lib/fotos';
+import { paginateItems } from '../../lib/pagination';
 import type { Carro, RegistroDetalle } from '../../types';
 import { fmtDate, fmtMoney, toIsoStr } from '../../lib/utils';
 import { matchesSearch } from '../../lib/search';
 import Badge, { type BadgeVariant } from '../../components/ui/Badge';
+import Pagination from '../../components/ui/Pagination';
 import {
   PageHeader,
   StateBlock,
@@ -35,6 +41,39 @@ import {
   OrderProgressBar,
   getOrderStateMeta,
 } from '../../components/ui/WorkshopUI';
+
+function VehiculoFoto({
+  ruta,
+  alt,
+  className,
+  fallback = null,
+}: {
+  ruta?: string | null;
+  alt: string;
+  className: string;
+  fallback?: ReactNode;
+}) {
+  const clean = ruta && ruta !== 'Desconocido' && ruta.trim() !== '' ? ruta.trim() : null;
+  const { urlFirmada, loading } = useArchivoPrivadoUrl(clean);
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [clean]);
+
+  if (!clean) return <>{fallback}</>;
+  if (loading) return <div className={`${className} skeleton-d`} aria-hidden="true" />;
+  if (!urlFirmada || imgError) return <>{fallback}</>;
+
+  return (
+    <img
+      src={urlFirmada}
+      alt={alt}
+      className={className}
+      onError={() => setImgError(true)}
+    />
+  );
+}
 
 const URGENCY_CFG: Record<
   'overdue' | 'due' | 'soon' | 'ok' | 'unknown',
@@ -55,6 +94,7 @@ export default function PortalClientePage() {
   const [aceiteMap, setAceiteMap] = useState<Record<number, AlertaAceiteVehiculoAPI>>({});
   const [loading, setLoading] = useState(true);
   const [filterPlaca, setFilterPlaca] = useState('');
+  const [page, setPage] = useState(1);
 
   const load = useCallback(async () => {
     const uid = user?.id_usuario;
@@ -161,6 +201,7 @@ export default function PortalClientePage() {
       )
     : registros;
 
+  const paginated = paginateItems(filtered, page, 10);
   const unreadNotifs = notifs.filter((n) => !n.leida).length;
 
   return (
@@ -179,15 +220,25 @@ export default function PortalClientePage() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={whatsappCitaLink(
+                `Hola! Soy ${user?.nombre_completo ?? 'cliente'} y quiero agendar o consultar sobre mi vehículo en OpenMotors.`,
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-600 !text-white hover:bg-emerald-700 transition-colors"
+            >
+              <MessageCircle size={16} aria-hidden="true" /> Agendar / WhatsApp
+            </a>
             <Link
               to="/mi-carro?nuevo=1"
-              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-4 py-2 rounded-lg text-sm font-semibold bg-[#C81E2B] !text-white hover:bg-[#A11520] transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg text-sm font-semibold bg-[#C81E2B] !text-white hover:bg-[#A11520] transition-colors"
             >
               <Plus size={16} /> Registrar vehículo
             </Link>
             <Link
               to="/mi-carro"
-              className="hidden md:inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-lg text-sm font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#242D3D]"
+              className="hidden md:inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-lg text-sm font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#242D3D]"
             >
               <Car size={16} /> Ver mis vehículos ({carros.length})
             </Link>
@@ -236,17 +287,16 @@ export default function PortalClientePage() {
                 <article key={r.id_registro} className="om-surface p-4 sm:p-5 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                     <div className="flex items-start gap-3 min-w-0">
-                      {r.ruta_imagen_vehiculo ? (
-                        <img
-                          src={r.ruta_imagen_vehiculo}
-                          alt={`${r.marca_vehiculo} ${r.modelo_vehiculo}`}
-                          className="w-14 h-14 rounded-lg object-cover border border-slate-200 dark:border-white/10 shrink-0"
-                        />
-                      ) : (
-                        <div className="w-14 h-14 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 shrink-0">
-                          <Car size={20} aria-hidden="true" />
-                        </div>
-                      )}
+                      <VehiculoFoto
+                        ruta={r.ruta_imagen_vehiculo}
+                        alt={`${r.marca_vehiculo} ${r.modelo_vehiculo}`}
+                        className="w-14 h-14 rounded-lg object-cover border border-slate-200 dark:border-white/10 shrink-0"
+                        fallback={
+                          <div className="w-14 h-14 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 shrink-0">
+                            <Car size={20} aria-hidden="true" />
+                          </div>
+                        }
+                      />
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="plate-tag">{r.placa}</span>
@@ -387,13 +437,11 @@ export default function PortalClientePage() {
               const foto = imagenCarro(m);
               return (
                 <article key={m.id_vehiculo} className="om-surface overflow-hidden flex flex-col">
-                  {foto ? (
-                    <img
-                      src={foto}
-                      alt={`${m.marca} ${m.modelo} (${m.placa})`}
-                      className="h-36 w-full object-cover border-b border-slate-200 dark:border-white/10"
-                    />
-                  ) : null}
+                  <VehiculoFoto
+                    ruta={foto}
+                    alt={`${m.marca} ${m.modelo} (${m.placa})`}
+                    className="h-36 w-full object-cover border-b border-slate-200 dark:border-white/10"
+                  />
                   <div className="p-4 space-y-3 flex-1 flex flex-col">
                     <div className="flex items-center justify-between gap-2">
                       <span className="plate-tag">{m.placa}</span>
@@ -442,6 +490,15 @@ export default function PortalClientePage() {
                         </>
                       )}
                     </div>
+
+                    <div className="pt-2">
+                      <Link
+                        to="/mi-carro"
+                        className="inline-flex items-center justify-center gap-1.5 w-full min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-white/[0.04] text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors"
+                      >
+                        <Gauge size={14} aria-hidden="true" /> Ver / actualizar km <ChevronRight size={14} aria-hidden="true" />
+                      </Link>
+                    </div>
                   </div>
                 </article>
               );
@@ -468,10 +525,20 @@ export default function PortalClientePage() {
                 className="gm-input-d w-full"
                 placeholder="Filtrar por placa, vehículo o servicio…"
                 value={filterPlaca}
-                onChange={(e) => setFilterPlaca(e.target.value)}
+                onChange={(e) => {
+                  setFilterPlaca(e.target.value);
+                  setPage(1);
+                }}
               />
               {filterPlaca && (
-                <button type="button" onClick={() => setFilterPlaca('')} aria-label="Limpiar filtro">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterPlaca('');
+                    setPage(1);
+                  }}
+                  aria-label="Limpiar filtro"
+                >
                   <X size={14} />
                 </button>
               )}
@@ -487,7 +554,7 @@ export default function PortalClientePage() {
           <>
             {/* Móvil */}
             <div className="divide-y divide-slate-200 dark:divide-white/10 md:hidden">
-              {filtered.map((r) => (
+              {paginated.items.map((r) => (
                 <div key={r.id_registro} className="p-4 space-y-2.5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
@@ -531,7 +598,7 @@ export default function PortalClientePage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map((r) => (
+                  {paginated.items.map((r) => (
                     <tr key={r.id_registro}>
                       <td className="text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
                         {fmtDate(r.fecha)}
@@ -578,6 +645,17 @@ export default function PortalClientePage() {
                 </tbody>
               </table>
             </div>
+
+            {filtered.length > 10 && (
+              <Pagination
+                total={filtered.length}
+                page={paginated.page}
+                pageSize={10}
+                onPageChange={setPage}
+                itemLabel="servicios"
+                className="rounded-none border-0 border-t border-slate-200 dark:border-white/10"
+              />
+            )}
           </>
         )}
       </section>

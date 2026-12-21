@@ -27,6 +27,7 @@ import {
 import { AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import ContabilidadChart from '../../components/charts/ContabilidadChart';
 import { useAuth } from '../../contexts/AuthContext';
+import { ArchivoPrivadoImg } from '../../components/ui/ArchivoPrivadoImg';
 import { useTheme } from '../../lib/theme';
 import {
   carrosApi,
@@ -911,10 +912,15 @@ function WebDashboard() {
                     >
                       <div className="flex items-center gap-3 min-w-0 flex-1">
                         {r.ruta_imagen_vehiculo ? (
-                          <img
+                          <ArchivoPrivadoImg
                             src={r.ruta_imagen_vehiculo}
                             alt={`${r.marca_vehiculo} ${r.modelo_vehiculo}`}
                             className="w-12 h-12 rounded-lg object-cover border border-slate-200 dark:border-white/10 shrink-0"
+                            fallback={(
+                              <div className="w-12 h-12 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 shrink-0">
+                                <Car size={20} aria-hidden="true" />
+                              </div>
+                            )}
                           />
                         ) : (
                           <div className="w-12 h-12 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 shrink-0">

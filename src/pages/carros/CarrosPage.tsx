@@ -11,7 +11,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { LecturaPlaca } from './LecturaPlaca';
 import { carrosApi, usuariosApi } from '../../lib/api';
-import { comprimirImagen, imagenCarro } from '../../lib/fotos';
+import { comprimirImagen, imagenCarro, validarArchivoImagen } from '../../lib/fotos';
+import { ArchivoPrivadoImg } from '../../components/ui/ArchivoPrivadoImg';
 import { matchesSearch } from '../../lib/search';
 import { paginateItems } from '../../lib/pagination';
 import Pagination from '../../components/ui/Pagination';
@@ -130,10 +131,15 @@ function CarroCard({
       {/* Foto real del vehículo cuando existe; si no, cabecera compacta sin relleno */}
       {foto ? (
         <div className="relative h-36 w-full bg-slate-100 dark:bg-white/[0.04] border-b border-slate-200 dark:border-white/10">
-          <img
+          <ArchivoPrivadoImg
             src={foto}
             alt={`${carro.marca} ${carro.modelo} (${carro.placa})`}
             className="w-full h-full object-cover block"
+            fallback={(
+              <div className="w-full h-full flex items-center justify-center text-slate-400">
+                <Car size={28} aria-hidden="true" />
+              </div>
+            )}
           />
           <div className="absolute top-2.5 left-2.5">
             <Badge variant="default" className="bg-white/95 dark:bg-[#161B24]/95">
@@ -340,6 +346,19 @@ export default function CarrosPage() {
       id_usuario: m.id_usuario, confirmar_retroceso_km: false, motivo_retroceso_km: '',
     });
     setModalOpen(true);
+  };
+
+  const handleSelectImageFile = (f?: File | null) => {
+    if (!f) return;
+    const err = validarArchivoImagen(f);
+    if (err) {
+      toast.error(err, 'Foto inválida');
+      return;
+    }
+    setImageFile(f);
+    const reader = new FileReader();
+    reader.onload = () => setImagePreview(reader.result as string);
+    reader.readAsDataURL(f);
   };
 
   const onSubmit = async (data: Form) => {
@@ -613,7 +632,7 @@ export default function CarrosPage() {
             >
               {imagePreview || (editTarget && imagenCarro(editTarget)) ? (
                 <div className="relative">
-                  <img
+                  <ArchivoPrivadoImg
                     src={imagePreview ?? (editTarget ? imagenCarro(editTarget) ?? '' : '')}
                     alt="Vista previa del vehículo"
                     className="w-full h-40 object-cover block"
@@ -636,12 +655,7 @@ export default function CarrosPage() {
                 capture="environment"
                 className="hidden"
                 onChange={e => {
-                  const f = e.target.files?.[0];
-                  if (!f) return;
-                  setImageFile(f);
-                  const reader = new FileReader();
-                  reader.onload = () => setImagePreview(reader.result as string);
-                  reader.readAsDataURL(f);
+                  handleSelectImageFile(e.target.files?.[0]);
                   e.target.value = '';
                 }}
               />
@@ -651,12 +665,7 @@ export default function CarrosPage() {
                 accept="image/*"
                 className="hidden"
                 onChange={e => {
-                  const f = e.target.files?.[0];
-                  if (!f) return;
-                  setImageFile(f);
-                  const reader = new FileReader();
-                  reader.onload = () => setImagePreview(reader.result as string);
-                  reader.readAsDataURL(f);
+                  handleSelectImageFile(e.target.files?.[0]);
                   e.target.value = '';
                 }}
               />

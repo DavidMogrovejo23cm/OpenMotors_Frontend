@@ -10,12 +10,13 @@ import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import {
-  Car, Camera, Plus, User, Phone, CreditCard, MapPin,
-  CheckCircle, Pencil, X, Save, Gauge, Activity, Image as ImageIcon,
+  Car, Camera, ChevronDown, Plus, User, Phone, CreditCard, MapPin,
+  CheckCircle, Pencil, X, Save, Gauge, Activity, Image as ImageIcon, Loader2,
 } from 'lucide-react';
 import { VEHICLE_TYPES } from '../../lib/constants';
 import { alertasApi, carrosApi, usuariosApi, type AlertaAceiteVehiculoAPI } from '../../lib/api';
 import { usePolling } from '../../hooks/usePolling';
+import { useArchivoPrivadoUrl } from '../../hooks/useArchivoPrivadoUrl';
 import { comprimirImagen, imagenCarro } from '../../lib/fotos';
 import { esNativo, tomarFotoNativa } from '../../lib/camara';
 import { useAuth } from '../../contexts/AuthContext';
@@ -41,6 +42,94 @@ import { EstadoCarroLive } from '../../components/mantenimiento/EstadoMantenimie
 
 const TIPOS = VEHICLE_TYPES;
 const CURRENT_YEAR = new Date().getFullYear();
+const MAX_PHOTO_BYTES = 10 * 1024 * 1024; // 10 MB
+
+function validarArchivoFoto(file: File): string | null {
+  if (!file.type.startsWith('image/')) {
+    return 'Selecciona una imagen válida (JPG, PNG o WebP).';
+  }
+  if (file.size > MAX_PHOTO_BYTES) {
+    return 'La imagen no debe superar los 10 MB.';
+  }
+  return null;
+}
+
+function dataUrlToFile(dataUrl: string, filename = 'vehiculo.jpg'): File {
+  const [header, b64] = dataUrl.split(',');
+  const mime = header?.match(/data:([^;]+)/)?.[1] || 'image/jpeg';
+  const bin = atob(b64 ?? '');
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return new File([bytes], filename, { type: mime });
+}
+
+async function subirFotoVehiculo(source: File | string): Promise<string> {
+  const dataUrl = typeof source === 'string' ? source : await comprimirImagen(source);
+  const archivoComprimido = dataUrlToFile(dataUrl, 'vehiculo.jpg');
+  const form = new FormData();
+  form.append('archivo', archivoComprimido);
+  const res = await carrosApi.upload(form);
+  const payload = res?.data as { url?: string; detail?: string; error?: string; message?: string } | undefined;
+  if (!payload?.url || typeof payload.url !== 'string') {
+    throw new Error(
+      payload?.detail || payload?.error || payload?.message || 'No se pudo subir la foto del vehículo.',
+    );
+  }
+  return payload.url;
+}
+
+function VehiculoFoto({
+  ruta,
+  alt,
+  className,
+}: {
+  ruta?: string | null;
+  alt: string;
+  className: string;
+}) {
+  const clean = ruta && ruta !== 'Desconocido' && ruta.trim() !== '' ? ruta.trim() : null;
+  const { urlFirmada, loading } = useArchivoPrivadoUrl(clean);
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [clean]);
+
+  if (!clean) {
+    return (
+      <div
+        className={`${className} bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 dark:text-slate-300`}
+      >
+        <Car size={24} aria-hidden="true" />
+      </div>
+    );
+  }
+
+  if (loading) {
+    return <div className={`${className} skeleton-d`} aria-hidden="true" />;
+  }
+
+  if (!urlFirmada || imgError) {
+    return (
+      <div
+        className={`${className} bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 dark:text-slate-300`}
+      >
+        <Car size={24} aria-hidden="true" />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={urlFirmada}
+      alt={alt}
+      className={`${className} object-cover border border-slate-200 dark:border-white/10 block`}
+      onError={() => setImgError(true)}
+    />
+  );
+}
 
 /* ─── Schema formulario vehículo ─── */
 const carroSchema = z.object({
@@ -109,6 +198,7 @@ export default function MiCarroPage() {
   const [savingPhotoId, setSavingPhotoId] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+  const photoInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
 
   const [editingPerfil, setEditingPerfil] = useState(false);
   const [savingPerfil, setSavingPerfil] = useState(false);
@@ -128,6 +218,11 @@ export default function MiCarroPage() {
   const telefono = (perfilLocal?.telefono ?? parsedTelefono) || null;
   const direccion = (perfilLocal?.direccion ?? parsedDireccion) || null;
   const perfilOk = !!cedula && !!telefono && !!nombreCompleto;
+  const [perfilAbierto, setPerfilAbierto] = useState(!perfilOk);
+
+  useEffect(() => {
+    if (!perfilOk) setPerfilAbierto(true);
+  }, [perfilOk]);
 
   const {
     register: regCarro,
@@ -256,7 +351,16 @@ export default function MiCarroPage() {
 
   const onSelectPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    const errMsg = validarArchivoFoto(file);
+    if (errMsg) {
+      toast.error(errMsg, 'Foto');
+      return;
+    }
+    if (photoPreview && photoPreview.startsWith('blob:')) {
+      URL.revokeObjectURL(photoPreview);
+    }
     setPhotoFile(file);
     setPhotoDataUrl(null);
     setPhotoPreview(URL.createObjectURL(file));
@@ -275,23 +379,52 @@ export default function MiCarroPage() {
   };
 
   const cambiarFotoCarro = async (carro: Carro, file: File) => {
+    const errMsg = validarArchivoFoto(file);
+    if (errMsg) {
+      toast.error(errMsg, 'Foto');
+      return;
+    }
     setSavingPhotoId(carro.id_vehiculo);
     try {
-      const base64 = await comprimirImagen(file);
-      await carrosApi.update(carro.id_vehiculo, { ruta_imagen_vehiculo: base64 });
-      setCarros(prev => prev.map(m => (m.id_vehiculo === carro.id_vehiculo ? { ...m, ruta_imagen_vehiculo: base64 } : m)));
+      const urlPrivada = await subirFotoVehiculo(file);
+      await carrosApi.update(carro.id_vehiculo, { ruta_imagen_vehiculo: urlPrivada });
+      setCarros(prev => prev.map(m => (m.id_vehiculo === carro.id_vehiculo ? { ...m, ruta_imagen_vehiculo: urlPrivada } : m)));
       toast.success('Foto actualizada', 'Mis vehículos');
-    } catch {
-      toast.error('No se pudo guardar la foto.', 'Foto');
+    } catch (err) {
+      toast.error(getErrorMsg(err) || 'No se pudo guardar la foto.', 'Foto');
     } finally {
       setSavingPhotoId(null);
     }
+  };
+
+  const handleCambiarFotoClick = async (carro: Carro) => {
+    if (savingPhotoId === carro.id_vehiculo) return;
+    if (esNativo()) {
+      setSavingPhotoId(carro.id_vehiculo);
+      try {
+        const dataUrl = await tomarFotoNativa('preguntar');
+        const urlPrivada = await subirFotoVehiculo(dataUrl);
+        await carrosApi.update(carro.id_vehiculo, { ruta_imagen_vehiculo: urlPrivada });
+        setCarros(prev => prev.map(m => (m.id_vehiculo === carro.id_vehiculo ? { ...m, ruta_imagen_vehiculo: urlPrivada } : m)));
+        toast.success('Foto actualizada', 'Mis vehículos');
+      } catch (err) {
+        const msg = getErrorMsg(err);
+        if (!/cancel/i.test(msg)) toast.error(msg || 'No se pudo guardar la foto.', 'Foto');
+      } finally {
+        setSavingPhotoId(null);
+      }
+      return;
+    }
+    photoInputRefs.current[carro.id_vehiculo]?.click();
   };
 
   const handleCancelCarro = () => {
     if (savingCarro) return;
     setAddingCarro(false);
     resetCarro();
+    if (photoPreview && photoPreview.startsWith('blob:')) {
+      URL.revokeObjectURL(photoPreview);
+    }
     setPhotoFile(null);
     setPhotoDataUrl(null);
     setPhotoPreview(null);
@@ -301,12 +434,13 @@ export default function MiCarroPage() {
     if (!user?.id_usuario) return;
     setSavingCarro(true);
     try {
-      let fotoBase64: string | null = photoDataUrl;
-      if (!fotoBase64 && photoFile) {
+      let fotoUrl: string | null = null;
+      if (photoDataUrl || photoFile) {
         try {
-          fotoBase64 = await comprimirImagen(photoFile);
-        } catch {
-          /* continúa sin foto si la compresión falla */
+          fotoUrl = await subirFotoVehiculo(photoDataUrl ?? photoFile!);
+        } catch (photoErr) {
+          toast.error(getErrorMsg(photoErr) || 'No se pudo subir la foto del vehículo.', 'Foto');
+          return;
         }
       }
       const { data: nuevoCarro } = await carrosApi.create({
@@ -319,19 +453,25 @@ export default function MiCarroPage() {
         nombre_vehiculo: data.nombre_vehiculo || undefined,
         color: data.color || undefined,
         id_usuario: user.id_usuario,
-        ...(fotoBase64 ? { ruta_imagen_vehiculo: fotoBase64 } : {}),
+        ...(fotoUrl ? { ruta_imagen_vehiculo: fotoUrl } : {}),
       });
       const creada = nuevoCarro as Carro;
-      if (fotoBase64 && creada?.id_vehiculo && !creada.ruta_imagen_vehiculo) {
+      if (fotoUrl && creada?.id_vehiculo && !creada.ruta_imagen_vehiculo) {
         try {
-          await carrosApi.update(creada.id_vehiculo, { ruta_imagen_vehiculo: fotoBase64 });
-          creada.ruta_imagen_vehiculo = fotoBase64;
-        } catch {
-          toast.error('El vehículo se registró, pero la foto no se pudo guardar.', 'Foto');
+          await carrosApi.update(creada.id_vehiculo, { ruta_imagen_vehiculo: fotoUrl });
+          creada.ruta_imagen_vehiculo = fotoUrl;
+        } catch (updateErr) {
+          toast.error(
+            `El vehículo se registró, pero la foto no se pudo guardar: ${getErrorMsg(updateErr)}`,
+            'Foto',
+          );
         }
       }
       setCarros(prev => [...prev, creada]);
       setKmCarro(prev => ({ ...prev, [creada.id_vehiculo]: String(creada.kilometraje ?? data.kilometraje) }));
+      if (photoPreview && photoPreview.startsWith('blob:')) {
+        URL.revokeObjectURL(photoPreview);
+      }
       resetCarro();
       setAddingCarro(false);
       setPhotoFile(null);
@@ -410,51 +550,63 @@ export default function MiCarroPage() {
         }
       />
 
-      {/* Datos personales */}
-      <section className="om-surface p-4 sm:p-5 space-y-3" aria-label="Datos personales">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <User size={16} className={perfilOk ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'} />
+      {/* Datos personales (colapsable cuando el perfil ya está completo) */}
+      <section className="om-surface overflow-hidden" aria-label="Datos personales">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
+          <button
+            type="button"
+            aria-expanded={perfilAbierto}
+            onClick={() => setPerfilAbierto(v => !v)}
+            className="flex-1 min-w-0 flex items-center gap-2 min-h-[44px] text-left"
+          >
+            <User size={16} className={perfilOk ? 'text-emerald-600 dark:text-emerald-400 shrink-0' : 'text-amber-600 dark:text-amber-400 shrink-0'} />
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">Datos personales</h2>
             <Badge variant={perfilOk ? 'success' : 'warning'}>
               {perfilOk ? 'Completo' : 'Incompleto'}
             </Badge>
-          </div>
-          <Button variant="secondary" size="sm" icon={<Pencil size={13} />} onClick={openPerfilModal}>
+            <ChevronDown
+              size={16}
+              aria-hidden="true"
+              className={`ml-auto text-slate-400 transition-transform duration-200 shrink-0 ${perfilAbierto ? 'rotate-180' : ''}`}
+            />
+          </button>
+          <Button variant="secondary" size="sm" icon={<Pencil size={13} />} onClick={openPerfilModal} className="min-h-[44px] sm:min-h-[34px]">
             Editar
           </Button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1 text-xs">
-          <div className="flex items-center gap-2 min-w-0">
-            <User size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
-            <span className="text-slate-500 dark:text-slate-400 shrink-0">Nombre:</span>
-            <span className={`font-semibold truncate ${nombreCompleto ? 'text-slate-900 dark:text-white' : 'text-amber-700 dark:text-amber-300'}`}>
-              {nombreCompleto || 'No registrado'}
-            </span>
+        {perfilAbierto && (
+          <div className="px-4 pb-4 sm:px-5 sm:pb-5 pt-3 border-t border-slate-200 dark:border-white/10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <User size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
+              <span className="text-slate-500 dark:text-slate-400 shrink-0">Nombre:</span>
+              <span className={`font-semibold truncate ${nombreCompleto ? 'text-slate-900 dark:text-white' : 'text-amber-700 dark:text-amber-300'}`}>
+                {nombreCompleto || 'No registrado'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 min-w-0">
+              <CreditCard size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
+              <span className="text-slate-500 dark:text-slate-400 shrink-0">Cédula:</span>
+              <span className={`font-semibold truncate font-mono ${cedula ? 'text-slate-900 dark:text-white' : 'text-amber-700 dark:text-amber-300'}`}>
+                {cedula ?? 'No registrada'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 min-w-0">
+              <Phone size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
+              <span className="text-slate-500 dark:text-slate-400 shrink-0">Teléfono:</span>
+              <span className={`font-semibold truncate tabular-nums ${telefono ? 'text-slate-900 dark:text-white' : 'text-amber-700 dark:text-amber-300'}`}>
+                {telefono ?? 'No registrado'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 min-w-0">
+              <MapPin size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
+              <span className="text-slate-500 dark:text-slate-400 shrink-0">Dirección:</span>
+              <span className={`font-semibold truncate ${direccion ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}`}>
+                {direccion ?? 'Opcional'}
+              </span>
+            </div>
           </div>
-          <div className="flex items-center gap-2 min-w-0">
-            <CreditCard size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
-            <span className="text-slate-500 dark:text-slate-400 shrink-0">Cédula:</span>
-            <span className={`font-semibold truncate font-mono ${cedula ? 'text-slate-900 dark:text-white' : 'text-amber-700 dark:text-amber-300'}`}>
-              {cedula ?? 'No registrada'}
-            </span>
-          </div>
-          <div className="flex items-center gap-2 min-w-0">
-            <Phone size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
-            <span className="text-slate-500 dark:text-slate-400 shrink-0">Teléfono:</span>
-            <span className={`font-semibold truncate tabular-nums ${telefono ? 'text-slate-900 dark:text-white' : 'text-amber-700 dark:text-amber-300'}`}>
-              {telefono ?? 'No registrado'}
-            </span>
-          </div>
-          <div className="flex items-center gap-2 min-w-0">
-            <MapPin size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
-            <span className="text-slate-500 dark:text-slate-400 shrink-0">Dirección:</span>
-            <span className={`font-semibold truncate ${direccion ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}`}>
-              {direccion ?? 'Opcional'}
-            </span>
-          </div>
-        </div>
+        )}
       </section>
 
       {/* Listado de vehículos */}
@@ -482,36 +634,42 @@ export default function MiCarroPage() {
               <article key={carro.id_vehiculo} className="om-surface p-4 sm:p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <label
-                      className="relative shrink-0 cursor-pointer block w-16 h-16"
+                    <button
+                      type="button"
+                      disabled={savingPhotoId === carro.id_vehiculo}
+                      onClick={() => void handleCambiarFotoClick(carro)}
+                      aria-label={`Cambiar foto de ${carro.marca} ${carro.modelo}`}
                       title="Cambiar foto de tu vehículo"
+                      className="relative shrink-0 cursor-pointer block w-16 h-16 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#C81E2B]/50 disabled:opacity-70"
                     >
-                      {foto ? (
-                        <img
-                          src={foto}
-                          alt={`${carro.marca} ${carro.modelo}`}
-                          className="w-16 h-16 rounded-xl object-cover border border-slate-200 dark:border-white/10 block"
-                        />
-                      ) : (
-                        <div className="w-16 h-16 rounded-xl bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 dark:text-slate-300">
-                          <Car size={24} aria-hidden="true" />
-                        </div>
-                      )}
-                      <span className="absolute -right-1 -bottom-1 w-6 h-6 rounded-full bg-[#C81E2B] text-white flex items-center justify-center border-2 border-white dark:border-[#161B24] shadow-sm">
-                        <Camera size={11} />
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        disabled={savingPhotoId === carro.id_vehiculo}
-                        onChange={e => {
-                          const f = e.target.files?.[0];
-                          if (f) void cambiarFotoCarro(carro, f);
-                          e.target.value = '';
-                        }}
+                      <VehiculoFoto
+                        ruta={foto}
+                        alt={`${carro.marca} ${carro.modelo}`}
+                        className="w-16 h-16 rounded-xl"
                       />
-                    </label>
+                      <span className="absolute -right-1 -bottom-1 w-6 h-6 rounded-full bg-[#C81E2B] text-white flex items-center justify-center border-2 border-white dark:border-[#161B24] shadow-sm">
+                        {savingPhotoId === carro.id_vehiculo ? (
+                          <Loader2 size={11} className="animate-spin" />
+                        ) : (
+                          <Camera size={11} />
+                        )}
+                      </span>
+                    </button>
+
+                    <input
+                      ref={el => {
+                        photoInputRefs.current[carro.id_vehiculo] = el;
+                      }}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      disabled={savingPhotoId === carro.id_vehiculo}
+                      onChange={e => {
+                        const f = e.target.files?.[0];
+                        if (f) void cambiarFotoCarro(carro, f);
+                        e.target.value = '';
+                      }}
+                    />
 
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -533,7 +691,25 @@ export default function MiCarroPage() {
                     </div>
                   </div>
 
-                  <div className="shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={savingPhotoId === carro.id_vehiculo}
+                      onClick={() => void handleCambiarFotoClick(carro)}
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#242D3D] disabled:opacity-60 transition-colors"
+                    >
+                      {savingPhotoId === carro.id_vehiculo ? (
+                        <>
+                          <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                          <span>Subiendo foto...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Camera size={14} aria-hidden="true" />
+                          <span>Cambiar foto</span>
+                        </>
+                      )}
+                    </button>
                     {hasVenc && <Badge variant="danger">Aceite vencido</Badge>}
                     {!hasVenc && hasPrx && <Badge variant="warning">Cambio próximo</Badge>}
                     {!hasVenc && !hasPrx && hasReg && (

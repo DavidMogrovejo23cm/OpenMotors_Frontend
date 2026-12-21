@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Printer, AlertCircle, CheckCircle, Clock, Package, FileText, Mail } from 'lucide-react';
 import Button from '../../components/ui/Button';
+import { ArchivoPrivadoImg } from '../../components/ui/ArchivoPrivadoImg';
 import { registrosApi, detallesFacturaApi, facturasApi, productosApi } from '../../lib/api';
 import { fmtDate, fmtMoney, extractCedula, extractPhone, ordenNumero, getErrorMsg } from '../../lib/utils';
 import { useToast } from '../../components/ui/Toast';
@@ -340,11 +341,10 @@ export default function InvoicePage() {
             {/* Hero foto carro */}
             {reg.ruta_imagen_vehiculo ? (
               <div className="relative rounded-2xl overflow-hidden mb-3" style={{ height: 110 }}>
-                <img
+                <ArchivoPrivadoImg
                   src={reg.ruta_imagen_vehiculo}
                   alt={`${reg.marca_vehiculo} ${reg.modelo_vehiculo}`}
                   className="w-full h-full object-cover"
-                  onError={e => { (e.target as HTMLImageElement).parentElement!.style.display = 'none'; }}
                 />
                 <div className="absolute inset-0" style={{ background: 'linear-gradient(to right, rgba(12,12,16,0.88) 0%, rgba(12,12,16,0.4) 55%, transparent 100%)' }} />
                 <div className="absolute inset-0 flex flex-col justify-end p-3">

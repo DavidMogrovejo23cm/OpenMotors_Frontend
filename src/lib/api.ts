@@ -237,13 +237,7 @@ export const usuariosApi = {
       nueva_contrasena ? { nueva_contrasena } : {},
     ),
   remove:  (id: number)  => api.delete(`/usuarios/${id}`),
-  upload:  (form: FormData) => {
-    const token = localStorage.getItem('gm_token');
-    const headers: Record<string, string> = {};
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-    return fetch(`${BASE_URL}/usuarios/upload`, { method: 'POST', headers, body: form })
-      .then(res => res.json()).then(data => ({ data }));
-  },
+  upload:  (form: FormData) => subirArchivoDirecto('/usuarios/upload', form),
   usarReferido: (id: number, codigo: string) =>
     api.post(`/usuarios/${id}/usar-referido`, { codigo }),
 };
@@ -261,13 +255,7 @@ export const carrosApi = {
   create:    (data: Record<string, unknown>) => api.post('/vehiculos', data),
   update:    (id: number, data: Record<string, unknown>) => api.put(`/vehiculos/${id}`, data),
   remove:    (id: number)  => api.delete(`/vehiculos/${id}`),
-  upload: (form: FormData) => {
-    const token = localStorage.getItem('gm_token');
-    const headers: Record<string, string> = {};
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-    return fetch(`${BASE_URL}/vehiculos/upload`, { method: 'POST', headers, body: form })
-      .then(res => res.json()).then(data => ({ data }));
-  },
+  upload: (form: FormData) => subirArchivoDirecto('/vehiculos/upload', form),
 };
 
 /* ── Registros ── */
@@ -331,16 +319,7 @@ export const productosApi = {
   update: (id: number, data: Record<string, unknown>) => api.put(`/productos/${id}`, data),
   cambiarEstado: (id: number, activo: boolean) => api.patch(`/productos/${id}/estado`, { activo }),
   remove: (id: number)  => api.delete(`/productos/${id}`),
-  upload: (form: FormData) => {
-    const token = localStorage.getItem('gm_token');
-    const headers: Record<string, string> = {};
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-    return fetch(`${BASE_URL}/productos/upload`, { method: 'POST', headers, body: form })
-      .then(async (res) => {
-         if (!res.ok) throw new Error('Upload falló con status: ' + res.status);
-         return res.json();
-      }).then(data => ({ data }));
-  },
+  upload: (form: FormData) => subirArchivoDirecto('/productos/upload', form),
   ventaDirecta: (data: Record<string, unknown>) =>
     api.post('/productos/venta-directa', data),
   enviarComprobante: (data: Record<string, unknown>) =>
@@ -871,5 +850,25 @@ export async function uploadWithRetry(
     }
   }
   throw new Error('Upload falló después de 3 intentos');
+}
+
+async function subirArchivoDirecto(endpoint: string, form: FormData): Promise<{ data: { url?: string } & Record<string, unknown> }> {
+  const token = localStorage.getItem('gm_token');
+  const headers: Record<string, string> = {};
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const res = await fetch(`${BASE_URL}${endpoint}`, { method: 'POST', headers, body: form });
+  if (!res.ok) {
+    let detalle = `No se pudo subir la imagen (HTTP ${res.status})`;
+    try {
+      const errBody = await res.json();
+      const raw = errBody?.detail ?? errBody?.error ?? errBody?.message;
+      if (typeof raw === 'string' && raw.trim()) detalle = raw;
+    } catch {
+      /* Respuesta sin JSON válido; se conserva el mensaje por defecto */
+    }
+    throw new Error(detalle);
+  }
+  const data = await res.json();
+  return { data };
 }
 

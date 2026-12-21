@@ -57,7 +57,6 @@ export function buildNavGroups({
         items: [
           { to: '/portal', label: 'Mi portal', shortLabel: 'Portal', icon: Globe },
           { to: '/mi-carro', label: 'Mis vehículos', shortLabel: 'Vehículos', icon: Car },
-          { to: '/dashboard', label: 'Resumen', shortLabel: 'Inicio', icon: LayoutDashboard },
         ],
       },
       {

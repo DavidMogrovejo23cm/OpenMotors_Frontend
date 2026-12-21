@@ -99,11 +99,26 @@ export const tallerApi = {
   listarEnlaces: (idRegistro: number) => api.get<EnlaceSeguimiento[]>(`/registros/${idRegistro}/enlaces`),
   revocarEnlace: (idEnlace: number) => api.delete<EnlaceSeguimiento>(`/enlaces/${idEnlace}`),
 };
-export interface Herramienta { id_herramienta: number; codigo: string; nombre: string; categoria?: string; marca?: string; numero_serie?: string; cantidad?: number; estado: string; ubicacion?: string; fecha_adquisicion?: string; observaciones?: string }
+export interface Herramienta {
+  id_herramienta: number;
+  codigo: string;
+  nombre: string;
+  categoria?: string;
+  marca?: string;
+  modelo?: string | null;
+  numero_serie?: string;
+  cantidad?: number;
+  estado: string;
+  ubicacion?: string;
+  fecha_adquisicion?: string;
+  observaciones?: string;
+  ruta_imagen?: string | null;
+}
 export const herramientasApi = {
   list: () => api.get<Herramienta[]>('/herramientas'),
   create: (data: unknown) => api.post('/herramientas', data),
   update: (id: number, data: unknown) => api.put(`/herramientas/${id}`, data),
+  upload: (file: File) => subirEvidencia(file, '/herramientas/upload', false),
 };
 export interface Movimiento {
   id_movimiento: number;

@@ -28,6 +28,7 @@ import { VEHICLE_TYPES } from '../../lib/constants';
 import type { Carro, Usuario, DiagnosticoCarro, RegistroDetalle } from '../../types';
 import { EstadoCarroLive } from '../../components/mantenimiento/EstadoMantenimiento';
 import { imagenCarro } from '../../lib/fotos';
+import { ArchivoPrivadoImg } from '../../components/ui/ArchivoPrivadoImg';
 import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
@@ -378,10 +379,18 @@ export default function CarroPerfilPage() {
         {/* Foto o placeholder */}
         {imagenCarro(carro) ? (
           <div className="relative w-full h-48 sm:h-52 overflow-hidden">
-            <img
-              src={imagenCarro(carro)!}
+            <ArchivoPrivadoImg
+              src={imagenCarro(carro)}
               alt={`${carro.marca} ${carro.modelo}`}
               className="w-full h-full object-cover block"
+              fallback={(
+                <div
+                  className="w-full h-full flex items-center justify-center border-b"
+                  style={{ background: `linear-gradient(135deg, ${tc}18, ${tc}08)`, borderColor: `${tc}20` }}
+                >
+                  <Car size={44} color={`${tc}45`} />
+                </div>
+              )}
             />
             <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-white dark:to-[#161B24]" />
           </div>

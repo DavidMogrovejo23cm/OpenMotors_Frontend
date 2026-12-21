@@ -4,7 +4,7 @@
    ───────────────────────────────────────────── */
 
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Home, Wrench, Car, Package, LayoutGrid, Globe, type LucideIcon } from 'lucide-react';
+import { Home, Wrench, Car, Package, LayoutGrid, type LucideIcon } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { canAccessModulo } from '../../lib/utils';
 
@@ -38,9 +38,8 @@ export default function MobileTabBar({ onMore }: { onMore: () => void }) {
 
   const tabs: Tab[] = esClientePuro
     ? [
-        { label: 'Mi portal', icon: Globe, to: '/portal' },
-        { label: 'Vehículos', icon: Car, to: '/mi-carro' },
-        { label: 'Inicio', icon: Home, to: '/dashboard', end: true },
+        { label: 'Inicio', icon: Home, to: '/portal' },
+        { label: 'Mis vehículos', icon: Car, to: '/mi-carro' },
         { label: 'Más', icon: LayoutGrid, more: true },
       ]
     : tabsInternos.slice(0, 5);

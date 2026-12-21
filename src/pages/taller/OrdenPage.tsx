@@ -131,6 +131,45 @@ const draftItem = (tipo: 'MANO_OBRA' | 'REPUESTO' = 'MANO_OBRA'): ItemDraft => (
 
 const values = (form: HTMLFormElement) => Object.fromEntries(new FormData(form)) as Record<string, string>;
 
+function VehiculoCabeceraFoto({ ruta, alt }: { ruta?: string | null; alt: string }) {
+  const clean = ruta && ruta !== 'Desconocido' && ruta.trim() !== '' ? ruta.trim() : null;
+  const { urlFirmada, loading } = useArchivoPrivadoUrl(clean);
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [clean]);
+
+  if (!clean) {
+    return (
+      <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 shrink-0">
+        <Car size={24} aria-hidden="true" />
+      </div>
+    );
+  }
+
+  if (loading) {
+    return <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl skeleton-d shrink-0" aria-hidden="true" />;
+  }
+
+  if (!urlFirmada || imgError) {
+    return (
+      <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 shrink-0">
+        <Car size={24} aria-hidden="true" />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={urlFirmada}
+      alt={alt}
+      className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-cover border border-slate-200 dark:border-white/10 shrink-0"
+      onError={() => setImgError(true)}
+    />
+  );
+}
+
 function EvidenciaItem({ raw, idx }: { raw: string; idx: number }) {
   const { urlFirmada, urlDescarga, loading } = useArchivoPrivadoUrl(raw);
   const isPdf = raw.toLowerCase().split('?')[0].endsWith('.pdf');
@@ -307,6 +346,7 @@ export default function OrdenPage() {
   const [confirmDeleteBitacoraId, setConfirmDeleteBitacoraId] = useState<number | null>(null);
   const [tab, setTab] = useState<TabKey>('ingreso');
   const initialTabSet = useRef(false);
+  const tabsSectionRef = useRef<HTMLElement>(null);
 
   const [productos, setProductos] = useState<Producto[]>([]);
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
@@ -361,6 +401,8 @@ export default function OrdenPage() {
           setTab('ingreso');
         } else if (activeBudget?.estado === 'ENVIADO' && !isMecanico) {
           setTab('presupuesto');
+        } else if (!isAdmin && !isMecanico && data.danos.some(d => d.estado === 'PENDIENTE')) {
+          setTab('trabajo');
         } else {
           setTab('trabajo');
         }
@@ -372,7 +414,7 @@ export default function OrdenPage() {
     } finally {
       setLoading(false);
     }
-  }, [orderId, isMecanico]);
+  }, [orderId, isAdmin, isMecanico]);
 
   useEffect(() => {
     initialTabSet.current = false;
@@ -474,49 +516,66 @@ export default function OrdenPage() {
   const pagoLabel =
     r.estado_pago === 'PAGADO' ? 'Pagado' : r.estado_pago === 'PARCIAL' ? 'Abono parcial' : 'Pago pendiente';
 
-  /* Mensaje guía concreto para que el usuario siempre sepa qué sigue */
-  const guide: { text: string; actionLabel?: string; targetTab?: TabKey } | null = (() => {
-    if (closed) return null;
-    if (!receptionReady) {
-      return { text: 'Completa la recepción del vehículo (fotos y firma) para iniciar.', actionLabel: 'Ir a Ingreso', targetTab: 'ingreso' };
-    }
-    if (!hasDiag) {
-      return { text: 'Registra el diagnóstico inicial del vehículo.', actionLabel: 'Ir a Ingreso', targetTab: 'ingreso' };
-    }
-    if (budget?.estado === 'ENVIADO') {
-      return { text: 'El presupuesto está enviado y esperando aprobación del cliente.', actionLabel: 'Ver Presupuesto', targetTab: 'presupuesto' };
-    }
-    if (!approvedBudget && flow.bitacoras.length === 0) {
-      return {
-        text: 'Puedes anotar avances en Trabajo o cargar mano de obra y repuestos en Presupuesto (siempre editable antes del cobro).',
-        actionLabel: 'Ir a Presupuesto',
-        targetTab: 'presupuesto',
-      };
-    }
-    if (!approvedBudget) {
-      return { text: 'Registra y aprueba el detalle de mano de obra y repuestos (el stock de bodega se descuenta automáticamente).', actionLabel: 'Ir a Presupuesto', targetTab: 'presupuesto' };
-    }
-    if (flow.bitacoras.length === 0) {
-      return { text: 'Registra al menos un avance del trabajo realizado.', actionLabel: 'Ir a Trabajo', targetTab: 'trabajo' };
-    }
-    if (resumenCierre.tareas.abiertas > 0 && r.estado < 2) {
-      return {
-        text: `Hay ${resumenCierre.tareas.abiertas} tarea${resumenCierre.tareas.abiertas === 1 ? '' : 's'} pendiente${resumenCierre.tareas.abiertas === 1 ? '' : 's'} o en proceso. Complétala${resumenCierre.tareas.abiertas === 1 ? '' : 's'} o cancélala${resumenCierre.tareas.abiertas === 1 ? '' : 's'} antes del control de calidad.`,
-        actionLabel: 'Ir a Trabajo',
-        targetTab: 'trabajo',
-      };
-    }
-    if (r.estado < 2) {
-      return { text: 'Cuando termines la reparación, registra el control de calidad.', actionLabel: 'Ir a Cierre', targetTab: 'cierre' };
-    }
-    if (saldoPendiente > 0) {
-      return { text: `Orden lista para entrega. Falta cobrar ${fmtMoney(saldoPendiente)}.`, actionLabel: 'Ir a Cierre', targetTab: 'cierre' };
-    }
-    if (!flow.entrega) {
-      return { text: 'Pago completo. Registra la firma de entrega para cerrar la orden.', actionLabel: 'Ir a Cierre', targetTab: 'cierre' };
-    }
-    return null;
-  })();
+  /* Mensaje guía concreto para que el equipo siempre sepa qué sigue */
+  const guide: { text: string; actionLabel?: string; targetTab?: TabKey } | null = !staff
+    ? null
+    : (() => {
+        if (closed) return null;
+        if (!receptionReady) {
+          return { text: 'Completa la recepción del vehículo (fotos y firma) para iniciar.', actionLabel: 'Ir a Ingreso', targetTab: 'ingreso' };
+        }
+        if (!hasDiag) {
+          return { text: 'Registra el diagnóstico inicial del vehículo.', actionLabel: 'Ir a Ingreso', targetTab: 'ingreso' };
+        }
+        if (budget?.estado === 'ENVIADO') {
+          return { text: 'El presupuesto está enviado y esperando aprobación del cliente.', actionLabel: 'Ver Presupuesto', targetTab: 'presupuesto' };
+        }
+        if (!approvedBudget && flow.bitacoras.length === 0) {
+          return {
+            text: 'Puedes anotar avances en Trabajo o cargar mano de obra y repuestos en Presupuesto (siempre editable antes del cobro).',
+            actionLabel: 'Ir a Presupuesto',
+            targetTab: 'presupuesto',
+          };
+        }
+        if (!approvedBudget) {
+          return { text: 'Registra y aprueba el detalle de mano de obra y repuestos (el stock de bodega se descuenta automáticamente).', actionLabel: 'Ir a Presupuesto', targetTab: 'presupuesto' };
+        }
+        if (flow.bitacoras.length === 0) {
+          return { text: 'Registra al menos un avance del trabajo realizado.', actionLabel: 'Ir a Trabajo', targetTab: 'trabajo' };
+        }
+        if (resumenCierre.tareas.abiertas > 0 && r.estado < 2) {
+          return {
+            text: `Hay ${resumenCierre.tareas.abiertas} tarea${resumenCierre.tareas.abiertas === 1 ? '' : 's'} pendiente${resumenCierre.tareas.abiertas === 1 ? '' : 's'} o en proceso. Complétala${resumenCierre.tareas.abiertas === 1 ? '' : 's'} o cancélala${resumenCierre.tareas.abiertas === 1 ? '' : 's'} antes del control de calidad.`,
+            actionLabel: 'Ir a Trabajo',
+            targetTab: 'trabajo',
+          };
+        }
+        if (r.estado < 2) {
+          return { text: 'Cuando termines la reparación, registra el control de calidad.', actionLabel: 'Ir a Cierre', targetTab: 'cierre' };
+        }
+        if (saldoPendiente > 0) {
+          return { text: `Orden lista para entrega. Falta cobrar ${fmtMoney(saldoPendiente)}.`, actionLabel: 'Ir a Cierre', targetTab: 'cierre' };
+        }
+        if (!flow.entrega) {
+          return { text: 'Pago completo. Registra la firma de entrega para cerrar la orden.', actionLabel: 'Ir a Cierre', targetTab: 'cierre' };
+        }
+        return null;
+      })();
+
+  const presupuestoPendienteCliente = !staff && !closed && budget?.estado === 'ENVIADO';
+  const danosPendientesCliente = !staff && !closed ? flow.danos.filter(d => d.estado === 'PENDIENTE') : [];
+
+  const irAResponder = (target: TabKey) => {
+    setTab(target);
+    const reduceMotion =
+      typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    requestAnimationFrame(() => {
+      tabsSectionRef.current?.scrollIntoView({
+        behavior: reduceMotion ? 'auto' : 'smooth',
+        block: 'start',
+      });
+    });
+  };
 
   const agregarSugerenciaDiagnostico = (texto: string) => {
     setDiagObs(prev => {
@@ -755,17 +814,10 @@ export default function OrdenPage() {
       <section className="om-surface p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div className="flex items-start gap-3.5 min-w-0">
-            {r.ruta_imagen_vehiculo ? (
-              <img
-                src={r.ruta_imagen_vehiculo}
-                alt={`${r.marca_vehiculo} ${r.modelo_vehiculo}`}
-                className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-cover border border-slate-200 dark:border-white/10 shrink-0"
-              />
-            ) : (
-              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 shrink-0">
-                <Car size={24} aria-hidden="true" />
-              </div>
-            )}
+            <VehiculoCabeceraFoto
+              ruta={r.ruta_imagen_vehiculo}
+              alt={`${r.marca_vehiculo} ${r.modelo_vehiculo}`}
+            />
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white leading-tight">
@@ -855,6 +907,52 @@ export default function OrdenPage() {
         <div className="pt-1">
           <OrderProgressBar estado={r.estado} forClient={!staff} />
         </div>
+
+        {/* Aviso destacado para el cliente cuando requiere aprobar presupuesto o daño adicional */}
+        {!staff && !closed && (presupuestoPendienteCliente || danosPendientesCliente.length > 0) && (
+          <div
+            role="status"
+            className="rounded-xl border-2 border-[#C81E2B]/55 bg-[#FDF2F2] dark:bg-[#C81E2B]/15 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-start gap-2.5 min-w-0">
+              <AlertCircle size={18} className="text-[#C81E2B] dark:text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-sm font-bold text-slate-900 dark:text-white">
+                  {presupuestoPendienteCliente && danosPendientesCliente.length > 0
+                    ? 'Tienes un presupuesto y un daño adicional pendientes de tu respuesta'
+                    : presupuestoPendienteCliente
+                      ? 'Tienes un presupuesto esperando tu respuesta'
+                      : `Tienes ${danosPendientesCliente.length} ${danosPendientesCliente.length === 1 ? 'daño adicional pendiente' : 'daños adicionales pendientes'} de tu respuesta`}
+                </p>
+                <p className="text-xs text-slate-700 dark:text-slate-300">
+                  {presupuestoPendienteCliente
+                    ? 'Revisa el detalle y elige si apruebas o rechazas para que el taller pueda avanzar.'
+                    : 'El taller encontró un trabajo adicional y necesita tu aprobación para continuar.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {presupuestoPendienteCliente && (
+                <button
+                  type="button"
+                  onClick={() => irAResponder('presupuesto')}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-[#C81E2B] !text-white text-xs sm:text-sm font-bold hover:bg-[#A11520] transition-colors w-full sm:w-auto"
+                >
+                  Responder presupuesto <ArrowRight size={15} aria-hidden="true" />
+                </button>
+              )}
+              {danosPendientesCliente.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => irAResponder('trabajo')}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-[#C81E2B] !text-white text-xs sm:text-sm font-bold hover:bg-[#A11520] transition-colors w-full sm:w-auto"
+                >
+                  Responder daño adicional <ArrowRight size={15} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Siguiente paso claro */}
         {guide && (
@@ -1058,7 +1156,7 @@ export default function OrdenPage() {
       )}
 
       {/* 4 fases conectadas al contenedor inferior */}
-      <section className="space-y-0">
+      <section ref={tabsSectionRef} className="space-y-0">
         <nav
           className="grid grid-cols-4 gap-1 sm:gap-1.5 items-end px-0.5 relative z-10"
           aria-label="Fases de la orden"

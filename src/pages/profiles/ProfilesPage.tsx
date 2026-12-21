@@ -15,6 +15,7 @@ import { usuariosApi, rolesApi, carrosApi, authApi } from "../../lib/api";
 import { useTheme } from "../../lib/theme";
 import { useToast } from "../../components/ui/Toast";
 import { useAuth } from "../../contexts/AuthContext";
+import { ArchivoPrivadoImg } from "../../components/ui/ArchivoPrivadoImg";
 import { initials, extractCedula, extractPhone, getErrorMsg } from "../../lib/utils";
 import { matchesSearch } from "../../lib/search";
 import {
@@ -1336,7 +1337,16 @@ export default function ProfilesPage() {
                         className="w-full flex items-center gap-3 p-3 rounded-xl text-left transition-all duration-150 om-surface-alt hover:border-blue-500/40 hover:bg-blue-500/5"
                       >
                         {m.ruta_imagen_vehiculo && m.ruta_imagen_vehiculo !== "Desconocido" ? (
-                          <img src={m.ruta_imagen_vehiculo} alt={m.placa} className="w-11 h-11 rounded-lg object-cover shrink-0" />
+                          <ArchivoPrivadoImg
+                            src={m.ruta_imagen_vehiculo}
+                            alt={m.placa}
+                            className="w-11 h-11 rounded-lg object-cover shrink-0"
+                            fallback={(
+                              <div className="w-11 h-11 rounded-lg flex items-center justify-center shrink-0 om-surface-alt">
+                                <Car size={18} className="text-slate-500 dark:text-slate-400" />
+                              </div>
+                            )}
+                          />
                         ) : (
                           <div className="w-11 h-11 rounded-lg flex items-center justify-center shrink-0 om-surface-alt">
                             <Car size={18} className="text-slate-500 dark:text-slate-400" />

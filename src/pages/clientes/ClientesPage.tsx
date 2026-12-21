@@ -15,6 +15,7 @@ import {
 } from '../../lib/api';
 import { useToast } from '../../components/ui/Toast';
 import { useAuth } from '../../contexts/AuthContext';
+import { ArchivoPrivadoImg } from '../../components/ui/ArchivoPrivadoImg';
 import { fmtDate, fmtMoney, extractPhone, extractCedula, initials, toIsoStr, getErrorMsg } from '../../lib/utils';
 import {
   evaluarContrasenaFuerte,
@@ -381,8 +382,17 @@ function HistoryPanel({ client, regs, carros, facturas, canEdit, onBack, onEdit 
                   <div className="h-[2px] bg-gradient-to-r from-blue-500/50 to-transparent" />
                   <div className="p-4 flex gap-4">
                     {imagenCarro(m) ? (
-                      <img src={imagenCarro(m)!} alt={m.placa}
-                        className="w-20 h-16 rounded-xl object-cover shrink-0 border border-white/[0.08]" />
+                      <ArchivoPrivadoImg
+                        src={imagenCarro(m)}
+                        alt={m.placa}
+                        className="w-20 h-16 rounded-xl object-cover shrink-0 border border-white/[0.08]"
+                        fallback={(
+                          <div className="w-20 h-16 rounded-xl shrink-0 flex items-center justify-center"
+                            style={{ background: 'rgba(59,130,246,0.08)', border: '1px solid rgba(59,130,246,0.15)' }}>
+                            <Car size={22} style={{ color: '#3B82F6' }} />
+                          </div>
+                        )}
+                      />
                     ) : (
                       <div className="w-20 h-16 rounded-xl shrink-0 flex items-center justify-center"
                         style={{ background: 'rgba(59,130,246,0.08)', border: '1px solid rgba(59,130,246,0.15)' }}>
