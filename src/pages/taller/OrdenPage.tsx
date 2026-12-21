@@ -173,13 +173,50 @@ function Card({
   title,
   subtitle,
   action,
+  collapsible = false,
+  defaultOpen = true,
   children,
 }: {
   title: string;
   subtitle?: string;
   action?: React.ReactNode;
+  collapsible?: boolean;
+  defaultOpen?: boolean;
   children: React.ReactNode;
 }) {
+  const [open, setOpen] = useState(defaultOpen);
+
+  if (collapsible) {
+    return (
+      <section className="gm-card-d rounded-2xl overflow-hidden">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(v => !v)}
+          className="w-full flex items-center justify-between gap-2 p-4 sm:p-5 min-h-[54px] text-left hover:bg-slate-50/80 dark:hover:bg-white/[0.02] transition-colors"
+        >
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-bold tracking-tight">{title}</h2>
+            {subtitle && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">{subtitle}</p>}
+          </div>
+          <span className="flex items-center gap-2 shrink-0">
+            {action}
+            <ChevronDown
+              size={16}
+              aria-hidden="true"
+              className={`text-slate-400 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+            />
+          </span>
+        </button>
+        {open && (
+          <div className="px-4 pb-4 sm:px-5 sm:pb-5 pt-3 border-t border-slate-200/70 dark:border-white/10 space-y-4">
+            {children}
+          </div>
+        )}
+      </section>
+    );
+  }
+
   return (
     <section className="gm-card-d rounded-2xl p-4 sm:p-5 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -2331,6 +2368,8 @@ export default function OrdenPage() {
 
           {/* 1. Control de calidad */}
           <Card
+            collapsible
+            defaultOpen={canWork && !qualityPassed && resumenCierre.puedeGuardarCalidad}
             title="1. Control de calidad"
             subtitle="Revisión final antes de pasar la orden a cobro y entrega."
             action={
@@ -2424,8 +2463,10 @@ export default function OrdenPage() {
 
           {/* 2. Cobro directo en 1 paso */}
           <Card
+            collapsible
+            defaultOpen={isAdmin && !closed && r.estado === 2 && saldoPendiente > 0}
             title="2. Cobro"
-            subtitle="Registra abonos o el pago total. El sistema prepara la liquidación automáticamente."
+            subtitle={`Total ${fmtMoney(r.costo_total)} · Cobrado ${fmtMoney(r.monto_pagado ?? 0)}`}
             action={<Badge variant={pagoBadgeVariant}>{pagoLabel}</Badge>}
           >
             <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-2 text-center text-xs">
@@ -2444,11 +2485,14 @@ export default function OrdenPage() {
             </div>
 
             {desgloseCobro.lineas.length > 0 && (
-              <div className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] px-3 py-2.5 space-y-2 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-1.5 border-b border-slate-200/70 dark:border-white/10">
+              <details className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] text-xs group/desglose">
+                <summary className="flex items-center justify-between gap-2 px-3 py-2.5 min-h-[44px] cursor-pointer select-none list-none">
                   <span className="font-bold uppercase tracking-wider text-[11px] text-slate-600 dark:text-slate-300">
-                    Desglose de costos
+                    Desglose de costos ({desgloseCobro.lineas.length})
                   </span>
+                  <ChevronDown size={15} className="text-slate-400 transition-transform group-open/desglose:rotate-180 shrink-0" />
+                </summary>
+                <div className="px-3 pb-3 pt-2 border-t border-slate-200/70 dark:border-white/10 space-y-2">
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                     {desgloseCobro.subtotalManoObra > 0 && (
                       <span>Mano de obra: <strong className="text-slate-700 dark:text-slate-200">{fmtMoney(desgloseCobro.subtotalManoObra)}</strong></span>
@@ -2460,29 +2504,29 @@ export default function OrdenPage() {
                       <span>Adicionales: <strong className="text-slate-700 dark:text-slate-200">{fmtMoney(desgloseCobro.subtotalDanos)}</strong></span>
                     )}
                   </div>
+                  <ul className="space-y-1">
+                    {desgloseCobro.lineas.map(linea => (
+                      <li key={linea.key} className="flex items-start justify-between gap-2 text-slate-700 dark:text-slate-200">
+                        <span className="min-w-0 break-words">
+                          {linea.descripcion}
+                          {linea.cantidad != null && linea.precioUnitario != null && (
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {' '}({linea.cantidad} × {fmtMoney(linea.precioUnitario)})
+                            </span>
+                          )}
+                        </span>
+                        <span className="shrink-0 font-semibold tabular-nums">{fmtMoney(linea.subtotal)}</span>
+                      </li>
+                    ))}
+                    {desgloseCobro.descuento > 0 && (
+                      <li className="flex items-center justify-between gap-2 text-emerald-700 dark:text-emerald-300">
+                        <span>Descuento aplicado</span>
+                        <span className="shrink-0 font-semibold tabular-nums">−{fmtMoney(desgloseCobro.descuento)}</span>
+                      </li>
+                    )}
+                  </ul>
                 </div>
-                <ul className="space-y-1">
-                  {desgloseCobro.lineas.map(linea => (
-                    <li key={linea.key} className="flex items-center justify-between gap-2 text-slate-700 dark:text-slate-200">
-                      <span className="min-w-0 truncate">
-                        {linea.descripcion}
-                        {linea.cantidad != null && linea.precioUnitario != null && (
-                          <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                            {' '}({linea.cantidad} × {fmtMoney(linea.precioUnitario)})
-                          </span>
-                        )}
-                      </span>
-                      <span className="shrink-0 font-semibold tabular-nums">{fmtMoney(linea.subtotal)}</span>
-                    </li>
-                  ))}
-                  {desgloseCobro.descuento > 0 && (
-                    <li className="flex items-center justify-between gap-2 text-emerald-700 dark:text-emerald-300">
-                      <span>Descuento aplicado</span>
-                      <span className="shrink-0 font-semibold tabular-nums">−{fmtMoney(desgloseCobro.descuento)}</span>
-                    </li>
-                  )}
-                </ul>
-              </div>
+              </details>
             )}
 
             {!!r.pagos?.length && (
@@ -2567,8 +2611,10 @@ export default function OrdenPage() {
 
           {/* 3. Entrega del vehículo */}
           <Card
+            collapsible
+            defaultOpen={isAdmin && r.estado === 2 && saldoPendiente <= 0 && !flow.entrega}
             title="3. Entrega del vehículo"
-            subtitle="Se habilita cuando la orden pasa calidad y el pago está completo."
+            subtitle={flow.entrega ? `Recibió: ${flow.entrega.persona_recibe} · ${fmtDate(flow.entrega.fecha_entrega)}` : 'Se habilita cuando la orden pasa calidad y el pago está completo.'}
             action={flow.entrega ? <Badge variant="success">Entregado</Badge> : undefined}
           >
             {flow.entrega ? (
