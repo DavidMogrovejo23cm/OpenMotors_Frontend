@@ -772,6 +772,7 @@ export default function HerramientasPage() {
                   type="button"
                   disabled={busy}
                   onClick={() => {
+                    if (!window.confirm('¿Quitar la foto?')) return;
                     uploadTokenRef.current += 1;
                     setRutaImagen('');
                     setFotoError('');

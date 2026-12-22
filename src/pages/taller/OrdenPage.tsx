@@ -1,3 +1,4 @@
+import { useMobile } from '../../hooks/useMobile';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -212,6 +213,7 @@ function Card({
   title,
   subtitle,
   action,
+  keepMounted = false,
   collapsible = false,
   defaultOpen = true,
   children,
@@ -219,6 +221,7 @@ function Card({
   title: string;
   subtitle?: string;
   action?: React.ReactNode;
+  keepMounted?: boolean;
   collapsible?: boolean;
   defaultOpen?: boolean;
   children: React.ReactNode;
@@ -266,8 +269,8 @@ function Card({
             </div>
           )}
         </div>
-        {open && (
-          <div className="px-4 pb-4 sm:px-5 sm:pb-5 pt-3 border-t border-slate-200/70 dark:border-white/10 space-y-4">
+        {(open || keepMounted) && (
+          <div hidden={!open} className="px-4 pb-4 sm:px-5 sm:pb-5 pt-3 border-t border-slate-200/70 dark:border-white/10 space-y-4">
             {children}
           </div>
         )}
@@ -335,6 +338,11 @@ export default function OrdenPage() {
   const { user, isAdmin, isMecanico } = useAuth();
   const toast = useToast();
 
+  const mobile = useMobile();
+  const [editLog, setEditLog] = useState<number | null>(null);
+  const [editReception, setEditReception] = useState(false);
+  const taskForm = useRef<HTMLFormElement>(null);
+  const [editId, setEditId] = useState<number | null>(null);
   const [repuestosModal, setRepuestosModal] = useState<'agregar' | 'salida' | 'devolucion' | null>(null);
   const [flow, setFlow] = useState<Flujo | null>(null);
   const [error, setError] = useState('');
@@ -779,6 +787,577 @@ export default function OrdenPage() {
     }
   };
 
+  const editing = flow.trabajos?.find(t => t.id_trabajo === editId);
+  const complete = [
+    !!flow.trabajos?.length && !tareasPendientesCount,
+    !!flow.danos.length && !flow.danos.some(d => d.estado === 'PENDIENTE'),
+    !!flow.repuestos_consumidos?.length && !pendientesPorConsumir,
+    !!flow.recomendaciones?.length,
+    !!flow.bitacoras.length,
+  ];
+  const firstPending = complete.indexOf(false) + 1;
+  const status = (step: number) =>
+    (complete[step - 1] ? 'Completado' : 'Pendiente') + (step < 5 ? ' · Opcional' : '');
+
+  const tasks = tab === 'trabajo' && (
+    <Card
+      key={mobile ? "tasks" : "tasks-" + tareasDefaultOpen}
+      collapsible
+      keepMounted={mobile}
+      defaultOpen={mobile ? firstPending === 1 : tareasDefaultOpen}
+      title={mobile ? '1. Lista de tareas' : 'Lista de tareas'}
+      subtitle={mobile ? status(1) : "Opcional: divide el trabajo en tareas puntuales para seguir el avance."}
+      action={
+        mobile ? undefined : tareasPendientesCount > 0 ? (
+          <Badge variant="warning">{tareasPendientesCount} pend.</Badge>
+        ) : flow.trabajos?.length ? (
+          <Badge variant="success">{flow.trabajos.length} listas</Badge>
+        ) : undefined
+      }
+    >
+      {!flow.trabajos?.length && <p className="text-sm opacity-60">Sin tareas registradas.</p>}
+      {flow.trabajos?.map(t => (
+        <div
+          key={t.id_trabajo}
+          className="border border-slate-200 dark:border-white/10 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-sm"
+        >
+          <div className="min-w-0">
+            <strong>{t.titulo}</strong>{' '}
+            <span className="text-xs opacity-60">
+              ({t.tipo}
+              {t.horas_estimadas != null ? ` · ${t.horas_estimadas} h` : ''})
+            </span>
+            {t.descripcion && <p className="text-xs opacity-70 mt-0.5">{t.descripcion}</p>}
+          </div>
+          <div className={mobile ? "task-actions" : "flex items-center gap-2 shrink-0"}>
+            {canWork ? (
+              <label className={mobile ? "col-span-2" : "contents"}>
+              {mobile && "Estado"}
+              <select
+                className="gm-input-d text-xs min-h-[44px] sm:min-h-[40px]"
+                aria-label="Estado de la tarea" value={t.estado}
+                onChange={e =>
+                  run(() => tallerApi.actualizarTrabajo(orderId, t.id_trabajo, { estado: e.target.value }), 'Estado actualizado')
+                }
+              >
+                <option value="PENDIENTE">Pendiente</option>
+                <option value="EN_PROCESO">En proceso</option>
+                <option value="COMPLETADO">Completado</option>
+                <option value="CANCELADO">Cancelado</option>
+              </select>
+              </label>
+            ) : (
+              <span className="text-xs font-bold">{t.estado}</span>
+            )}
+            {mobile && canWork && (
+              <button className="om-edit" type="button" onClick={() => {
+                setEditId(t.id_trabajo);
+                requestAnimationFrame(() => taskForm.current?.querySelector('input')?.focus());
+              }}><Pencil size={16} /> Editar</button>
+            )}
+            {canWork && (
+              <button
+                type="button"
+                className="om-remove inline-flex items-center justify-center min-h-[44px] sm:min-h-[40px] px-3 text-xs text-red-600 dark:text-red-400 font-semibold rounded-lg hover:bg-red-500/10"
+                onClick={() => {
+                  if (window.confirm('¿Quitar la tarea «' + t.titulo + '»?')) {
+                    run(() => tallerApi.eliminarTrabajo(orderId, t.id_trabajo), 'Tarea eliminada')
+                      .then(ok => { if (ok && editId === t.id_trabajo) setEditId(null); });
+                  }
+                }}
+              >
+                {mobile && <Trash2 size={16} />} Quitar
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
+
+      {canWork && (
+        <form id="work-task" ref={taskForm} key={editing?.id_trabajo ?? "new"}
+          className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end pt-3 border-t border-slate-200/70 dark:border-white/10"
+          onSubmit={e => {
+            e.preventDefault();
+            const form = e.currentTarget;
+            const v = values(form);
+            const horas = parseHorasEstimadas(v.horas);
+            if (!horas.ok) {
+              toast.error(horas.error || 'Las horas estimadas deben ser mayores a 0');
+              return;
+            }
+            const payload = {
+              titulo: v.titulo,
+              descripcion: editing ? v.descripcion : v.descripcion || null,
+              tipo: v.tipo,
+              horas_estimadas: horas.value,
+            };
+            run(
+              () => editing
+                ? tallerApi.actualizarTrabajo(orderId, editing.id_trabajo, payload)
+                : tallerApi.crearTrabajo(orderId, payload),
+              editing ? 'Tarea actualizada' : 'Tarea agregada',
+            ).then(ok => {
+              if (ok) { form.reset(); setEditId(null); }
+            });
+          }}
+        >
+          <Field name="titulo" defaultValue={editing?.titulo} label="Tarea" placeholder="Ej. Revisar frenos traseros" required />
+          <Field name="descripcion" defaultValue={editing?.descripcion ?? ""} label="Detalle (opcional)" />
+          <label className="text-sm font-medium block min-w-0">
+            Tipo
+            <select name="tipo" defaultValue={editing?.tipo} className="gm-input-d block w-full mt-1 min-h-[44px]">
+              <option value="SOLICITADO">Solicitado</option>
+              <option value="ADICIONAL">Adicional</option>
+              <option value="DIAGNOSTICO">Diagnóstico</option>
+            </select>
+          </label>
+          <div className="flex gap-2 items-end">
+            <div className="flex-1 min-w-0">
+              <Field name="horas" defaultValue={editing?.horas_estimadas ?? ""} required={editing?.horas_estimadas != null} label="Horas" type="number" min={0.01} step="any" placeholder="Ej. 0.30, 1" />
+            </div>
+            <Button type="submit" loading={busy} className="min-h-[44px] shrink-0">
+              {editing ? "Guardar cambios" : "Agregar"}
+            </Button>
+          </div>
+          {editing && <button type="button" onClick={() => setEditId(null)}>Cancelar</button>}
+        </form>
+      )}
+    </Card>
+  );
+
+  const damage = tab === 'trabajo' && (
+    <details className="gm-card-d rounded-2xl overflow-hidden group" open={mobile ? firstPending === 2 : flow.danos.length > 0}>
+      <summary className="flex items-center justify-between px-4 py-3.5 text-sm font-bold cursor-pointer select-none list-none">
+        <span>{mobile && '2. '}Daños adicionales detectados ({flow.danos.length}){mobile && <small className="block font-normal mt-1">{status(2)}</small>}</span>
+        <ChevronDown size={16} className="transition-transform group-open:rotate-180 opacity-60" />
+      </summary>
+      <div className="px-4 pb-4 pt-2 space-y-3 border-t border-slate-200/70 dark:border-white/10">
+        {!flow.danos.length && (
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Si durante la reparación aparece un daño oculto que requiere aprobación del cliente con foto, repórtalo aquí.
+          </p>
+        )}
+        {flow.danos.map(d => (
+          <article key={d.id_dano} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 space-y-2 text-sm">
+            <p>
+              <strong>{d.descripcion}</strong> · {fmtMoney(d.costo_estimado)} · {d.estado}
+            </p>
+            <ImageList data={d.fotos_evidencia} />
+            {canAnswer && d.estado === 'PENDIENTE' && !closed && (
+              <div className="flex gap-2">
+                <Button disabled={busy} className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[40px]" onClick={() => run(() => tallerApi.decidirDano(d.id_dano, true), 'Daño aprobado')}>
+                  Aprobar
+                </Button>
+                <Button variant="secondary" disabled={busy} className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[40px]" onClick={() => run(() => tallerApi.decidirDano(d.id_dano, false), 'Daño rechazado')}>
+                  Rechazar
+                </Button>
+              </div>
+            )}
+          </article>
+        ))}
+
+        {mobile && canWork && !approvedBudget && (
+          <p className="text-sm">Para reportar un daño, primero se necesita un presupuesto aprobado.</p>
+        )}
+        {canWork && approvedBudget && (
+          <form
+            className="space-y-3 pt-2 border-t border-slate-200/70 dark:border-white/10"
+            onSubmit={e => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              const v = values(form);
+              run(
+                () =>
+                  tallerApi.dano({
+                    id_registro: orderId,
+                    descripcion: v.descripcion,
+                    costo_estimado: Number(v.costo),
+                    id_producto: v.producto ? Number(v.producto) : null,
+                    fotos_evidencia: danoFoto || null,
+                  }),
+                'Daño reportado',
+              ).then(ok => {
+                if (ok) {
+                  form.reset();
+                  setDanoFoto('');
+                }
+              });
+            }}
+          >
+            <Field name="descripcion" label="Daño detectado" required />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field name="costo" label="Costo adicional" type="number" min={0} step={0.01} defaultValue={0} />
+              <label className="text-sm font-medium block min-w-0">
+                Repuesto (opcional)
+                <select name="producto" className="gm-input-d block w-full mt-1 min-h-[44px]">
+                  <option value="">No aplica</option>
+                  {productos.map(p => (
+                    <option key={p.id_producto} value={p.id_producto}>
+                      {p.nombre}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <Foto
+              label="Foto del daño"
+              endpoint="/reparaciones/fotos?tipo=dano"
+              value={danoFoto}
+              onChange={setDanoFoto}
+              disabled={busy}
+            />
+            <Button type="submit" loading={busy} className="w-full sm:w-auto min-h-[44px]">
+              Reportar daño
+            </Button>
+          </form>
+        )}
+      </div>
+    </details>
+  );
+
+  const parts = tab === 'trabajo' && (
+    <Card
+      key={mobile ? "parts" : "parts-" + repuestosDefaultOpen}
+      collapsible
+      keepMounted={mobile}
+      defaultOpen={mobile ? firstPending === 3 : repuestosDefaultOpen}
+      title={mobile ? '3. Repuestos usados' : 'Repuestos del trabajo'}
+      subtitle={mobile ? status(3) : "Agrega, retira o devuelve repuestos aquí. El presupuesto se actualiza automáticamente."}
+      action={
+        isAdmin && r.estado < 2 && !hasPayments && receptionReady && hasDiag && (!mobile || approvedBudget) ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            icon={<Pencil size={14} />}
+            onClick={() => setRepuestosModal('agregar')}
+          >
+            Agregar repuestos
+          </Button>
+        ) : undefined
+      }
+    >
+      {!approvedBudget && (
+        <div className="rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+          <span className="flex items-center gap-2">
+            <AlertCircle size={15} className="shrink-0" />
+            Usa «Agregar repuestos» para registrar y utilizar unidades nuevas con su aprobación y cargo en el presupuesto.
+          </span>
+          {isAdmin && r.estado < 2 && !hasPayments && receptionReady && hasDiag && (
+            <button
+              type="button"
+              onClick={() => setRepuestosModal('agregar')}
+              className="inline-flex items-center min-h-[44px] sm:min-h-[40px] px-2 font-bold underline shrink-0"
+            >
+              {mobile ? "Agregar repuestos" : "Agregar ahora"}
+            </button>
+          )}
+        </div>
+      )}
+
+      {consume && !closed && (
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
+          {approvedBudget && pendientesPorConsumir > 0 && (
+            <Button
+              loading={busy}
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px]"
+              onClick={() => run(() => tallerApi.reservar(budget!.id_presupuesto), 'Repuestos reservados')}
+            >
+              Reservar repuestos pendientes ({pendientesPorConsumir})
+            </Button>
+          )}
+          {isAdmin && approvedBudget && pendientesPorConsumir > 0 && (
+            <button type="button" disabled={busy}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-400 text-xs font-bold hover:bg-orange-500/20"
+              onClick={() => setRepuestosModal('salida')}
+            >
+              <ScanBarcode size={15} /> Escanear salida
+            </button>
+          )}
+          {isAdmin && (
+            <button type="button" disabled={busy || hasPayments}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-400 text-xs font-bold hover:bg-sky-500/20"
+              onClick={() => setRepuestosModal('devolucion')}
+            >
+              <RotateCcw size={14} /> Devolver a bodega
+            </button>
+          )}
+        </div>
+      )}
+
+      {approvedBudget && pendientesPorConsumir === 0 && !!flow.repuestos_consumidos?.length && (
+        <div className="rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200">
+          Los repuestos aprobados ya fueron descontados automáticamente del inventario.
+        </div>
+      )}
+
+      {!flow.reservas.length && !flow.repuestos_consumidos?.length && (
+        <p className="text-sm opacity-60">Aún no hay repuestos reservados ni retirados para esta orden.</p>
+      )}
+
+      {flow.reservas.map(res => (
+        <div
+          key={res.id_reserva}
+          className="border border-slate-200 dark:border-white/10 rounded-xl p-3 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2.5"
+        >
+          <p className="text-sm">
+            <strong>{res.producto_nombre || res.nombre_producto || `Producto #${res.id_producto}`}</strong> · {res.cantidad} u. ·{' '}
+            <span className="font-semibold">
+              {res.estado === 'RESERVADO' ? 'Reservado' : res.estado === 'RETIRADO' ? 'Retirado' : 'Liberado'}
+            </span>
+          </p>
+          {res.estado === 'RESERVADO' && !closed && (
+            <div className="flex flex-wrap gap-2">
+              {consume && (
+                <Button
+                  disabled={busy}
+                  className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[40px]"
+                  onClick={() => run(() => tallerApi.retirar(res.id_reserva), 'Repuesto retirado')}
+                >
+                  Retirar de bodega
+                </Button>
+              )}
+              {isAdmin && (
+                <Button
+                  variant="secondary"
+                  disabled={busy}
+                  className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[40px]"
+                  onClick={() => run(() => tallerApi.liberar(res.id_reserva), 'Reserva liberada')}
+                >
+                  Liberar
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      ))}
+
+      {!!flow.repuestos_consumidos?.length && (
+        <div className="border-t border-slate-200/70 dark:border-white/10 pt-3 space-y-1.5">
+          <p className="text-xs font-bold uppercase opacity-60">Retirados en esta orden</p>
+          {flow.repuestos_consumidos.map(rc => (
+            <div key={rc.id_producto} className="flex justify-between text-sm">
+              <span>
+                {rc.nombre} ({rc.cantidad_consumida} {rc.unidad_medida ?? 'u.'})
+              </span>
+              <strong>{fmtMoney(rc.subtotal_estimado)}</strong>
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+
+  const recommendations = tab === 'trabajo' && (
+    <details className="gm-card-d rounded-2xl overflow-hidden group" open={mobile ? firstPending === 4 : (flow.recomendaciones?.length ?? 0) > 0}>
+      <summary className="flex items-center justify-between px-4 py-3.5 text-sm font-bold cursor-pointer select-none list-none">
+        <span>{mobile && '4. '}Recomendaciones para el cliente ({flow.recomendaciones?.length ?? 0}){mobile && <small className="block font-normal mt-1">{status(4)}</small>}</span>
+        <ChevronDown size={16} className="transition-transform group-open:rotate-180 opacity-60" />
+      </summary>
+      <div className="px-4 pb-4 pt-2 space-y-3 border-t border-slate-200/70 dark:border-white/10">
+        {!flow.recomendaciones?.length && <p className="text-xs opacity-60">Sin recomendaciones registradas.</p>}
+        {flow.recomendaciones?.map(recItem => (
+          <div key={recItem.id_recomendacion} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 text-sm flex flex-wrap items-start gap-2">
+            <Badge
+              variant={
+                recItem.prioridad === 'URGENTE'
+                  ? 'danger'
+                  : recItem.prioridad === 'PREVENTIVA'
+                    ? 'warning'
+                    : 'info'
+              }
+              className="text-[10px] shrink-0"
+            >
+              {recItem.prioridad}
+            </Badge>
+            <span className="min-w-0 flex-1">{recItem.descripcion}</span>
+          </div>
+        ))}
+        {canWork && (
+          <form
+            className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end pt-2 border-t border-slate-200/70 dark:border-white/10"
+            onSubmit={e => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              const v = values(form);
+              run(
+                () =>
+                  tallerApi.crearRecomendacion(orderId, {
+                    prioridad: v.prioridad as 'INFORMATIVA' | 'PREVENTIVA' | 'URGENTE',
+                    descripcion: v.descripcion,
+                  }),
+                'Recomendación guardada',
+              ).then(ok => {
+                if (ok) form.reset();
+              });
+            }}
+          >
+            <label className="text-sm font-medium block min-w-0">
+              Prioridad
+              <select name="prioridad" className="gm-input-d block w-full mt-1 min-h-[44px]">
+                <option value="PREVENTIVA">Preventiva</option>
+                <option value="URGENTE">Urgente</option>
+                <option value="INFORMATIVA">Informativa</option>
+              </select>
+            </label>
+            <div className="sm:col-span-2">
+              <Field name="descripcion" label="Detalle" required />
+            </div>
+            <Button type="submit" loading={busy} className="w-full sm:w-auto min-h-[44px]">
+              Guardar
+            </Button>
+          </form>
+        )}
+      </div>
+    </details>
+  );
+
+  const logs = tab === 'trabajo' && (
+    <Card
+      collapsible={mobile}
+      keepMounted={mobile}
+      defaultOpen={!mobile || firstPending === 5}
+      title={mobile ? '5. Avances del trabajo' : 'Avances del trabajo'}
+      subtitle={mobile ? status(5) : "Registra lo que vas haciendo, horas trabajadas y fotos de evidencia (no hace falta cerrar el presupuesto antes)."}
+    >
+      {!flow.bitacoras.length && <p className="text-sm opacity-60">Todavía no hay avances registrados.</p>}
+      {flow.bitacoras.map(log => {
+        const puedeEliminarAvance = canWork && (isAdmin || log.id_mecanico === user?.id_usuario);
+        const confirmando = confirmDeleteBitacoraId === log.id_bitacora;
+        return (
+          <article key={log.id_bitacora} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 space-y-2 text-sm">
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-xs opacity-65">
+                {fmtDate(log.fecha)} · {log.horas_trabajadas} h
+                {log.nombre_mecanico ? ` · ${log.nombre_mecanico}` : ''}
+              </p>
+              {mobile && puedeEliminarAvance && !confirmando && editLog !== log.id_bitacora && (
+                <Button variant="secondary" size="sm" onClick={() => setEditLog(log.id_bitacora)}>Editar</Button>
+              )}
+              {puedeEliminarAvance && !confirmando && (!mobile || editLog !== log.id_bitacora) && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setConfirmDeleteBitacoraId(log.id_bitacora)}
+                  title="Eliminar avance"
+                  aria-label="Eliminar avance"
+                  className="text-slate-400 hover:text-red-600 dark:hover:text-red-400 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:p-1 sm:-m-1 inline-flex items-center justify-center rounded transition-colors shrink-0"
+                >
+                  <Trash2 size={14} />
+                </button>
+              )}
+            </div>
+            {mobile && puedeEliminarAvance && !confirmando && editLog === log.id_bitacora ? (
+              <form className="grid gap-3" onSubmit={e => {
+                e.preventDefault();
+                const v = values(e.currentTarget);
+                const hours = parseHorasRequeridas(v.horas);
+                if (!hours.ok || hours.value === null) {
+                  toast.error(hours.error || 'Revisa las horas trabajadas');
+                  return;
+                }
+                run(() => tallerApi.editarBitacora(log.id_bitacora, {
+                  descripcion_trabajo: v.descripcion,
+                  horas_trabajadas: hours.value,
+                }), 'Avance actualizado').then(ok => { if (ok) setEditLog(null); });
+              }}>
+                <Field name="descripcion" label="Trabajo realizado" required defaultValue={log.descripcion_trabajo} />
+                <Field name="horas" label="Horas trabajadas" required type="number" min={0.01} step="any" defaultValue={log.horas_trabajadas} />
+                <Button loading={busy} type="submit">Guardar cambios</Button>
+                <button type="button" onClick={() => setEditLog(null)}>Cancelar</button>
+              </form>
+            ) : (
+              <p>{log.descripcion_trabajo}</p>
+            )}
+            <ImageList data={log.fotos_evidencia} />
+            {puedeEliminarAvance && confirmando && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-xs">
+                <span className="text-slate-600 dark:text-slate-300">¿Eliminar este avance?</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setConfirmDeleteBitacoraId(null)}
+                    className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1 rounded-lg border border-slate-200 dark:border-white/15 text-slate-600 dark:text-slate-300 font-semibold"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      run(() => tallerApi.eliminarBitacora(log.id_bitacora), 'Avance eliminado').then(ok => {
+                        if (ok) setConfirmDeleteBitacoraId(null);
+                      });
+                    }}
+                    className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1 rounded-lg bg-red-600 text-white font-semibold hover:bg-red-700"
+                  >
+                    Eliminar
+                  </button>
+                </div>
+              </div>
+            )}
+          </article>
+        );
+      })}
+
+      {canWork && receptionReady && hasDiag && (
+        <form
+          className="space-y-3 pt-2 border-t border-slate-200/70 dark:border-white/10"
+          onSubmit={e => {
+            e.preventDefault();
+            const form = e.currentTarget;
+            const v = values(form);
+            const horas = parseHorasRequeridas(v.horas);
+            if (!horas.ok || horas.value === null) {
+              toast.error(horas.error || 'Las horas trabajadas deben ser mayores a 0');
+              return;
+            }
+            run(
+              () =>
+                tallerApi.bitacora({
+                  id_registro: orderId,
+                  descripcion_trabajo: v.descripcion,
+                  horas_trabajadas: horas.value,
+                  fotos_evidencia: trabajoFoto || null,
+                }),
+              'Avance guardado',
+            ).then(ok => {
+              if (ok) {
+                form.reset();
+                setTrabajoFoto('');
+              }
+            });
+          }}
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2">
+              <Field name="descripcion" label="¿Qué trabajo se realizó?" placeholder="Ej. Cambio de pastillas delanteras y purgado" required />
+            </div>
+            <Field name="horas" label="Horas" type="number" min={0.01} step="any" placeholder="Ej. 0.30, 1, 2" required defaultValue={1} />
+          </div>
+          <Foto
+            label="Foto del trabajo (opcional)"
+            endpoint="/reparaciones/fotos?tipo=avance"
+            value={trabajoFoto}
+            onChange={setTrabajoFoto}
+            disabled={busy}
+          />
+          <Button type="submit" loading={busy} className="w-full sm:w-auto min-h-[44px]">
+            Guardar avance
+          </Button>
+        </form>
+      )}
+    </Card>
+  );
+
+  const oil = tab === 'trabajo' && (
+    <MantenimientoPredictivoSimple idVehiculo={r.id_vehiculo} placa={r.placa}
+      kmActual={rec?.kilometraje ?? r.kilometraje ?? 0} idRegistro={orderId}
+      canEditAceite={canWork} cambioSolicitado={flow.cambio_aceite_solicitado}
+      cambioRegistrado={flow.cambio_aceite_registrado} onAceiteSaved={load} />
+  );
+
   return (
     <div className="space-y-5 pb-10">
       {repuestosModal && (
@@ -1158,7 +1737,7 @@ export default function OrdenPage() {
       {/* 4 fases conectadas al contenedor inferior */}
       <section ref={tabsSectionRef} className="space-y-0">
         <nav
-          className="grid grid-cols-4 gap-1 sm:gap-1.5 items-end px-0.5 relative z-10"
+          className="stages grid grid-cols-4 gap-1 sm:gap-1.5 items-end px-0.5 relative z-10"
           aria-label="Fases de la orden"
         >
           {TABS.map(([key, label], idx) => {
@@ -1195,21 +1774,14 @@ export default function OrdenPage() {
                         : 'border border-slate-300 dark:border-white/20 text-slate-400 dark:text-slate-500'
                   }`}
                 >
-                  {idx + 1}
+                  {mobile && isDone && !active ? <Check size={14} /> : idx + 1}
                 </span>
                 <span
                   className={`text-[10.5px] min-[360px]:text-[11.5px] sm:text-sm leading-tight tracking-tight truncate max-w-full ${
                     active || isDone ? 'font-bold' : 'font-medium'
                   }`}
                 >
-                  {key === 'presupuesto' ? (
-                    <>
-                      <span className="min-[380px]:hidden">Presup.</span>
-                      <span className="hidden min-[380px]:inline">Presupuesto</span>
-                    </>
-                  ) : (
-                    label
-                  )}
+                  {label}
                 </span>
               </button>
             );
@@ -1223,7 +1795,7 @@ export default function OrdenPage() {
       {tab === 'ingreso' && (
         <div className="space-y-4">
           {/* Recepción */}
-          {receptionReady && rec ? (
+          {receptionReady && rec && !(mobile && editReception && reception && r.estado === 0) ? (
             <details className="gm-card-d rounded-2xl overflow-hidden group">
               <summary className="flex items-center justify-between gap-2 px-4 py-3.5 cursor-pointer select-none list-none">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -1245,6 +1817,9 @@ export default function OrdenPage() {
                 )}
                 <ImageList data={FOTOS_RECEPCION.map(([key]) => rec[key] ?? '')} />
                 <ImageList data={rec.firma_cliente} />
+                {mobile && reception && r.estado === 0 && (
+                  <Button variant="secondary" onClick={() => setEditReception(true)}>Editar</Button>
+                )}
               </div>
             </details>
           ) : (
@@ -1252,7 +1827,7 @@ export default function OrdenPage() {
               title="1. Recepción del vehículo"
               subtitle={
                 rec
-                  ? `Falta completar: ${rec.faltantes.join(', ')}`
+                  ? receptionReady ? 'Corrige los datos de ingreso.' : `Falta completar: ${rec.faltantes.join(', ')}`
                   : 'Registra las 4 fotos del estado inicial y la firma del cliente.'
               }
               action={
@@ -1283,7 +1858,7 @@ export default function OrdenPage() {
                     run(
                       () => (rec ? tallerApi.actualizarRecepcion(rec.id_recepcion, payload) : tallerApi.recepcion(payload)),
                       'Recepción guardada',
-                    );
+                    ).then(ok => { if (ok) setEditReception(false); });
                   }}
                 >
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1350,6 +1925,13 @@ export default function OrdenPage() {
                   <Button type="submit" loading={busy} className="w-full sm:w-auto min-h-[44px]">
                     Guardar recepción
                   </Button>
+                  {mobile && receptionReady && rec && (
+                    <button type="button" className="w-full" onClick={() => {
+                      setRecDraft(rec);
+                      setKmIngresoInput(String(rec.kilometraje));
+                      setEditReception(false);
+                    }}>Cancelar</button>
+                  )}
                 </form>
               ) : (
                 <p className="text-sm text-slate-500">Recepción pendiente de registro por el taller.</p>
@@ -1559,11 +2141,8 @@ export default function OrdenPage() {
           FASE 2: TRABAJO (Avances, Repuestos, Tareas)
          ═══════════════════════════════════════════ */}
       {tab === 'trabajo' && (
-        <div className="space-y-4">
-          <MantenimientoPredictivoSimple idVehiculo={r.id_vehiculo} placa={r.placa}
-            kmActual={rec?.kilometraje ?? r.kilometraje ?? 0} idRegistro={orderId}
-            canEditAceite={canWork} cambioSolicitado={flow.cambio_aceite_solicitado}
-            cambioRegistrado={flow.cambio_aceite_registrado} onAceiteSaved={load} />
+        <div className="work-steps space-y-4">
+          {!mobile && oil}
           {!receptionReady || !hasDiag ? (
             <Card title="Antes de trabajar">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1578,503 +2157,11 @@ export default function OrdenPage() {
               </div>
             </Card>
           ) : null}
-
-          {/* Avances del trabajo: disponible apenas hay recepción y diagnóstico, sin obligar a cerrar presupuesto antes */}
-          <Card
-            title="Avances del trabajo"
-            subtitle="Registra lo que vas haciendo, horas trabajadas y fotos de evidencia (no hace falta cerrar el presupuesto antes)."
-          >
-            {!flow.bitacoras.length && <p className="text-sm opacity-60">Todavía no hay avances registrados.</p>}
-            {flow.bitacoras.map(log => {
-              const puedeEliminarAvance = canWork && (isAdmin || log.id_mecanico === user?.id_usuario);
-              const confirmando = confirmDeleteBitacoraId === log.id_bitacora;
-              return (
-                <article key={log.id_bitacora} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 space-y-2 text-sm">
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="text-xs opacity-65">
-                      {fmtDate(log.fecha)} · {log.horas_trabajadas} h
-                      {log.nombre_mecanico ? ` · ${log.nombre_mecanico}` : ''}
-                    </p>
-                    {puedeEliminarAvance && !confirmando && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => setConfirmDeleteBitacoraId(log.id_bitacora)}
-                        title="Eliminar avance"
-                        aria-label="Eliminar avance"
-                        className="text-slate-400 hover:text-red-600 dark:hover:text-red-400 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:p-1 sm:-m-1 inline-flex items-center justify-center rounded transition-colors shrink-0"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                  </div>
-                  <p>{log.descripcion_trabajo}</p>
-                  <ImageList data={log.fotos_evidencia} />
-                  {puedeEliminarAvance && confirmando && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-xs">
-                      <span className="text-slate-600 dark:text-slate-300">¿Eliminar este avance?</span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => setConfirmDeleteBitacoraId(null)}
-                          className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1 rounded-lg border border-slate-200 dark:border-white/15 text-slate-600 dark:text-slate-300 font-semibold"
-                        >
-                          Cancelar
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => {
-                            run(() => tallerApi.eliminarBitacora(log.id_bitacora), 'Avance eliminado').then(ok => {
-                              if (ok) setConfirmDeleteBitacoraId(null);
-                            });
-                          }}
-                          className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1 rounded-lg bg-red-600 text-white font-semibold hover:bg-red-700"
-                        >
-                          Eliminar
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </article>
-              );
-            })}
-
-            {canWork && receptionReady && hasDiag && (
-              <form
-                className="space-y-3 pt-2 border-t border-slate-200/70 dark:border-white/10"
-                onSubmit={e => {
-                  e.preventDefault();
-                  const form = e.currentTarget;
-                  const v = values(form);
-                  const horas = parseHorasRequeridas(v.horas);
-                  if (!horas.ok || horas.value === null) {
-                    toast.error(horas.error || 'Las horas trabajadas deben ser mayores a 0');
-                    return;
-                  }
-                  run(
-                    () =>
-                      tallerApi.bitacora({
-                        id_registro: orderId,
-                        descripcion_trabajo: v.descripcion,
-                        horas_trabajadas: horas.value,
-                        fotos_evidencia: trabajoFoto || null,
-                      }),
-                    'Avance guardado',
-                  ).then(ok => {
-                    if (ok) {
-                      form.reset();
-                      setTrabajoFoto('');
-                    }
-                  });
-                }}
-              >
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="sm:col-span-2">
-                    <Field name="descripcion" label="¿Qué trabajo se realizó?" placeholder="Ej. Cambio de pastillas delanteras y purgado" required />
-                  </div>
-                  <Field name="horas" label="Horas" type="number" min={0.01} step="any" placeholder="Ej. 0.30, 1, 2" required defaultValue={1} />
-                </div>
-                <Foto
-                  label="Foto del trabajo (opcional)"
-                  endpoint="/reparaciones/fotos?tipo=avance"
-                  value={trabajoFoto}
-                  onChange={setTrabajoFoto}
-                  disabled={busy}
-                />
-                <Button type="submit" loading={busy} className="w-full sm:w-auto min-h-[44px]">
-                  Guardar avance
-                </Button>
-              </form>
-            )}
-          </Card>
-
-          {/* Repuestos del trabajo y bodega */}
-          <Card
-            key={`repuestos-card-${repuestosDefaultOpen}`}
-            collapsible
-            defaultOpen={repuestosDefaultOpen}
-            title="Repuestos del trabajo"
-            subtitle="Agrega, retira o devuelve repuestos aquí. El presupuesto se actualiza automáticamente."
-            action={
-              isAdmin && r.estado < 2 && !hasPayments && receptionReady && hasDiag ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  icon={<Pencil size={14} />}
-                  onClick={() => setRepuestosModal('agregar')}
-                >
-                  Agregar repuestos
-                </Button>
-              ) : undefined
-            }
-          >
-            {!approvedBudget && (
-              <div className="rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
-                <span className="flex items-center gap-2">
-                  <AlertCircle size={15} className="shrink-0" />
-                  Usa «Agregar repuestos» para registrar y utilizar unidades nuevas con su aprobación y cargo en el presupuesto.
-                </span>
-                {isAdmin && r.estado < 2 && !hasPayments && receptionReady && hasDiag && (
-                  <button
-                    type="button"
-                    onClick={() => setRepuestosModal('agregar')}
-                    className="inline-flex items-center min-h-[44px] sm:min-h-[40px] px-2 font-bold underline shrink-0"
-                  >
-                    Agregar ahora
-                  </button>
-                )}
-              </div>
-            )}
-
-            {consume && !closed && (
-              <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
-                {approvedBudget && pendientesPorConsumir > 0 && (
-                  <Button
-                    loading={busy}
-                    className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px]"
-                    onClick={() => run(() => tallerApi.reservar(budget!.id_presupuesto), 'Repuestos reservados')}
-                  >
-                    Reservar repuestos pendientes ({pendientesPorConsumir})
-                  </Button>
-                )}
-                {isAdmin && approvedBudget && pendientesPorConsumir > 0 && (
-                  <button type="button" disabled={busy}
-                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-400 text-xs font-bold hover:bg-orange-500/20"
-                    onClick={() => setRepuestosModal('salida')}
-                  >
-                    <ScanBarcode size={15} /> Escanear salida
-                  </button>
-                )}
-                {isAdmin && (
-                  <button type="button" disabled={busy || hasPayments}
-                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-400 text-xs font-bold hover:bg-sky-500/20"
-                    onClick={() => setRepuestosModal('devolucion')}
-                  >
-                    <RotateCcw size={14} /> Devolver a bodega
-                  </button>
-                )}
-              </div>
-            )}
-
-            {approvedBudget && pendientesPorConsumir === 0 && !!flow.repuestos_consumidos?.length && (
-              <div className="rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200">
-                Los repuestos aprobados ya fueron descontados automáticamente del inventario.
-              </div>
-            )}
-
-            {!flow.reservas.length && !flow.repuestos_consumidos?.length && (
-              <p className="text-sm opacity-60">Aún no hay repuestos reservados ni retirados para esta orden.</p>
-            )}
-
-            {flow.reservas.map(res => (
-              <div
-                key={res.id_reserva}
-                className="border border-slate-200 dark:border-white/10 rounded-xl p-3 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2.5"
-              >
-                <p className="text-sm">
-                  <strong>{res.producto_nombre || res.nombre_producto || `Producto #${res.id_producto}`}</strong> · {res.cantidad} u. ·{' '}
-                  <span className="font-semibold">
-                    {res.estado === 'RESERVADO' ? 'Reservado' : res.estado === 'RETIRADO' ? 'Retirado' : 'Liberado'}
-                  </span>
-                </p>
-                {res.estado === 'RESERVADO' && !closed && (
-                  <div className="flex flex-wrap gap-2">
-                    {consume && (
-                      <Button
-                        disabled={busy}
-                        className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[40px]"
-                        onClick={() => run(() => tallerApi.retirar(res.id_reserva), 'Repuesto retirado')}
-                      >
-                        Retirar de bodega
-                      </Button>
-                    )}
-                    {isAdmin && (
-                      <Button
-                        variant="secondary"
-                        disabled={busy}
-                        className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[40px]"
-                        onClick={() => run(() => tallerApi.liberar(res.id_reserva), 'Reserva liberada')}
-                      >
-                        Liberar
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </div>
-            ))}
-
-            {!!flow.repuestos_consumidos?.length && (
-              <div className="border-t border-slate-200/70 dark:border-white/10 pt-3 space-y-1.5">
-                <p className="text-xs font-bold uppercase opacity-60">Retirados en esta orden</p>
-                {flow.repuestos_consumidos.map(rc => (
-                  <div key={rc.id_producto} className="flex justify-between text-sm">
-                    <span>
-                      {rc.nombre} ({rc.cantidad_consumida} {rc.unidad_medida ?? 'u.'})
-                    </span>
-                    <strong>{fmtMoney(rc.subtotal_estimado)}</strong>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
-
-          {/* Tareas checklist */}
-          <Card
-            key={`tareas-card-${tareasDefaultOpen}`}
-            collapsible
-            defaultOpen={tareasDefaultOpen}
-            title="Lista de tareas"
-            subtitle="Opcional: divide el trabajo en tareas puntuales para seguir el avance."
-            action={
-              tareasPendientesCount > 0 ? (
-                <Badge variant="warning">{tareasPendientesCount} pend.</Badge>
-              ) : flow.trabajos?.length ? (
-                <Badge variant="success">{flow.trabajos.length} listas</Badge>
-              ) : undefined
-            }
-          >
-            {!flow.trabajos?.length && <p className="text-sm opacity-60">Sin tareas registradas.</p>}
-            {flow.trabajos?.map(t => (
-              <div
-                key={t.id_trabajo}
-                className="border border-slate-200 dark:border-white/10 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-sm"
-              >
-                <div className="min-w-0">
-                  <strong>{t.titulo}</strong>{' '}
-                  <span className="text-xs opacity-60">
-                    ({t.tipo}
-                    {t.horas_estimadas != null ? ` · ${t.horas_estimadas} h` : ''})
-                  </span>
-                  {t.descripcion && <p className="text-xs opacity-70 mt-0.5">{t.descripcion}</p>}
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {canWork ? (
-                    <select
-                      className="gm-input-d text-xs min-h-[44px] sm:min-h-[40px]"
-                      value={t.estado}
-                      onChange={e =>
-                        run(() => tallerApi.actualizarTrabajo(orderId, t.id_trabajo, { estado: e.target.value }), 'Estado actualizado')
-                      }
-                    >
-                      <option value="PENDIENTE">Pendiente</option>
-                      <option value="EN_PROCESO">En proceso</option>
-                      <option value="COMPLETADO">Completado</option>
-                      <option value="CANCELADO">Cancelado</option>
-                    </select>
-                  ) : (
-                    <span className="text-xs font-bold">{t.estado}</span>
-                  )}
-                  {canWork && (
-                    <button
-                      type="button"
-                      className="inline-flex items-center justify-center min-h-[44px] sm:min-h-[40px] px-3 text-xs text-red-600 dark:text-red-400 font-semibold rounded-lg hover:bg-red-500/10"
-                      onClick={() => run(() => tallerApi.eliminarTrabajo(orderId, t.id_trabajo), 'Tarea eliminada')}
-                    >
-                      Quitar
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-
-            {canWork && (
-              <form
-                className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end pt-3 border-t border-slate-200/70 dark:border-white/10"
-                onSubmit={e => {
-                  e.preventDefault();
-                  const form = e.currentTarget;
-                  const v = values(form);
-                  const horas = parseHorasEstimadas(v.horas);
-                  if (!horas.ok) {
-                    toast.error(horas.error || 'Las horas estimadas deben ser mayores a 0');
-                    return;
-                  }
-                  run(
-                    () =>
-                      tallerApi.crearTrabajo(orderId, {
-                        titulo: v.titulo,
-                        descripcion: v.descripcion || null,
-                        tipo: v.tipo,
-                        horas_estimadas: horas.value,
-                      }),
-                    'Tarea agregada',
-                  ).then(ok => {
-                    if (ok) form.reset();
-                  });
-                }}
-              >
-                <Field name="titulo" label="Tarea" placeholder="Ej. Revisar frenos traseros" required />
-                <Field name="descripcion" label="Detalle (opcional)" />
-                <label className="text-sm font-medium block min-w-0">
-                  Tipo
-                  <select name="tipo" className="gm-input-d block w-full mt-1 min-h-[44px]">
-                    <option value="SOLICITADO">Solicitado</option>
-                    <option value="ADICIONAL">Adicional</option>
-                    <option value="DIAGNOSTICO">Diagnóstico</option>
-                  </select>
-                </label>
-                <div className="flex gap-2 items-end">
-                  <div className="flex-1 min-w-0">
-                    <Field name="horas" label="Horas" type="number" min={0.01} step="any" placeholder="Ej. 0.30, 1" />
-                  </div>
-                  <Button type="submit" loading={busy} className="min-h-[44px] shrink-0">
-                    Agregar
-                  </Button>
-                </div>
-              </form>
-            )}
-          </Card>
-
-          {/* Daños adicionales y Recomendaciones plegables para no saturar móvil */}
-          <details className="gm-card-d rounded-2xl overflow-hidden group" open={flow.danos.length > 0}>
-            <summary className="flex items-center justify-between px-4 py-3.5 text-sm font-bold cursor-pointer select-none list-none">
-              <span>Daños adicionales detectados ({flow.danos.length})</span>
-              <ChevronDown size={16} className="transition-transform group-open:rotate-180 opacity-60" />
-            </summary>
-            <div className="px-4 pb-4 pt-2 space-y-3 border-t border-slate-200/70 dark:border-white/10">
-              {!flow.danos.length && (
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Si durante la reparación aparece un daño oculto que requiere aprobación del cliente con foto, repórtalo aquí.
-                </p>
-              )}
-              {flow.danos.map(d => (
-                <article key={d.id_dano} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 space-y-2 text-sm">
-                  <p>
-                    <strong>{d.descripcion}</strong> · {fmtMoney(d.costo_estimado)} · {d.estado}
-                  </p>
-                  <ImageList data={d.fotos_evidencia} />
-                  {canAnswer && d.estado === 'PENDIENTE' && !closed && (
-                    <div className="flex gap-2">
-                      <Button disabled={busy} className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[40px]" onClick={() => run(() => tallerApi.decidirDano(d.id_dano, true), 'Daño aprobado')}>
-                        Aprobar
-                      </Button>
-                      <Button variant="secondary" disabled={busy} className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[40px]" onClick={() => run(() => tallerApi.decidirDano(d.id_dano, false), 'Daño rechazado')}>
-                        Rechazar
-                      </Button>
-                    </div>
-                  )}
-                </article>
-              ))}
-
-              {canWork && approvedBudget && (
-                <form
-                  className="space-y-3 pt-2 border-t border-slate-200/70 dark:border-white/10"
-                  onSubmit={e => {
-                    e.preventDefault();
-                    const form = e.currentTarget;
-                    const v = values(form);
-                    run(
-                      () =>
-                        tallerApi.dano({
-                          id_registro: orderId,
-                          descripcion: v.descripcion,
-                          costo_estimado: Number(v.costo),
-                          id_producto: v.producto ? Number(v.producto) : null,
-                          fotos_evidencia: danoFoto || null,
-                        }),
-                      'Daño reportado',
-                    ).then(ok => {
-                      if (ok) {
-                        form.reset();
-                        setDanoFoto('');
-                      }
-                    });
-                  }}
-                >
-                  <Field name="descripcion" label="Daño detectado" required />
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Field name="costo" label="Costo adicional" type="number" min={0} step={0.01} defaultValue={0} />
-                    <label className="text-sm font-medium block min-w-0">
-                      Repuesto (opcional)
-                      <select name="producto" className="gm-input-d block w-full mt-1 min-h-[44px]">
-                        <option value="">No aplica</option>
-                        {productos.map(p => (
-                          <option key={p.id_producto} value={p.id_producto}>
-                            {p.nombre}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                  <Foto
-                    label="Foto del daño"
-                    endpoint="/reparaciones/fotos?tipo=dano"
-                    value={danoFoto}
-                    onChange={setDanoFoto}
-                    disabled={busy}
-                  />
-                  <Button type="submit" loading={busy} className="w-full sm:w-auto min-h-[44px]">
-                    Reportar daño
-                  </Button>
-                </form>
-              )}
-            </div>
-          </details>
-
-          <details className="gm-card-d rounded-2xl overflow-hidden group" open={(flow.recomendaciones?.length ?? 0) > 0}>
-            <summary className="flex items-center justify-between px-4 py-3.5 text-sm font-bold cursor-pointer select-none list-none">
-              <span>Recomendaciones para el cliente ({flow.recomendaciones?.length ?? 0})</span>
-              <ChevronDown size={16} className="transition-transform group-open:rotate-180 opacity-60" />
-            </summary>
-            <div className="px-4 pb-4 pt-2 space-y-3 border-t border-slate-200/70 dark:border-white/10">
-              {!flow.recomendaciones?.length && <p className="text-xs opacity-60">Sin recomendaciones registradas.</p>}
-              {flow.recomendaciones?.map(recItem => (
-                <div key={recItem.id_recomendacion} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 text-sm flex flex-wrap items-start gap-2">
-                  <Badge
-                    variant={
-                      recItem.prioridad === 'URGENTE'
-                        ? 'danger'
-                        : recItem.prioridad === 'PREVENTIVA'
-                          ? 'warning'
-                          : 'info'
-                    }
-                    className="text-[10px] shrink-0"
-                  >
-                    {recItem.prioridad}
-                  </Badge>
-                  <span className="min-w-0 flex-1">{recItem.descripcion}</span>
-                </div>
-              ))}
-              {canWork && (
-                <form
-                  className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end pt-2 border-t border-slate-200/70 dark:border-white/10"
-                  onSubmit={e => {
-                    e.preventDefault();
-                    const form = e.currentTarget;
-                    const v = values(form);
-                    run(
-                      () =>
-                        tallerApi.crearRecomendacion(orderId, {
-                          prioridad: v.prioridad as 'INFORMATIVA' | 'PREVENTIVA' | 'URGENTE',
-                          descripcion: v.descripcion,
-                        }),
-                      'Recomendación guardada',
-                    ).then(ok => {
-                      if (ok) form.reset();
-                    });
-                  }}
-                >
-                  <label className="text-sm font-medium block min-w-0">
-                    Prioridad
-                    <select name="prioridad" className="gm-input-d block w-full mt-1 min-h-[44px]">
-                      <option value="PREVENTIVA">Preventiva</option>
-                      <option value="URGENTE">Urgente</option>
-                      <option value="INFORMATIVA">Informativa</option>
-                    </select>
-                  </label>
-                  <div className="sm:col-span-2">
-                    <Field name="descripcion" label="Detalle" required />
-                  </div>
-                  <Button type="submit" loading={busy} className="w-full sm:w-auto min-h-[44px]">
-                    Guardar
-                  </Button>
-                </form>
-              )}
-            </div>
-          </details>
+          {mobile ? (
+            <>{tasks}{damage}{parts}{recommendations}{logs}{oil}</>
+          ) : (
+            <>{logs}{parts}{tasks}{damage}{recommendations}</>
+          )}
         </div>
       )}
 
@@ -2288,8 +2375,8 @@ export default function OrdenPage() {
                         <button
                           type="button"
                           disabled={items.length === 1}
-                          onClick={() => setItems(old => old.filter((_, n) => n !== i))}
-                          className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[40px] px-2.5 rounded-lg text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-500/10 disabled:opacity-30"
+                          onClick={() => { if (window.confirm('¿Quitar este ítem?')) setItems(old => old.filter((_, n) => n !== i)); }}
+                          className="om-remove inline-flex items-center gap-1 min-h-[44px] sm:min-h-[40px] px-2.5 rounded-lg text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-500/10 disabled:opacity-30"
                         >
                           <Trash2 size={13} /> Quitar
                         </button>

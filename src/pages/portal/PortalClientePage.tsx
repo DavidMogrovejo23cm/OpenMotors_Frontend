@@ -1,3 +1,5 @@
+import { useMobile } from '../../hooks/useMobile';
+import { DateFilter } from './DateFilter';
 /* ─────────────────────────────────────────────
    OpenMotors — Portal del Cliente
    Explica el avance del vehículo en lenguaje sencillo
@@ -30,7 +32,7 @@ import { whatsappCitaLink } from '../../lib/constants';
 import { imagenCarro } from '../../lib/fotos';
 import { paginateItems } from '../../lib/pagination';
 import type { Carro, RegistroDetalle } from '../../types';
-import { fmtDate, fmtMoney, toIsoStr } from '../../lib/utils';
+import { fmtDate, fmtMoney, serviceDay, toIsoStr } from '../../lib/utils';
 import { matchesSearch } from '../../lib/search';
 import Badge, { type BadgeVariant } from '../../components/ui/Badge';
 import Pagination from '../../components/ui/Pagination';
@@ -93,6 +95,8 @@ export default function PortalClientePage() {
   const [notifs, setNotifs] = useState<NotificacionClienteAPI[]>([]);
   const [aceiteMap, setAceiteMap] = useState<Record<number, AlertaAceiteVehiculoAPI>>({});
   const [loading, setLoading] = useState(true);
+  const mobile = useMobile();
+  const [range, setRange] = useState({ from: '', to: '' });
   const [filterPlaca, setFilterPlaca] = useState('');
   const [page, setPage] = useState(1);
 
@@ -176,7 +180,7 @@ export default function PortalClientePage() {
     [carros, aceiteMap],
   );
 
-  const gastoTotal = registros.reduce((s, r) => s + (r.costo_total ?? 0), 0);
+
 
   if (loading) {
     return (
@@ -189,7 +193,7 @@ export default function PortalClientePage() {
     );
   }
 
-  const filtered = filterPlaca.trim()
+  const searched = filterPlaca.trim()
     ? registros.filter((r) =>
         matchesSearch(filterPlaca, [
           r.placa,
@@ -201,6 +205,11 @@ export default function PortalClientePage() {
       )
     : registros;
 
+  const filtered = mobile ? searched.filter(r => {
+    const day = serviceDay(r.fecha);
+    return (!range.from || day >= range.from) && (!range.to || (!!day && day <= range.to));
+  }) : searched;
+  const gastoTotal = filtered.reduce((s, r) => s + (r.costo_total ?? 0), 0);
   const paginated = paginateItems(filtered, page, 10);
   const unreadNotifs = notifs.filter((n) => !n.leida).length;
 
@@ -301,7 +310,7 @@ export default function PortalClientePage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="plate-tag">{r.placa}</span>
                           <span className="text-xs text-slate-500 dark:text-slate-400">
-                            Orden #{r.id_registro} · Ingreso {fmtDate(r.fecha)}
+                            Orden #{r.id_registro} · Ingreso {fmtDate(mobile ? serviceDay(r.fecha) : r.fecha)}
                           </span>
                         </div>
                         <p className="text-base font-bold text-slate-900 dark:text-white">
@@ -512,43 +521,49 @@ export default function PortalClientePage() {
         <div className="px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              Historial de servicios ({registros.length})
+              Historial de servicios ({filtered.length})
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Total acumulado: <strong className="text-slate-800 dark:text-slate-200 tabular-nums">{fmtMoney(gastoTotal)}</strong>
             </p>
           </div>
           {registros.length > 0 && (
-            <div className="search-d w-full sm:w-72">
-              <Search size={14} />
-              <input
-                className="gm-input-d w-full"
-                placeholder="Filtrar por placa, vehículo o servicio…"
-                value={filterPlaca}
-                onChange={(e) => {
-                  setFilterPlaca(e.target.value);
-                  setPage(1);
-                }}
-              />
-              {filterPlaca && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFilterPlaca('');
+            <div className="history-tools flex flex-wrap gap-2 w-full sm:w-auto min-w-0 md:contents">
+              {mobile && <label htmlFor="history-search" className="w-full text-sm font-medium">Placa, vehículo o servicio</label>}
+              <div className="search-d flex-1 min-w-0 sm:w-72 md:flex-none">
+                <Search size={14} />
+                <input
+                  className="gm-input-d w-full"
+                  id="history-search"
+                  aria-label="Filtrar por placa, vehículo o servicio"
+                  placeholder={mobile ? "Buscar…" : "Filtrar por placa, vehículo o servicio…"}
+                  value={filterPlaca}
+                  onChange={(e) => {
+                    setFilterPlaca(e.target.value);
                     setPage(1);
                   }}
-                  aria-label="Limpiar filtro"
-                >
-                  <X size={14} />
-                </button>
-              )}
+                />
+                {filterPlaca && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilterPlaca('');
+                      setPage(1);
+                    }}
+                    aria-label="Limpiar filtro"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+              {mobile && <DateFilter value={range} onChange={next => { setRange(next); setPage(1); }} />}
             </div>
           )}
         </div>
 
         {filtered.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-            {filterPlaca ? 'No hay servicios que coincidan con tu búsqueda.' : 'Aún no tienes servicios registrados.'}
+            {filterPlaca || (mobile && (range.from || range.to)) ? 'No hay servicios que coincidan con tu búsqueda.' : 'Aún no tienes servicios registrados.'}
           </div>
         ) : (
           <>
@@ -562,7 +577,7 @@ export default function PortalClientePage() {
                       <p className="text-sm font-bold text-slate-900 dark:text-white mt-1 break-words">
                         {r.tipo_servicio ?? 'Servicio de taller'}
                       </p>
-                      <p className="text-xs text-slate-500">{fmtDate(r.fecha)}</p>
+                      <p className="text-xs text-slate-500">{fmtDate(mobile ? serviceDay(r.fecha) : r.fecha)}</p>
                     </div>
                     <div className="max-w-full">
                       <OrderStatusBadge estado={r.estado} forClient />
@@ -601,7 +616,7 @@ export default function PortalClientePage() {
                   {paginated.items.map((r) => (
                     <tr key={r.id_registro}>
                       <td className="text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                        {fmtDate(r.fecha)}
+                        {fmtDate(mobile ? serviceDay(r.fecha) : r.fecha)}
                       </td>
                       <td>
                         <span className="plate-tag">{r.placa}</span>

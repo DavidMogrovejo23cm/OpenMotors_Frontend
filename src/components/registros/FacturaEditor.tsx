@@ -276,7 +276,7 @@ export default function FacturaEditor({
           {!readOnly && (
             <button
               type="button"
-              onClick={() => remove(i.uid)}
+              onClick={() => { if (window.confirm('¿Quitar este ítem?')) remove(i.uid); }}
               className="ml-auto inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors cursor-pointer"
               title="Quitar"
               aria-label="Quitar ítem"

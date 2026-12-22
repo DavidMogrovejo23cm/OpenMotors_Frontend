@@ -1075,3 +1075,136 @@ html[data-theme="light"] .text-purple-400 { color: #6D28D9; }
   background-color: var(--om-brand-soft);
   color: var(--om-brand);
 }
+
+/* Ajustes de interacción para teléfonos. */
+@media (max-width: 767px) {
+  .gm-topbar .app-header {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+    align-items: center;
+    padding-inline: 8px;
+    gap: 0;
+    height: 56px;
+  }
+  .app-header > :first-child { display: contents; }
+  .header-left, .header-logo, .header-back { grid-row: 1; }
+  .header-left { grid-column: 1; gap: 0; justify-self: start; }
+  .header-left > [title="Instalar OpenMotors"], .header-logo > div { display: none; }
+  .header-left > button, .header-left > div > button { width: 44px; height: 44px; }
+  .header-logo { grid-column: 2; justify-self: center; white-space: nowrap; }
+  .header-logo .font-brand { font-size: clamp(16px,5.2vw,21px); }
+  .header-back { grid-column: 3; justify-self: end; min-height: 44px; padding: 0 6px; font-size: 12px; gap: 3px; }
+  .gallery-content > div { padding-inline: 10px; }
+  .gallery-sidebar { display: none; }
+  .stages { display: flex; align-items: end; gap: 0; padding: 0; }
+  .stages button {
+    flex: 1 0 auto;
+    border-radius: 12px 12px 0 0;
+    min-height: 48px;
+    padding: 4px 6px;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .stages button + button { margin-left: -4px; }
+  .stages button[aria-current] { min-height: 58px; z-index: 2; margin-bottom: -2px; box-shadow: none; }
+  html:not(.dark) .stages button.text-slate-500 { color: #526177; }
+  .stages button > span:last-child { font-size: 12px; overflow: visible; }
+  .stages button > span.rounded-full { width: 18px; height: 18px; }
+  .stages + div { overflow-wrap: anywhere; }
+  .stages + div form.grid, .stages + div form .grid, .stages + div .grid:has(> label) { grid-template-columns: minmax(0,1fr); }
+  .stages + div form .grid > *, .stages + div form.grid > *, .stages + div .grid:has(> label) > * { grid-column: auto; min-width: 0; }
+  .work-steps form button[type=submit], .work-steps form input:not([type=checkbox]), .work-steps select { width: 100%; min-width: 0; }
+  .work-steps form > div.flex.items-end { flex-direction: column; align-items: stretch; }
+  .work-steps section > div:has(> button[aria-expanded]) { flex-wrap: wrap; padding: 8px 12px; }
+  .work-steps section > div > button[aria-expanded] { flex-basis: 100%; }
+  .work-steps section > div > button h2 { font-size: 16px; }
+  .work-steps section > div > button p { font-size: 13px; }
+  .work-steps section > div:has(> button[aria-expanded]) > div { width: 100%; }
+  .work-steps section > div:has(> button[aria-expanded]) > div > button:first-child { flex: 1; }
+  .work-steps section > div:has(> button[aria-expanded=false]) > div { display: none; }
+  .work-steps section > div > button[aria-expanded]:not(:has(svg))::after { content: "⌄"; }
+  .work-steps section > div > button[aria-expanded=true]:not(:has(svg))::after { transform: rotate(180deg); }
+  .work-steps button.underline { width: 100%; justify-content: center; }
+  .work-steps article > div:has(button[title="Eliminar avance"]) { flex-wrap: wrap; }
+  .work-steps section > div > div > button[aria-expanded] { display: none; }
+  button.om-remove > svg, button.om-edit > svg { color: inherit; }
+  .work-steps summary { padding: 14px 12px; gap: 8px; font-size: 16px; }
+  .work-steps summary small { font-size: 13px; color: var(--om-muted); }
+  .work-steps summary svg { flex: none; }
+  .history-tools input { min-width: 0; }
+  .history-tools > button { font-size: 13px; }
+  .history-tools button { min-height: 44px; }
+  .history-tools .search-d { min-width: 0; }
+  section[aria-label="Historial de servicios"] a { min-height: 44px; display: inline-flex; align-items: center; }
+  .date-sheet {
+    position: fixed; inset: auto 0 0; margin: 0 auto; width: 100%; max-width: 30rem;
+    padding: 18px 18px calc(18px + env(safe-area-inset-bottom));
+    border-radius: 20px 20px 0 0; max-height: 92dvh; overflow: auto;
+    color: var(--om-ink);
+  }
+  .date-sheet button { border: 1px solid var(--om-border); border-radius: 10px; padding: 0 8px; font-size: 13px; }
+  .date-sheet input { min-width: 0; margin-top: 6px; }
+  .date-sheet label { font-size: 14px; font-weight: 600; }
+  .date-sheet button[type=submit] { background: #C81E2B; color: white; }
+  .date-sheet button:disabled { opacity: .55; }
+  .date-sheet form { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  :is(.work-steps, .history-tools, .date-sheet) button, main button { min-height: 44px; min-width: 44px; }
+  :is(input, select, textarea):not([type=checkbox],[type=radio]) { font-size: 16px !important; }
+  .task-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+  .task-actions button { padding-inline: 4px; }
+  button:is(.om-edit, .om-remove, [title^="Editar"], [title^="Eliminar"], [aria-label^="Quitar"], :has(> .lucide-trash-2), :has(> .lucide-pencil):not(.work-steps button)) {
+    align-items: center; justify-content: center; gap: 5px;
+    border: 1px solid currentColor !important; border-radius: 9px;
+    font-weight: 600; font-size: 13px;
+    min-height: 44px;
+  }
+  button:is(.om-edit,[title^="Editar"],:has(> .lucide-pencil):not(.work-steps button)) { color: #C81E2B !important; }
+  .om-edit, .om-remove { display: inline-flex; }
+  main button:has(> svg.lucide-pencil), main button:has(> svg.lucide-trash-2) { min-width: 44px; }
+  button.icon-btn:has(> .lucide-trash-2) { width: auto !important; }
+  main .icon-btn:has(> .lucide-trash-2) > svg { flex: none; }
+  main article div:has(> button[title="Eliminar orden"]) { flex-wrap: wrap; }
+  button[title="Editar intervalo"] { display: inline-flex; }
+  button:is([title^="Editar"],[title^="Eliminar"],.om-edit,.om-remove,.icon-btn) svg { color: inherit; }
+
+  button:is(.om-edit,.om-remove,[aria-label="Quitar vista previa"]):is(.bg-red-700,[class~="bg-[#C81E2B]"]) { background: var(--om-surface); }
+  body button:is(.om-remove,[title^="Eliminar"],[aria-label^="Quitar"],:has(> .lucide-trash-2)) {
+    color: var(--om-muted) !important;
+  }
+  button:is([title^="Editar"],[title^="Eliminar"],.icon-btn:has(.lucide-pencil,.lucide-trash-2)) {
+    width: auto; padding-inline: 8px;
+  }
+  button:is([title^="Editar"],[title^="Eliminar"],.icon-btn:has(.lucide-pencil)):has(> svg:only-child)::after { content: 'Editar'; }
+  button:is([title^="Eliminar"],.icon-btn:has(.lucide-trash-2)):has(> svg:only-child)::after { content: 'Eliminar'; }
+  button[title^="Quitar"]:has(> svg:only-child)::after { content: 'Quitar'; }
+  .date-sheet h2 { font-size: 16px; }
+  .header-logo { min-height: 44px; }
+  .history-tools button[aria-haspopup] { white-space: nowrap; }
+  .history-tools .search-d button { right: 0; }
+  .history-tools .search-d input:focus { padding-left: 8px !important; }
+  .history-tools .search-d:focus-within > svg { display: none; }
+  .history-tools .search-d input { padding-right: 44px !important; }
+  .history-tools .search-d:not(:has(button)) input { padding-right: 6px !important; }
+  html:not(.dark) main :is(p,span,small,label,time,td,div):is(.text-slate-400,.text-gray-400,.text-slate-300,.text-gray-300) { color: #526177; }
+  html:not(.dark) main :is(p,span,small,label,time):is(.opacity-50,.opacity-60,.opacity-65,.opacity-70,.opacity-75) { opacity: 1; }
+  html:not(.dark) main :is(input,textarea)::placeholder { color: #58667b; opacity: 1; }
+
+  html:not(.dark) main :is(p,span,small,label,time,td,div,b,strong):is([class~="text-slate-900/30"],[class~="text-slate-900/40"],[class~="text-slate-900/50"]) { color: #526177; }
+  html:not(.dark) main :is(p,span,small,label,time,td,div,b,strong):is(.text-blue-300,.text-blue-400,.text-blue-500) { color: #1d4ed8; }
+  html:not(.dark) main :is(p,span,small,label,time,td,div,b,strong):is(.text-purple-300,.text-purple-400,.text-purple-500) { color: #7e22ce; }
+  html:not(.dark) main :is(p,span,small,label,time,td,div,b,strong):is(.text-violet-300,.text-violet-400,.text-violet-500) { color: #6d28d9; }
+  html:not(.dark) main :is(p,span,small,label,time,td,div,b,strong):is(.text-indigo-300,.text-indigo-400,.text-indigo-500) { color: #4338ca; }
+  html:not(.dark) main :is(p,span,small,label,time,td,div,b,strong):is(.text-emerald-300,.text-emerald-400,.text-emerald-500) { color: #046448; }
+  html:not(.dark) main :is(p,span,small,label,time,td,div,b,strong):is(.text-amber-300,.text-amber-400,.text-amber-500) { color: #92400e; }
+  html:not(.dark) main :is(p,span,small,label,time,td,div,b,strong):is(.text-red-300,.text-red-400,.text-red-500) { color: #b91c1c; }
+  html:not(.dark) main :is(p,span,small,label,time,td,div,b,strong):is(.text-green-300,.text-green-400,.text-green-500) { color: #166534; }
+  html:not(.dark) main :is(p,span,small,label,time,td,div,b,strong):is(.text-orange-300,.text-orange-400,.text-orange-500) { color: #9a3412; }
+  html:not(.dark) main :is(p,span,small,label,time,td,div,b,strong):is(.text-sky-300,.text-sky-400,.text-sky-500) { color: #075985; }
+  html:not(.dark) main :is(p,span,small,label,time,td,div,b,strong):is(.text-teal-300,.text-teal-400,.text-teal-500) { color: #115e59; }
+  html:not(.dark) main :is(p,span,small,label,time,td,div,b,strong):is(.text-cyan-300,.text-cyan-400,.text-cyan-500) { color: #155e75; }
+  html:not(.dark) main :is(p,span,small,label,time,td,div,b,strong):is(.text-rose-300,.text-rose-400,.text-rose-500) { color: #be123c; }
+}
+
+@media (max-width: 280px) {
+  .gm-topbar .app-header { padding-inline: 2px; }
+}

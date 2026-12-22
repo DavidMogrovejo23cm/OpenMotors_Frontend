@@ -821,6 +821,7 @@ export default function ContabilidadPage() {
   };
 
   const handleEliminarGasto = async (id: number) => {
+    if (!window.confirm('¿Eliminar este gasto?')) return;
     try {
       await pagosEmpleadoApi.remove(id);
       setGastos(prev => prev.filter(g => g.id_pago !== id));

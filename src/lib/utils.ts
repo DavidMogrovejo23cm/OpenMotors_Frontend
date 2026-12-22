@@ -20,6 +20,17 @@ export function toIsoStr(fecha: unknown): string {
   return String(fecha).slice(0, 10);
 }
 
+export function localDay(date: Date) {
+  return toIsoStr([date.getFullYear(), date.getMonth() + 1, date.getDate()]);
+}
+
+export function serviceDay(value: unknown) {
+  // Las fechas sin hora ya representan un día de calendario local.
+  if (typeof value !== 'string' || value.length <= 10) return toIsoStr(value);
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? toIsoStr(value) : localDay(date);
+}
+
 /** Formatea fecha ISO → "12 may 2025" — acepta string o array Java */
 export function fmtDate(iso: unknown): string {
   const s = toIsoStr(iso);

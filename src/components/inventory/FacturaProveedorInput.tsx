@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ChangeEvent } from 'react';
-import { Camera, CheckCircle2, FileText, ImagePlus, Loader2, X } from 'lucide-react';
+import { Camera, CheckCircle2, FileText, ImagePlus, Loader2, X, Trash2 } from 'lucide-react';
 import { kardexApi } from '../../lib/tallerApi';
 import { isNativeApp } from '../../lib/platform';
 import { comprimirImagen } from '../../lib/fotos';
@@ -272,13 +272,14 @@ export default function FacturaProveedorInput({
             type="button"
             disabled={disabled}
             onClick={() => {
+              if (!window.confirm('¿Quitar la factura adjunta?')) return;
               setUploadError(null);
               onComprobanteUrlChange('');
             }}
             className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3 rounded-lg text-xs font-semibold text-red-700 dark:text-red-400 hover:bg-red-100/70 dark:hover:bg-red-500/15 transition-colors shrink-0 disabled:opacity-50"
             aria-label="Quitar factura adjunta"
           >
-            <X size={14} />
+            <Trash2 className="md:hidden" size={15} /><X className="hidden md:block" size={14} />
             <span>Quitar</span>
           </button>
         </div>

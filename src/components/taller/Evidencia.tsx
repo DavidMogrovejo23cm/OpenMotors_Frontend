@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, PointerEvent } from 'react';
-import { Camera, ImagePlus, FileText, X, Loader2 } from 'lucide-react';
+import { Camera, ImagePlus, FileText, X, Trash2, Loader2 } from 'lucide-react';
 import { subirEvidencia } from '../../lib/tallerApi';
 import { useArchivoPrivadoUrl } from '../../hooks/useArchivoPrivadoUrl';
 import { getErrorMsg } from '../../lib/utils';
@@ -50,11 +50,11 @@ export function Foto({
         {value && !disabled && !busy && (
           <button
             type="button"
-            onClick={() => onChange('')}
+            onClick={() => { if (window.confirm('¿Quitar ' + label + '?')) onChange(''); }}
             className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[36px] px-2.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-red-700 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors"
             aria-label={`Quitar ${label}`}
           >
-            <X size={13} /> Quitar
+            <Trash2 className="md:hidden" size={15} /><X className="hidden md:block" size={13} /> Quitar
           </button>
         )}
       </div>

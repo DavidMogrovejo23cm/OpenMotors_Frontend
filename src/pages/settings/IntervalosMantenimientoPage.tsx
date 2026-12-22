@@ -132,7 +132,7 @@ export default function IntervalosMantenimientoPage() {
                             <span className="font-mono text-sm font-black dark:text-white/90 text-slate-900/90">
                               {p.intervaloKm.toLocaleString('es-EC')} <span className="text-[10px] dark:text-white/30 text-slate-900/30 font-normal">km</span>
                             </span>
-                            <button onClick={() => startEdit(p)} className="text-white/20 hover:text-white/80 transition-colors p-1">
+                            <button title="Editar intervalo" onClick={() => startEdit(p)} className="text-white/20 hover:text-white/80 transition-colors p-1">
                               <Edit2 size={13} />
                             </button>
                           </div>

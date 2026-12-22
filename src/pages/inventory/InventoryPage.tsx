@@ -860,6 +860,7 @@ export default function InventoryPage() {
   };
 
   const deleteCategoria = async (c: Categoria) => {
+    if (!window.confirm('¿Eliminar esta categoría?')) return;
     const enUso = productos.some(p => p.id_categoria === c.id_categoria);
     if (enUso) { toast.error(`No se puede eliminar "${c.nombre}": tiene productos asignados`); return; }
     try {
@@ -2076,11 +2077,11 @@ export default function InventoryPage() {
                     <img src={previewUrl} alt="Vista previa" className="h-20 rounded-lg object-cover border border-slate-200 dark:border-white/15" />
                     <button
                       type="button"
-                      onClick={() => { setPreviewUrl(null); setImageFile(null); }}
+                      onClick={() => { if (!window.confirm('¿Quitar la vista previa?')) return; setPreviewUrl(null); setImageFile(null); }}
                       aria-label="Quitar vista previa"
                       className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full flex items-center justify-center bg-[#C81E2B] !text-white text-xs font-bold"
                     >
-                      ×
+                      <Trash2 size={15} className="md:hidden" /><span className="hidden md:inline">×</span>
                     </button>
                   </div>
                 )}
@@ -2127,7 +2128,7 @@ export default function InventoryPage() {
             ) : categorias.map(c => {
               const count = productos.filter(p => p.id_categoria === c.id_categoria).length;
               return (
-                <div key={c.id_categoria} className="flex items-center gap-3 p-3 rounded-xl" style={{ background: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.03)', border: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid #E4E7EC' }}>
+                <div key={c.id_categoria} className="flex flex-wrap md:flex-nowrap items-center gap-3 p-3 rounded-xl" style={{ background: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.03)', border: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid #E4E7EC' }}>
                   <div className="flex-1 min-w-0">
                     <p className="text-[13px] font-bold dark:text-white/85 text-slate-900/85 truncate">{c.nombre}</p>
                     <p className="text-[11px] dark:text-white/35 text-slate-900/35 truncate">{c.descripcion || 'Sin descripción'} · {count} producto{count !== 1 ? 's' : ''}</p>
@@ -2228,7 +2229,7 @@ export default function InventoryPage() {
                     <span className="flex-1 text-[12px] dark:text-white/70 text-slate-900/70 truncate">{it.producto.nombre}</span>
                     <input className="gm-input-d text-center" style={{ width: 74 }} type="number" min={1} max={Math.max(1, getDisponible(it.producto))} value={it.cantidad}
                       onChange={e => { setSellExtras(prev => prev.map((x, i) => i === index ? { ...x, cantidad: Number(e.target.value) } : x)); sellOpKey.current = crypto.randomUUID(); }} />
-                    <button type="button" className="icon-btn danger" onClick={() => { setSellExtras(prev => prev.filter((_, i) => i !== index)); sellOpKey.current = crypto.randomUUID(); }}><Trash2 size={12} /></button>
+                    <button type="button" className="icon-btn danger" onClick={() => { if (!window.confirm('¿Quitar este ítem?')) return; setSellExtras(prev => prev.filter((_, i) => i !== index)); sellOpKey.current = crypto.randomUUID(); }}><Trash2 size={12} /></button>
                   </div>
                 ))}
               </div>
@@ -2549,7 +2550,7 @@ export default function InventoryPage() {
                       <span className="flex-1 text-xs text-slate-700 dark:text-slate-200 truncate">{it.producto.nombre}</span>
                       <input className="gm-input-d text-center" style={{ width: 74 }} type="number" min={1} max={Math.max(1, getDisponible(it.producto))} value={it.cantidad}
                         onChange={e => { setVnExtras(prev => prev.map((x, i) => i === index ? { ...x, cantidad: Number(e.target.value) } : x)); vnOpKey.current = crypto.randomUUID(); }} />
-                      <button type="button" className="icon-btn danger" onClick={() => { setVnExtras(prev => prev.filter((_, i) => i !== index)); vnOpKey.current = crypto.randomUUID(); }}><Trash2 size={12} /></button>
+                      <button type="button" className="icon-btn danger" onClick={() => { if (!window.confirm('¿Quitar este ítem?')) return; setVnExtras(prev => prev.filter((_, i) => i !== index)); vnOpKey.current = crypto.randomUUID(); }}><Trash2 size={12} /></button>
                     </div>
                   ))}
                 </div>

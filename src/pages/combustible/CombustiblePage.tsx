@@ -304,6 +304,7 @@ export default function CombustiblePage() {
   }, [logs, canManage]);
 
   const removeLog = async (id: number) => {
+    if (!window.confirm('¿Eliminar este registro de combustible?')) return;
     try { await combustibleApi.remove(id); cargarLogs(carros); }
     catch (err) { toast.error(getErrorMsg(err)); }
   };

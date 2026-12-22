@@ -225,12 +225,12 @@ export default function AppLayout() {
           paddingTop: isNativeApp ? 'env(safe-area-inset-top, 28px)' : 'env(safe-area-inset-top, 0px)',
         }}
       >
-        <div className="flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 h-14">
+        <div className="app-header flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 h-14">
           {/* Izquierda: marca y ubicación (desktop) */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <Link
               to={verCliente ? '/portal' : '/dashboard'}
-              className="flex items-center gap-2 min-w-0 shrink-0"
+              className="header-logo flex items-center gap-2 min-w-0 shrink-0"
             >
               <div className="w-8 h-8 rounded-lg overflow-hidden bg-white shrink-0 border border-slate-200 dark:border-white/15 p-0.5">
                 <img
@@ -252,7 +252,7 @@ export default function AppLayout() {
                 onClick={handleGoBack}
                 title={`Volver a ${prevTitle}`}
                 aria-label={`Volver a ${prevTitle}`}
-                className="hidden md:inline-flex items-center gap-1.5 min-h-[34px] px-2.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#242D3D] transition-colors shrink-0"
+                className="header-back inline-flex items-center gap-1.5 min-h-[34px] px-2.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#242D3D] transition-colors shrink-0"
               >
                 <ArrowLeft size={14} aria-hidden="true" />
                 <span>Volver</span>
@@ -265,13 +265,7 @@ export default function AppLayout() {
           </div>
 
           {/* Derecha: ubicación móvil, instalar PWA, tema y notificaciones */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <span
-              className="md:hidden inline-flex items-center max-w-[138px] min-[380px]:max-w-[180px] px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-white/10 truncate"
-              title={routeTitle}
-            >
-              {routeTitle}
-            </span>
+          <div className="header-left flex items-center gap-1.5 sm:gap-2 shrink-0">
             {deferredPrompt && (
               <button
                 type="button"
@@ -292,7 +286,7 @@ export default function AppLayout() {
               onClick={toggleTheme}
               aria-label={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
               title={theme === 'dark' ? 'Modo claro' : 'Modo oscuro'}
-              className="hidden md:inline-flex items-center justify-center w-9 h-9 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/10 transition-colors"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/10 transition-colors"
             >
               {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
             </button>

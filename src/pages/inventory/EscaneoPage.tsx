@@ -1626,6 +1626,7 @@ export default function EscaneoPage() {
                             title="Quitar de la venta"
                             aria-label={`Quitar ${item.producto.nombre} de la venta`}
                             onClick={() => {
+                              if (!window.confirm('¿Quitar este producto de la venta?')) return;
                               opKey.current = crypto.randomUUID();
                               setCarrito(prev => prev.filter((_, i) => i !== idx));
                             }}
@@ -1680,6 +1681,7 @@ export default function EscaneoPage() {
                             title="Quitar de la venta"
                             aria-label={`Quitar ${item.producto.nombre} de la venta`}
                             onClick={() => {
+                              if (!window.confirm('¿Quitar este producto de la venta?')) return;
                               opKey.current = crypto.randomUUID();
                               setCarrito(prev => prev.filter((_, i) => i !== idx));
                             }}

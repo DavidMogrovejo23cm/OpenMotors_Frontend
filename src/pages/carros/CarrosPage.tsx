@@ -147,7 +147,7 @@ function CarroCard({
             </Badge>
           </div>
           {canManage && (
-            <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 sm:gap-1">
+            <div className="absolute top-2.5 right-2.5 flex flex-col md:flex-row items-center gap-1.5 sm:gap-1">
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onEdit(carro); }}
@@ -172,7 +172,7 @@ function CarroCard({
           )}
         </div>
       ) : (
-        <div className="px-4 pt-3.5 flex items-center justify-between gap-2">
+        <div className="px-4 pt-3.5 flex flex-wrap md:flex-nowrap items-center justify-between gap-2">
           <Badge variant="default">{carro.tipo_vehiculo || 'Vehículo'}</Badge>
           {canManage && (
             <div className="flex items-center gap-1">

@@ -206,6 +206,7 @@ function TabPagos({ idEmpleado }: { idEmpleado: number }) {
   };
 
   const handleEliminar = async (id: number) => {
+    if (!window.confirm('¿Anular este pago?')) return;
     try {
       await pagosEmpleadoApi.remove(id);
       setPagos(prev => prev.filter(p => p.id_pago !== id));

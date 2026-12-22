@@ -1,3 +1,4 @@
+import { Trash2 } from 'lucide-react';
 /* ─────────────────────────────────────────────
    OpenMotors — Control de Cambio de Aceite de Motor
    Único mantenimiento monitoreado por kilometraje:
@@ -352,6 +353,7 @@ export function EstadoCarroLive({
   }, [cargarEstado, carro.kilometraje]);
 
   const eliminarRegistro = async () => {
+    if (!window.confirm('¿Eliminar el registro de cambio de aceite?')) return;
     if (deleting) return;
     setDeleting(true);
     try {
@@ -580,7 +582,7 @@ export function EstadoCarroLive({
                     onClick={eliminarRegistro}
                     className="inline-flex items-center gap-1.5 min-h-[44px] px-2.5 rounded-lg text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 transition-colors disabled:opacity-50"
                   >
-                    <RotateCcw size={12} />
+                    <Trash2 size={15} className="md:hidden" /><RotateCcw size={12} className="hidden md:block" />
                     {deleting ? 'Eliminando…' : 'Eliminar registro'}
                   </button>
                 )}

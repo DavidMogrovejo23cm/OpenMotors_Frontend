@@ -1,3 +1,4 @@
+import { Pencil, Trash2 } from 'lucide-react';
 import { forwardRef, type ButtonHTMLAttributes } from 'react';
 import { cn } from '../../lib/utils';
 import Spinner from './Spinner';
@@ -32,6 +33,9 @@ const sizes: Record<Size, string> = {
 
 const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   ({ variant = 'primary', size = 'md', loading, icon, iconRight, className, children, disabled, type = 'button', ...props }, ref) => {
+    const label = typeof children === 'string' ? children.trim() : '';
+    const edit = /^Editar\b/.test(label);
+    const remove = /^(Eliminar|Quitar)\b/.test(label);
     return (
       <button
         ref={ref}
@@ -43,6 +47,8 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(
           'disabled:opacity-70 disabled:cursor-not-allowed',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C81E2B] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#0E1117]',
           variants[variant],
+          edit && 'om-edit',
+          remove && 'om-remove',
           sizes[size],
           className,
         )}
@@ -51,7 +57,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         {loading ? (
           <Spinner size={size === 'sm' ? 14 : 16} color={variant === 'primary' || variant === 'danger' ? '#FFFFFF' : '#C81E2B'} />
         ) : (
-          icon
+          icon ?? (edit ? <Pencil size={15} className="md:hidden" /> : remove ? <Trash2 size={15} className="md:hidden" /> : null)
         )}
         {children}
         {!loading && iconRight}
