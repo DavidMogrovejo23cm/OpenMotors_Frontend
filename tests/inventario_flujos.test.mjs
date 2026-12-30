@@ -189,6 +189,21 @@ test('InventoryPage y DashboardPage usan acceso único a Historial de inventario
   assert.doesNotMatch(dash, /\/inventario\/escaneo\?tipo=/);
 });
 
+test('InventoryPage y EscaneoPage integran historial de movimientos con recuperación de repuestos eliminados', () => {
+  const inv = readSrc('src/pages/inventory/InventoryPage.tsx');
+  assert.match(inv, /HistorialMovimientosModal/);
+  assert.match(inv, /Historial de movimientos/);
+
+  const modal = readSrc('src/components/inventory/HistorialMovimientosModal.tsx');
+  assert.match(modal, /Repuestos eliminados/);
+  assert.match(modal, /productosApi\.cambiarEstado\(idProducto, true\)/);
+  assert.match(modal, /Recuperar repuesto/);
+
+  const esc = readSrc('src/pages/inventory/EscaneoPage.tsx');
+  assert.match(esc, /Repuestos eliminados/);
+  assert.match(esc, /productosApi\.cambiarEstado\(idProducto, true\)/);
+});
+
 test('InventoryPage resetea paginación al cambiar stockView, protege modales apilados, oculta inactivos y usa baja lógica al eliminar', () => {
   const src = readSrc('src/pages/inventory/InventoryPage.tsx');
   assert.match(src, /dismissible=\{!addStockOpen && !provModalOpen\}/);

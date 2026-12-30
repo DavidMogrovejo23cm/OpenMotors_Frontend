@@ -5,7 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom';
    ───────────────────────────────────────────── */
 
 import { useEffect, useState, useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
-import { Plus, Search, Pencil, Trash2, Package, AlertTriangle, ShoppingCart, Tags, FolderPlus, Minus, UserCheck, Mail, Camera, ImagePlus, PackagePlus, ScanBarcode, CheckCircle2, XCircle, X, ChevronDown, MoreVertical, FileText } from 'lucide-react';
+import { Plus, Search, Pencil, Trash2, Package, AlertTriangle, ShoppingCart, Tags, FolderPlus, Minus, UserCheck, Mail, Camera, ImagePlus, PackagePlus, ScanBarcode, CheckCircle2, XCircle, X, ChevronDown, MoreVertical, FileText, History } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -39,6 +39,7 @@ import Modal from '../../components/ui/Modal';
 import BarcodeCamera from '../../components/inventory/BarcodeCamera';
 import FacturaProveedorInput from '../../components/inventory/FacturaProveedorInput';
 import FacturaComprobanteModal from '../../components/inventory/FacturaComprobanteModal';
+import HistorialMovimientosModal from '../../components/inventory/HistorialMovimientosModal';
 import { PageHeader, StateBlock } from '../../components/ui/WorkshopUI';
 import {
   esStockBajoMinimo,
@@ -570,6 +571,7 @@ export default function InventoryPage() {
   const [createFacturaUploading, setCreateFacturaUploading] = useState(false);
 
   const [historialFacturasOpen, setHistorialFacturasOpen] = useState(false);
+  const [historialMovOpen, setHistorialMovOpen] = useState(false);
   const [historialProductoFiltro, setHistorialProductoFiltro] = useState<Producto | null>(null);
 
   const sellOpKey = useRef(crypto.randomUUID());
@@ -1309,6 +1311,7 @@ export default function InventoryPage() {
 
   /* KPI cards (unificados con stock_minimo real del producto) */
   const activosCount = productos.filter((p) => p.activo !== false).length;
+  const productosEliminados = productos.filter((p) => p.activo === false);
   const lowStock  = productos.filter((p) => p.activo !== false && isBajoMinimo(p)).length;
   const outStock  = productos.filter((p) => p.activo !== false && p.stock === 0).length;
 
@@ -1329,6 +1332,19 @@ export default function InventoryPage() {
         meta={<Badge variant="default">{activosCount} registrados</Badge>}
         actions={
           <>
+            {(isAdmin || canEdit) && (
+              <Button
+                type="button"
+                variant="secondary"
+                icon={<History size={15} />}
+                onClick={() => setHistorialMovOpen(true)}
+              >
+                <span>Historial de movimientos</span>
+                {productosEliminados.length > 0 && (
+                  <Badge variant="warning">{productosEliminados.length}</Badge>
+                )}
+              </Button>
+            )}
             {(isAdmin || canEdit) && (
               <div className="relative" ref={headerMenuRef}>
                 <Button
@@ -2827,6 +2843,15 @@ export default function InventoryPage() {
       </Modal>
 
       {/* ─── Modal Historial de facturas de proveedor ─── */}
+      <HistorialMovimientosModal
+        open={historialMovOpen}
+        onClose={() => setHistorialMovOpen(false)}
+        productosEliminados={productosEliminados}
+        catName={catName}
+        canRecover={canEdit}
+        onRecovered={() => void fetchData()}
+      />
+
       <HistorialFacturasModal
         open={historialFacturasOpen}
         onClose={() => {

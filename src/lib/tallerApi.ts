@@ -122,6 +122,7 @@ export const herramientasApi = {
 };
 export interface Movimiento {
   id_movimiento: number;
+  id_producto: number;
   fecha: string;
   tipo_movimiento: string;
   producto_nombre: string;

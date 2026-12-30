@@ -84,6 +84,8 @@ test('ContabilidadPage, CajaPanel, PagosPage e InvoicePage cumplen contratos de 
   assert.match(contab, /text-red-700 dark:text-red-400/);
   assert.match(contab, /esCompraInventario/);
   assert.doesNotMatch(contab, /CONCEPTOS_GASTO = \[[^\]]*'Compra inventario'/);
+  assert.doesNotMatch(contab, /Desglose del período/);
+  assert.doesNotMatch(contab, /Rentabilidad y márgenes/);
 
   const caja = readSrc('src/components/contabilidad/CajaPanel.tsx');
   assert.equal((caja.match(/dismissible=\{!saving\}/g) ?? []).length, 3);

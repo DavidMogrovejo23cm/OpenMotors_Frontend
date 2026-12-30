@@ -1,5 +1,4 @@
 import { cobrosDeOrdenes } from '../../lib/utils';
-import { distribuirCobro } from '../../lib/cobros';
 /* ─────────────────────────────────────────────
    OpenMotors — Contabilidad del Negocio
    Filtros: Día · Semana · Mes · Año · Todo
@@ -9,7 +8,7 @@ import { useEffect, useState, useMemo, useCallback, useRef, useLayoutEffect } fr
 import { sanitizarMatrizAoa } from '../../lib/excelSafe';
 import {
   TrendingUp, DollarSign, Wallet, Plus, Trash2,
-  ArrowUpRight, ArrowDownRight, BarChart2, Receipt, Calendar,
+  ArrowUpRight, ArrowDownRight, BarChart2, Calendar,
   Download, TrendingDown, Target, Activity, Printer, MoreVertical, AlertTriangle,
 } from 'lucide-react';
 import {
@@ -687,25 +686,6 @@ export default function ContabilidadPage() {
   const [loading,       setLoading]       = useState(true);
   const [loadError,     setLoadError]     = useState('');
   const [exportLoading,  setExportLoading]  = useState(false);
-  const [desglose, setDesglose] = useState<{ mano: number; rep: number } | null>(null);
-  const [desgloseLoading, setDesgloseLoading] = useState(false);
-
-  interface CierreResult {
-    manoRevenue: number;
-    repRevenue:  number;
-    repCosto:    number;
-    repProfit:   number;
-    repMargen:   number;
-    totalRevenue: number;
-    totalCosto:   number;
-    gananciaReal: number;
-    margenReal:   number;
-    label: string;
-  }
-  const [cierre, setCierre] = useState<CierreResult | null>(null);
-  const [cierreLoading, setCierreLoading] = useState(false);
-  /* Una vez el usuario calcula el cierre, se recalcula solo al cambiar el filtro (día/semana/mes/año). */
-  const cierreActivoRef = useRef(false);
   const [modalGasto,    setModalGasto]    = useState(false);
   const [savingGasto,   setSavingGasto]   = useState(false);
   const [deletingGastoId, setDeletingGastoId] = useState<number | null>(null);
@@ -1075,53 +1055,6 @@ export default function ContabilidadPage() {
     },
     { label:'Ticket promedio', value:fmtMoney(ticketPromedio),  sub:`${serviciosPeriodo} cobros registrados`, icon:Target, color: isDark ? '#C4B5FD' : '#6D28D9', bg:'rgba(139,92,246,0.08)', border:'rgba(139,92,246,0.2)' },
   ];
-
-  /* ── Calcular cierre de caja del período ── */
-  const calcularCierre = useCallback(async () => {
-    cierreActivoRef.current = true;
-    setCierreLoading(true);
-    try {
-      const ordered = filtrar(cobrosDeOrdenes(registros));
-      const facturasDirectas = filtrar(facturas.filter(f => f.origen_venta === 'INVENTARIO' && !registros.some(r => r.id_factura === f.id_factura)).map(f => ({ ...f, fecha: f.fecha_emision || f.fecha })));
-      
-      const movimientos = [
-        ...ordered.map(r => ({ monto: r.costo_total, total: registros.find(o => o.id_registro === r.id_registro)?.costo_total ?? r.costo_total, detalles: r.detalles ?? [] })),
-        ...await Promise.all(facturasDirectas.map(async f => ({
-          monto: f.costo_total,
-          total: f.costo_total,
-          detalles: (await detallesFacturaApi.byFactura(f.id_factura)).data as DetalleFila[],
-        }))),
-      ];
-      const prodMap = new Map(productos.map(p => [p.id_producto, p]));
-      let manoRevenue = 0, repRevenue = 0, repCosto = 0;
-      for (const m of movimientos) {
-        const d = distribuirCobro(m.monto, m.total, m.detalles, id => prodMap.get(id)?.costo ?? 0);
-        manoRevenue += d.mano;
-        repRevenue += d.repuestos;
-        repCosto += d.costoRepuestos;
-      }
-
-      const repProfit   = repRevenue - repCosto;
-      const repMargen   = repRevenue > 0 ? (repProfit / repRevenue) * 100 : 0;
-      const totalRevenue = manoRevenue + repRevenue;
-      const totalCosto  = repCosto;
-      const gananciaReal = totalRevenue - totalCosto;
-      const margenReal  = totalRevenue > 0 ? (gananciaReal / totalRevenue) * 100 : 0;
-
-      setCierre({
-        manoRevenue, repRevenue, repCosto, repProfit, repMargen,
-        totalRevenue, totalCosto, gananciaReal, margenReal,
-        label: filtroLabel(filtroTipo, filtroFecha, filtroMes, filtroAnio),
-      });
-    } catch (err) { setCierre(null); toast.error(getErrorMsg(err)); } finally { setCierreLoading(false); }
-  }, [filtrar, registros, facturas, productos, filtroTipo, filtroFecha, filtroMes, filtroAnio, toast]);
-
-  /* Recalcular el cierre automáticamente al cambiar el filtro (si ya estaba activo) y limpiar desglose previo. */
-  useEffect(() => {
-    setDesglose(null);
-    if (cierreActivoRef.current) calcularCierre();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filtroTipo, filtroFecha, filtroMes, filtroAnio]);
 
   useEffect(() => {
     if (!masAccionesOpen) return;
@@ -1560,237 +1493,6 @@ export default function ContabilidadPage() {
             </div>
           </details>
         </div>
-      </div>
-
-      {/* ─── Desglose Mano de Obra vs Repuestos ─── */}
-      <div className="section-enter rounded-2xl p-5 hidden md:flex flex-wrap gap-4 items-center"
-           style={{ background: isDark ? 'rgba(255,255,255,0.025)' : '#F8F9FC',
-                    border: `1px solid ${isDark ? 'rgba(255,255,255,0.06)' : '#E4E7EC'}` }}>
-        <div className="flex-1 min-w-0">
-          <p className="text-[10px] tracking-[0.2em] uppercase font-black mb-1"
-             style={{ color: 'var(--om-muted)' }}>
-            Desglose del período
-          </p>
-          {desglose ? (
-            <div className="flex flex-wrap gap-6">
-              <div>
-                <p className="text-[10px] text-blue-700 dark:text-blue-300 uppercase font-bold mb-0.5">Mano de obra</p>
-                <p className="text-xl font-black text-blue-700 dark:text-blue-400">{fmtMoney(desglose.mano)}</p>
-                {(desglose.mano + desglose.rep) > 0 &&
-                  <p className="text-[10px]" style={{ color: 'var(--om-muted)' }}>
-                    {((desglose.mano / (desglose.mano + desglose.rep)) * 100).toFixed(1)}% del total
-                  </p>}
-              </div>
-              <div>
-                <p className="text-[10px] text-amber-700 dark:text-amber-300 uppercase font-bold mb-0.5">Repuestos</p>
-                <p className="text-xl font-black text-amber-700 dark:text-amber-400">{fmtMoney(desglose.rep)}</p>
-                {(desglose.mano + desglose.rep) > 0 &&
-                  <p className="text-[10px]" style={{ color: 'var(--om-muted)' }}>
-                    {((desglose.rep / (desglose.mano + desglose.rep)) * 100).toFixed(1)}% del total
-                  </p>}
-              </div>
-            </div>
-          ) : (
-            <p className="text-[11px]" style={{ color: 'var(--om-muted)' }}>
-              Calcula cuánto viene de mano de obra y cuánto de repuestos.
-            </p>
-          )}
-        </div>
-        <button
-          type="button"
-          disabled={desgloseLoading}
-          onClick={async () => {
-            const ordered = filtrar(cobrosDeOrdenes(registros));
-            const facturasDirectas = filtrar(facturas.filter(f => f.origen_venta === 'INVENTARIO' && !registros.some(r => r.id_factura === f.id_factura)).map(f => ({ ...f, fecha: f.fecha_emision || f.fecha })));
-            setDesgloseLoading(true);
-            try {
-              const movimientos = [
-                ...ordered.map(r => ({ monto: r.costo_total, total: registros.find(o => o.id_registro === r.id_registro)?.costo_total ?? r.costo_total, detalles: r.detalles ?? [] })),
-                ...await Promise.all(facturasDirectas.map(async f => ({
-                  monto: f.costo_total,
-                  total: f.costo_total,
-                  detalles: (await detallesFacturaApi.byFactura(f.id_factura)).data as DetalleFila[],
-                }))),
-              ];
-              let mano = 0, rep = 0;
-              for (const m of movimientos) {
-                const d = distribuirCobro(m.monto, m.total, m.detalles);
-                mano += d.mano; rep += d.repuestos;
-              }
-              setDesglose({ mano, rep });
-            } catch (err) { setDesglose(null); toast.error(getErrorMsg(err)); } finally {
-              setDesgloseLoading(false);
-            }
-          }}
-          className="flex items-center gap-1.5 min-h-[44px] text-[11px] font-bold px-4 py-2.5 rounded-xl transition-all shrink-0"
-          style={{
-            background: desgloseLoading ? 'rgba(59,130,246,0.04)' : 'rgba(59,130,246,0.1)',
-            color: 'var(--om-info)',
-            border: '1px solid rgba(59,130,246,0.2)',
-            cursor: desgloseLoading ? 'wait' : 'pointer',
-          }}>
-          <Activity size={13}/> {desgloseLoading ? 'Calculando...' : desglose ? 'Recalcular' : 'Calcular desglose'}
-        </button>
-      </div>
-
-      {/* ─── RENTABILIDAD Y MÁRGENES ─── */}
-      <div className={`section-enter rounded-2xl overflow-hidden ${mobileTab === 'analisis' ? 'block' : 'hidden md:block'}`}
-           style={{ border: `1px solid ${isDark ? 'rgba(225,20,40,0.15)' : 'rgba(225,20,40,0.2)'}` }}>
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
-             style={{ background: isDark ? 'rgba(225,20,40,0.08)' : 'rgba(225,20,40,0.06)' }}>
-          <div>
-            <p className="text-[10px] tracking-[0.2em] uppercase font-black text-gm-red">Rentabilidad y márgenes</p>
-            <p className="text-sm font-bold mt-0.5" style={{ color: isDark ? 'rgba(255,255,255,0.75)' : '#15151B' }}>
-              Mano de obra vs Repuestos · {cierre ? cierre.label : filtroLabel(filtroTipo, filtroFecha, filtroMes, filtroAnio)}
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={cierreLoading}
-            onClick={calcularCierre}
-            className="flex items-center gap-1.5 min-h-[44px] text-[11px] font-bold px-4 py-2.5 rounded-xl transition-all"
-            style={{
-              background: cierreLoading ? 'rgba(225,20,40,0.04)' : 'rgba(225,20,40,0.12)',
-              color: cierreLoading
-                ? (isDark ? 'rgba(252,165,165,0.5)' : 'rgba(185,28,28,0.5)')
-                : (isDark ? '#FCA5A5' : '#B91C1C'),
-              border: '1px solid rgba(225,20,40,0.25)',
-              cursor: cierreLoading ? 'wait' : 'pointer',
-            }}>
-            <Receipt size={13}/> {cierreLoading ? 'Calculando...' : cierre ? 'Recalcular' : 'Calcular márgenes'}
-          </button>
-        </div>
-
-        {cierre ? (() => {
-          const moPC  = cierre.totalRevenue > 0 ? (cierre.manoRevenue / cierre.totalRevenue) * 100 : 0;
-          const repPC = cierre.totalRevenue > 0 ? (cierre.repRevenue  / cierre.totalRevenue) * 100 : 0;
-          const moHealth  = moPC  >= 40 ? 'good' : moPC  >= 20 ? 'mid' : 'low';
-          const repHealth = cierre.repMargen >= 30 ? 'good' : cierre.repMargen >= 15 ? 'mid' : 'low';
-          const hColor = (h: 'good'|'mid'|'low') => h === 'good' ? '#10B981' : h === 'mid' ? '#F59E0B' : '#F43F5E';
-          const hBadgeClass = (h: 'good'|'mid'|'low') =>
-            h === 'good'
-              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
-              : h === 'mid'
-                ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                : 'bg-red-500/15 text-red-700 dark:text-rose-400';
-          const hTextClass = (h: 'good'|'mid'|'low') =>
-            h === 'good'
-              ? 'text-emerald-700 dark:text-emerald-400'
-              : h === 'mid'
-                ? 'text-amber-700 dark:text-amber-300'
-                : 'text-red-700 dark:text-rose-400';
-          const hLabel = (h: 'good'|'mid'|'low', type: 'mo'|'rep') =>
-            type === 'mo'
-              ? h === 'good' ? '✓ Buena participación' : h === 'mid' ? '⚠ Puede subir' : '✗ Poca mano de obra'
-              : h === 'good' ? '✓ Buen margen' : h === 'mid' ? '⚠ Margen ajustado' : '✗ Revisa tus precios';
-
-          return (
-            <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-5">
-              {/* MANO DE OBRA */}
-              <div className="rounded-xl p-4 min-w-0" style={{ background: isDark ? 'rgba(59,130,246,0.07)' : 'rgba(59,130,246,0.05)', border: '1px solid rgba(59,130,246,0.15)' }}>
-                <div className="flex items-center justify-between mb-3 gap-2">
-                  <p className="text-[10px] font-black uppercase tracking-wider text-blue-700 dark:text-blue-400">💪 Mano de obra</p>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${hBadgeClass(moHealth)}`}>
-                    {hLabel(moHealth, 'mo')}
-                  </span>
-                </div>
-                <p className="text-lg sm:text-2xl font-black text-blue-700 dark:text-blue-400 tabular-nums min-w-0 break-words">{fmtMoney(cierre.manoRevenue)}</p>
-                <p className="text-[11px] text-blue-700 dark:text-blue-300 mt-1">100% margen — costo $0.00</p>
-                {/* Barra de participación */}
-                <div className="mt-3">
-                  <div className="flex justify-between text-[10px] mb-1" style={{ color: 'var(--om-muted)' }}>
-                    <span>% del ingreso total</span>
-                    <span className="font-bold text-blue-700 dark:text-blue-400">{moPC.toFixed(1)}%</span>
-                  </div>
-                  <div className="h-2 rounded-full overflow-hidden" style={{ background: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)' }}>
-                    <div className="h-full rounded-full transition-all" style={{ width: `${Math.min(moPC, 100)}%`, background: 'linear-gradient(90deg,#3B82F6,#60A5FA)' }}/>
-                  </div>
-                </div>
-              </div>
-
-              {/* REPUESTOS */}
-              <div className="rounded-xl p-4 min-w-0" style={{ background: isDark ? 'rgba(245,158,11,0.07)' : 'rgba(245,158,11,0.05)', border: '1px solid rgba(245,158,11,0.15)' }}>
-                <div className="flex items-center justify-between mb-3 gap-2">
-                  <p className="text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300">🔧 Repuestos</p>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${hBadgeClass(repHealth)}`}>
-                    {hLabel(repHealth, 'rep')}
-                  </span>
-                </div>
-                <p className="text-lg sm:text-2xl font-black text-amber-700 dark:text-amber-400 tabular-nums min-w-0 break-words">{fmtMoney(cierre.repRevenue)}</p>
-                <div className="flex gap-4 mt-1">
-                  <p className="text-[11px] text-amber-700 dark:text-amber-300">Costo: {fmtMoney(cierre.repCosto)}</p>
-                  <p className="text-[11px] text-amber-700 dark:text-amber-300">Ganancia: {fmtMoney(cierre.repProfit)}</p>
-                </div>
-                {/* Barra de margen */}
-                <div className="mt-3">
-                  <div className="flex justify-between text-[10px] mb-1" style={{ color: 'var(--om-muted)' }}>
-                    <span>Margen de ganancia</span>
-                    <span className={`font-bold ${hTextClass(repHealth)}`}>{cierre.repMargen.toFixed(1)}%</span>
-                  </div>
-                  <div className="h-2 rounded-full overflow-hidden" style={{ background: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)' }}>
-                    <div className="h-full rounded-full transition-all" style={{ width: `${Math.min(cierre.repMargen, 100)}%`, background: `linear-gradient(90deg,${hColor(repHealth)},${hColor(repHealth)}88)` }}/>
-                  </div>
-                </div>
-                {/* Split participación */}
-                <div className="mt-2 flex justify-between text-[10px]" style={{ color: 'var(--om-muted)' }}>
-                  <span>% del ingreso total</span>
-                  <span className="font-bold text-amber-700 dark:text-amber-300">{repPC.toFixed(1)}%</span>
-                </div>
-              </div>
-
-              {/* RESUMEN TOTAL */}
-              <div className="md:col-span-2 rounded-xl p-4"
-                   style={{ background: isDark ? 'rgba(255,255,255,0.03)' : '#F8F9FC', border: `1px solid ${isDark ? 'rgba(255,255,255,0.07)' : '#E4E7EC'}` }}>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  <div>
-                    <p className="text-[10px] uppercase font-bold mb-1" style={{ color: 'var(--om-muted)' }}>Ingreso bruto</p>
-                    <p className="text-lg font-black text-emerald-700 dark:text-emerald-400 tabular-nums">{fmtMoney(cierre.totalRevenue)}</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] uppercase font-bold mb-1" style={{ color: 'var(--om-muted)' }}>Costo repuestos</p>
-                    <p className="text-lg font-black text-red-700 dark:text-rose-400 tabular-nums">{fmtMoney(cierre.totalCosto)}</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] uppercase font-bold mb-1" style={{ color: 'var(--om-muted)' }}>Ganancia real</p>
-                    <p className={`text-lg font-black tabular-nums ${cierre.gananciaReal >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-rose-400'}`}>{fmtMoney(cierre.gananciaReal)}</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] uppercase font-bold mb-1" style={{ color: 'var(--om-muted)' }}>Margen neto</p>
-                    <p className={`text-lg font-black tabular-nums ${cierre.margenReal >= 40 ? 'text-emerald-700 dark:text-emerald-400' : cierre.margenReal >= 20 ? 'text-amber-700 dark:text-amber-300' : 'text-red-700 dark:text-rose-400'}`}>
-                      {cierre.margenReal.toFixed(1)}%
-                    </p>
-                  </div>
-                </div>
-                {/* Barra visual mano vs repuesto */}
-                <div className="mt-4">
-                  <p className="text-[10px] mb-2 font-semibold" style={{ color: 'var(--om-muted)' }}>Composición del ingreso</p>
-                  <div className="h-3 rounded-full overflow-hidden flex">
-                    {cierre.manoRevenue > 0 && (
-                      <div style={{ width: `${moPC}%`, background: 'linear-gradient(90deg,#3B82F6,#60A5FA)', flexShrink: 0 }}/>
-                    )}
-                    {cierre.repRevenue > 0 && (
-                      <div style={{ width: `${repPC}%`, background: 'linear-gradient(90deg,#F59E0B,#FCD34D)', flexShrink: 0 }}/>
-                    )}
-                  </div>
-                  <div className="flex gap-4 mt-1.5">
-                    <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-blue-400"/><span className="text-[10px]" style={{ color: 'var(--om-muted)' }}>Mano de obra {moPC.toFixed(0)}%</span></div>
-                    <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-amber-400"/><span className="text-[10px]" style={{ color: 'var(--om-muted)' }}>Repuestos {repPC.toFixed(0)}%</span></div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          );
-        })() : (
-          <div className="px-5 py-8 text-center">
-            <p className="text-[11px]" style={{ color: 'var(--om-muted)' }}>
-              Presiona "Calcular márgenes" para ver tus márgenes reales por mano de obra y repuestos.
-            </p>
-            <p className="text-[10px] mt-1" style={{ color: 'var(--om-muted)' }}>
-              Usa el margen de repuestos para saber si estás ganando bien o mal con cada producto.
-            </p>
-          </div>
-        )}
       </div>
 
       {/* ─── Gráfico de negocio profesional ─── */}

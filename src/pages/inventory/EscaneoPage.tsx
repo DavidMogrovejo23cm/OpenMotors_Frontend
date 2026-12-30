@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Download, FileText, Search, X } from 'lucide-react';
+import { ArrowLeft, Download, FileText, History, Package, RotateCcw, Search, X } from 'lucide-react';
 import { consumeNavBack, getPreviousNavTarget, getRouteTitle } from '../../lib/navigation';
+import { productosApi } from '../../lib/api';
 import { kardexApi, type Movimiento } from '../../lib/tallerApi';
+import type { Producto } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../components/ui/Toast';
-import { fmtDate, getErrorMsg } from '../../lib/utils';
-import { hasMinSearch } from '../../lib/search';
+import { fmtDate, fmtMoney, getErrorMsg } from '../../lib/utils';
+import { hasMinSearch, matchesSearch } from '../../lib/search';
 import { ORIGEN_MOVIMIENTO_LABEL, TIPO_MOVIMIENTO_LABEL } from '../../lib/inventarioHelpers';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
@@ -31,8 +33,13 @@ export default function EscaneoPage() {
     isAdmin ||
     !!user?.permisos?.includes('inventario_entradas') ||
     !!user?.permisos?.includes('inventario_consumos');
+  const puedeRecuperar = isAdmin || !!user?.permisos?.includes('inventario_entradas');
 
+  const [vista, setVista] = useState<'movimientos' | 'eliminados'>('movimientos');
   const [movimientos, setMovimientos] = useState<Movimiento[]>([]);
+  const [productosEliminados, setProductosEliminados] = useState<Producto[]>([]);
+  const [busquedaEliminados, setBusquedaEliminados] = useState('');
+  const [recoveringId, setRecoveringId] = useState<number | null>(null);
   const [totalMovs, setTotalMovs] = useState(0);
   const [offset, setOffset] = useState(0);
   const [movPageSize, setMovPageSize] = useState(DEFAULT_MOV_PAGE_SIZE);
@@ -79,6 +86,56 @@ export default function EscaneoPage() {
       if (seq === loadSeq.current) setLoading(false);
     }
   }, [puedeVerMovimientos, offset, movPageSize, filtroTipo, codigoFiltroApi, fechaInicio, fechaFin]);
+
+  const loadEliminados = useCallback(async () => {
+    if (!puedeRecuperar) {
+      setProductosEliminados([]);
+      return;
+    }
+    try {
+      const res = await productosApi.list({ incluir_inactivos: true });
+      const all = Array.isArray(res.data) ? (res.data as Producto[]) : [];
+      setProductosEliminados(all.filter(p => p.activo === false));
+    } catch {
+      /* si falla, mantener estado actual */
+    }
+  }, [puedeRecuperar]);
+
+  useEffect(() => {
+    void loadEliminados();
+  }, [loadEliminados]);
+
+  const eliminadosById = useMemo(
+    () => new Map(productosEliminados.map(p => [p.id_producto, p])),
+    [productosEliminados],
+  );
+
+  const eliminadosFiltrados = useMemo(
+    () =>
+      productosEliminados.filter(p =>
+        matchesSearch(busquedaEliminados, [
+          p.nombre,
+          p.codigo_personal,
+          p.codigo_barras,
+          p.codigo_proveedor,
+        ]),
+      ),
+    [productosEliminados, busquedaEliminados],
+  );
+
+  const recuperarProducto = async (idProducto: number, nombre: string) => {
+    if (!puedeRecuperar || recoveringId !== null) return;
+    setRecoveringId(idProducto);
+    try {
+      await productosApi.cambiarEstado(idProducto, true);
+      toast.success(`Repuesto "${nombre}" recuperado en el inventario.`);
+      await loadEliminados();
+    } catch (e) {
+      toast.error(getErrorMsg(e));
+    } finally {
+      setRecoveringId(null);
+    }
+  };
 
   useEffect(() => {
     const delay = codigoFiltroApi ? 220 : 0;
@@ -175,6 +232,112 @@ export default function EscaneoPage() {
         />
       ) : (
         <section className="space-y-4" aria-label="Historial de inventario">
+          {puedeRecuperar && (
+            <div className="flex flex-wrap gap-2" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={vista === 'movimientos'}
+                onClick={() => setVista('movimientos')}
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-colors ${
+                  vista === 'movimientos'
+                    ? 'bg-[#C81E2B] text-white'
+                    : 'bg-white dark:bg-[#161B24] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                <History size={14} aria-hidden="true" />
+                <span>Movimientos ({totalMovs})</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={vista === 'eliminados'}
+                onClick={() => setVista('eliminados')}
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-colors ${
+                  vista === 'eliminados'
+                    ? 'bg-[#C81E2B] text-white'
+                    : 'bg-white dark:bg-[#161B24] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                <RotateCcw size={14} aria-hidden="true" />
+                <span>Repuestos eliminados ({productosEliminados.length})</span>
+              </button>
+            </div>
+          )}
+
+          {vista === 'eliminados' && puedeRecuperar ? (
+            <div className="bg-white dark:bg-[#161B24] border border-slate-200/90 dark:border-white/10 rounded-xl p-4 space-y-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+              {productosEliminados.length > 0 && (
+                <div>
+                  <div className="search-d w-full sm:max-w-md">
+                    <Search size={14} aria-hidden="true" />
+                    <input
+                      className="gm-input-d w-full"
+                      placeholder="Buscar repuesto eliminado por nombre o código..."
+                      value={busquedaEliminados}
+                      onChange={e => setBusquedaEliminados(e.target.value)}
+                    />
+                    {busquedaEliminados && (
+                      <button
+                        type="button"
+                        onClick={() => setBusquedaEliminados('')}
+                        aria-label="Limpiar búsqueda de eliminados"
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
+                  <SearchMinHint query={busquedaEliminados} />
+                </div>
+              )}
+
+              {eliminadosFiltrados.length === 0 ? (
+                <StateBlock
+                  kind="empty"
+                  icon={Package}
+                  title={
+                    hasMinSearch(busquedaEliminados)
+                      ? 'Sin repuestos eliminados que coincidan'
+                      : 'No hay repuestos eliminados'
+                  }
+                  description="Cuando elimines un repuesto del inventario podrás recuperarlo desde aquí."
+                />
+              ) : (
+                <div className="space-y-2.5">
+                  {eliminadosFiltrados.map(p => (
+                    <div
+                      key={p.id_producto}
+                      className="rounded-xl border border-slate-200 dark:border-white/10 p-3.5 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70 dark:bg-white/[0.02]"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold text-sm text-slate-900 dark:text-white truncate">{p.nombre}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                          <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">
+                            {p.codigo_personal || '—'}
+                          </span>
+                          {' · '}Stock guardado: <strong>{p.stock}</strong>
+                          {' · '}PVP: <strong>{fmtMoney(p.pvp)}</strong>
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        icon={<RotateCcw size={14} />}
+                        loading={recoveringId === p.id_producto}
+                        disabled={recoveringId !== null}
+                        onClick={() => void recuperarProducto(p.id_producto, p.nombre)}
+                        className="min-h-[40px] shrink-0"
+                      >
+                        Recuperar repuesto
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+          <>
           <div className="bg-white dark:bg-[#161B24] border border-slate-200/90 dark:border-white/10 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
             <div className="p-3.5 border-b border-slate-200/80 dark:border-white/10 bg-slate-50/60 dark:bg-white/[0.02] flex flex-wrap gap-3 items-start">
               <div className="flex flex-col gap-1 flex-1 min-w-0 w-full sm:w-auto sm:min-w-[220px] sm:max-w-md">
@@ -308,6 +471,7 @@ export default function EscaneoPage() {
                       )}
                     </div>
                   ) : movimientos.map(m => {
+                    const eliminado = eliminadosById.get(m.id_producto);
                     const tipoStyle =
                       m.tipo_movimiento === 'ENTRADA'
                         ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/25'
@@ -318,7 +482,10 @@ export default function EscaneoPage() {
                       <article key={m.id_movimiento} className="rounded-xl border border-slate-200/90 dark:border-white/10 bg-slate-50/50 dark:bg-white/[0.02] p-3.5 space-y-2.5">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="font-bold text-sm text-slate-900 dark:text-white leading-snug">{m.producto_nombre}</p>
+                            <p className="font-bold text-sm text-slate-900 dark:text-white leading-snug flex items-center gap-1.5 flex-wrap">
+                              <span>{m.producto_nombre}</span>
+                              {eliminado && <Badge variant="warning">Eliminado</Badge>}
+                            </p>
                             {(m.codigo_personal || m.codigo_barras) && (
                               <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
                                 {m.codigo_personal || m.codigo_barras}
@@ -364,18 +531,34 @@ export default function EscaneoPage() {
                             </p>
                           )}
                         </div>
-                        {m.comprobante_url && (
-                          <div className="pt-1">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="secondary"
-                              icon={<FileText size={14} />}
-                              className="w-full min-h-[44px]"
-                              onClick={() => setComprobanteModalMov(m)}
-                            >
-                              Ver factura
-                            </Button>
+                        {(m.comprobante_url || (eliminado && puedeRecuperar)) && (
+                          <div className="pt-1 flex flex-wrap gap-2">
+                            {eliminado && puedeRecuperar && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                icon={<RotateCcw size={14} />}
+                                loading={recoveringId === eliminado.id_producto}
+                                disabled={recoveringId !== null}
+                                className="flex-1 min-h-[44px]"
+                                onClick={() => void recuperarProducto(eliminado.id_producto, eliminado.nombre)}
+                              >
+                                Recuperar repuesto
+                              </Button>
+                            )}
+                            {m.comprobante_url && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                icon={<FileText size={14} />}
+                                className="flex-1 min-h-[44px]"
+                                onClick={() => setComprobanteModalMov(m)}
+                              >
+                                Ver factura
+                              </Button>
+                            )}
                           </div>
                         )}
                       </article>
@@ -420,6 +603,7 @@ export default function EscaneoPage() {
                           </td>
                         </tr>
                       ) : movimientos.map(m => {
+                        const eliminado = eliminadosById.get(m.id_producto);
                         const tipoStyle =
                           m.tipo_movimiento === 'ENTRADA'
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/25'
@@ -430,11 +614,29 @@ export default function EscaneoPage() {
                           <tr key={m.id_movimiento}>
                             <td className="whitespace-nowrap text-xs text-slate-600 dark:text-slate-400">{fmtDate(m.fecha)}</td>
                             <td>
-                              <p className="font-semibold text-slate-900 dark:text-white">{m.producto_nombre}</p>
+                              <p className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                                <span>{m.producto_nombre}</span>
+                                {eliminado && <Badge variant="warning">Eliminado</Badge>}
+                              </p>
                               {(m.codigo_personal || m.codigo_barras) && (
                                 <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                                   {m.codigo_personal || m.codigo_barras}
                                 </p>
+                              )}
+                              {eliminado && puedeRecuperar && (
+                                <div className="mt-1">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="secondary"
+                                    icon={<RotateCcw size={12} />}
+                                    loading={recoveringId === eliminado.id_producto}
+                                    disabled={recoveringId !== null}
+                                    onClick={() => void recuperarProducto(eliminado.id_producto, eliminado.nombre)}
+                                  >
+                                    Recuperar
+                                  </Button>
+                                </div>
                               )}
                             </td>
                             <td>
@@ -494,6 +696,8 @@ export default function EscaneoPage() {
             pageSizeOptions={[10, 20, 50]}
             itemLabel="movimientos"
           />
+          </>
+          )}
         </section>
       )}
 
