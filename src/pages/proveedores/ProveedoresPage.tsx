@@ -14,7 +14,8 @@ import Button from '../../components/ui/Button';
 import { StateBlock } from '../../components/ui/WorkshopUI';
 import { productosApi, proveedorContactosApi } from '../../lib/api';
 import { fmtMoney, getErrorMsg } from '../../lib/utils';
-import { matchesSearch } from '../../lib/search';
+import { hasMinSearch, matchesSearch } from '../../lib/search';
+import SearchMinHint from '../../components/ui/SearchMinHint';
 import { filtrarCelularEc, validarCelular, validarCorreo } from '../../lib/validaciones';
 import { useToast } from '../../components/ui/Toast';
 import { useAuth } from '../../contexts/AuthContext';
@@ -241,10 +242,12 @@ export default function ProveedoresPage() {
     });
   }, [productos, contactos]);
 
+  const hasActiveFilters = hasMinSearch(search) || filterAlert;
+
   const gruposFiltrados = useMemo(() => {
     return grupos.filter(([codigo, ps]) => {
       if (filterAlert && !ps.some(p => isLowStockProduct(p))) return false;
-      if (!search.trim()) return true;
+      if (!hasMinSearch(search)) return true;
       const contacto = contactos[codigo];
       return matchesSearch(search, [
         codigo,
@@ -278,7 +281,7 @@ export default function ProveedoresPage() {
   }, [productos, viewCodigo]);
 
   const productosModalFiltrados = useMemo(() => {
-    if (!productSearch.trim()) return productosDelProveedor;
+    if (!hasMinSearch(productSearch)) return productosDelProveedor;
     return productosDelProveedor.filter(p =>
       matchesSearch(productSearch, [
         p.nombre,
@@ -431,24 +434,27 @@ export default function ProveedoresPage() {
         </div>
 
         {/* Buscador */}
-        <div className="px-4 py-3 bg-slate-50/70 dark:bg-white/[0.02] border-b border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
-          <div className="search-d w-full sm:max-w-sm">
-            <Search size={14} aria-hidden="true" />
-            <input
-              className="gm-input-d w-full"
-              placeholder="Buscar proveedor, código o producto…"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              aria-label="Buscar proveedor, código o producto"
-            />
-            {search && (
-              <button type="button" onClick={() => setSearch('')} aria-label="Limpiar búsqueda">
-                <X size={14} />
-              </button>
-            )}
+        <div className="px-4 py-3 bg-slate-50/70 dark:bg-white/[0.02] border-b border-slate-200 dark:border-white/10 flex flex-wrap items-start justify-between gap-3">
+          <div className="w-full sm:max-w-sm">
+            <div className="search-d w-full">
+              <Search size={14} aria-hidden="true" />
+              <input
+                className="gm-input-d w-full"
+                placeholder="Buscar proveedor, código o producto…"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                aria-label="Buscar proveedor, código o producto"
+              />
+              {search && (
+                <button type="button" onClick={() => setSearch('')} aria-label="Limpiar búsqueda">
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+            <SearchMinHint query={search} />
           </div>
-          {(search || filterAlert) && (
-            <span className="text-xs text-slate-600 dark:text-slate-400 tabular-nums">
+          {hasActiveFilters && (
+            <span className="text-xs text-slate-600 dark:text-slate-400 tabular-nums sm:pt-2.5">
               {gruposFiltrados.length} de {grupos.length} proveedores
             </span>
           )}
@@ -476,14 +482,14 @@ export default function ProveedoresPage() {
             <StateBlock
               kind="empty"
               icon={Truck}
-              title={search || filterAlert ? 'No hay proveedores que coincidan' : 'Todavía no hay proveedores'}
+              title={hasActiveFilters ? 'No hay proveedores que coincidan' : 'Todavía no hay proveedores'}
               description={
-                search || filterAlert
+                hasActiveFilters
                   ? 'Prueba con otro término o muestra todos los proveedores.'
                   : 'Registra un proveedor o asigna un código de proveedor a tus productos en Inventario.'
               }
-              actionLabel={search || filterAlert ? 'Ver todos' : 'Nuevo proveedor'}
-              onAction={search || filterAlert ? () => { setSearch(''); setFilterAlert(false); } : () => setCreatingNew(true)}
+              actionLabel={hasActiveFilters ? 'Ver todos' : 'Nuevo proveedor'}
+              onAction={hasActiveFilters ? () => { setSearch(''); setFilterAlert(false); } : () => setCreatingNew(true)}
             />
           </div>
         ) : (
@@ -769,25 +775,28 @@ export default function ProveedoresPage() {
           size="3xl"
         >
           <div className="space-y-4">
-            <div className="search-d w-full">
-              <Search size={14} aria-hidden="true" />
-              <input
-                className="gm-input-d w-full"
-                placeholder="Buscar producto, código interno o distribuidor..."
-                value={productSearch}
-                onChange={e => setProductSearch(e.target.value)}
-              />
-              {productSearch && (
-                <button type="button" onClick={() => setProductSearch('')} aria-label="Limpiar búsqueda">
-                  <X size={14} />
-                </button>
-              )}
+            <div>
+              <div className="search-d w-full">
+                <Search size={14} aria-hidden="true" />
+                <input
+                  className="gm-input-d w-full"
+                  placeholder="Buscar producto, código interno o distribuidor..."
+                  value={productSearch}
+                  onChange={e => setProductSearch(e.target.value)}
+                />
+                {productSearch && (
+                  <button type="button" onClick={() => setProductSearch('')} aria-label="Limpiar búsqueda">
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+              <SearchMinHint query={productSearch} />
             </div>
 
             {productosModalFiltrados.length === 0 ? (
               <div className="py-10 text-center text-sm text-slate-600 dark:text-slate-400">
                 <Package size={24} className="mx-auto mb-2 text-slate-400" aria-hidden="true" />
-                {productSearch ? 'Ningún producto coincide con tu búsqueda.' : 'Este proveedor aún no tiene productos en Inventario.'}
+                {hasMinSearch(productSearch) ? 'Ningún producto coincide con tu búsqueda.' : 'Este proveedor aún no tiene productos en Inventario.'}
               </div>
             ) : (
               <>

@@ -17,7 +17,8 @@ import { useToast } from "../../components/ui/Toast";
 import { useAuth } from "../../contexts/AuthContext";
 import { ArchivoPrivadoImg } from "../../components/ui/ArchivoPrivadoImg";
 import { initials, extractCedula, extractPhone, getErrorMsg } from "../../lib/utils";
-import { matchesSearch } from "../../lib/search";
+import { hasMinSearch, matchesSearch } from "../../lib/search";
+import SearchMinHint from "../../components/ui/SearchMinHint";
 import {
   evaluarContrasenaFuerte,
   filtrarCelularEc,
@@ -478,8 +479,8 @@ export default function ProfilesPage() {
       const isActivo = u.activo !== false;
       if (estadoFiltro === "ACTIVOS" && !isActivo) return false;
       if (estadoFiltro === "SUSPENDIDOS" && isActivo) return false;
-      if (searchEmail.trim() && !matchesSearch(searchEmail, [u.correo])) return false;
-      if (!search.trim()) return true;
+      if (hasMinSearch(searchEmail) && !matchesSearch(searchEmail, [u.correo])) return false;
+      if (!hasMinSearch(search)) return true;
       const placas = (carrosByUser.get(u.id_usuario) ?? []).map(m => m.placa);
       return matchesSearch(search, [
         u.nombre_completo,
@@ -690,6 +691,7 @@ export default function ProfilesPage() {
 
   const activeTab_ = TABS.find(t => t.key === activeTab)!;
   const hasActiveFilters = Boolean(search.trim() || searchEmail.trim() || estadoFiltro !== "TODOS");
+  const hasEffectiveFilters = Boolean(hasMinSearch(search) || hasMinSearch(searchEmail) || estadoFiltro !== "TODOS");
 
   return (
     <div className="space-y-7 pb-10">
@@ -784,37 +786,43 @@ export default function ProfilesPage() {
       </div>
 
       {/* ── Búsqueda ── */}
-      <div className="flex items-center gap-3 flex-wrap">
+      <div className="flex items-start gap-3 flex-wrap">
         {/* Nombre / usuario / cédula / placa */}
-        <div className="search-d flex-1 min-w-0 w-full sm:w-auto sm:min-w-[220px] sm:max-w-sm">
-          <Search size={14} />
-          <input
-            className="gm-input-d w-full"
-            placeholder="Nombre, usuario, cédula o placa…"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-          />
-          {search && (
-            <button type="button" onClick={() => setSearch("")} aria-label="Limpiar búsqueda">
-              <X size={14} />
-            </button>
-          )}
+        <div className="flex-1 min-w-0 w-full sm:w-auto sm:min-w-[220px] sm:max-w-sm">
+          <div className="search-d w-full">
+            <Search size={14} />
+            <input
+              className="gm-input-d w-full"
+              placeholder="Nombre, usuario, cédula o placa…"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+            />
+            {search && (
+              <button type="button" onClick={() => setSearch("")} aria-label="Limpiar búsqueda">
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          <SearchMinHint query={search} />
         </div>
         {/* Correo electrónico */}
-        <div className="search-d flex-1 min-w-0 w-full sm:w-auto sm:min-w-[200px] sm:max-w-xs">
-          <Search size={14} />
-          <input
-            className="gm-input-d w-full"
-            placeholder="Filtrar por correo…"
-            value={searchEmail}
-            onChange={e => setSearchEmail(e.target.value)}
-            type="text"
-          />
-          {searchEmail && (
-            <button type="button" onClick={() => setSearchEmail("")} aria-label="Limpiar correo">
-              <X size={14} />
-            </button>
-          )}
+        <div className="flex-1 min-w-0 w-full sm:w-auto sm:min-w-[200px] sm:max-w-xs">
+          <div className="search-d w-full">
+            <Search size={14} />
+            <input
+              className="gm-input-d w-full"
+              placeholder="Filtrar por correo…"
+              value={searchEmail}
+              onChange={e => setSearchEmail(e.target.value)}
+              type="text"
+            />
+            {searchEmail && (
+              <button type="button" onClick={() => setSearchEmail("")} aria-label="Limpiar correo">
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          <SearchMinHint query={searchEmail} />
         </div>
         <select
           aria-label="Filtrar por estado"
@@ -835,13 +843,13 @@ export default function ProfilesPage() {
               exit={{ opacity: 0, scale: 0.85 }}
               transition={{ duration: 0.12 }}
               onClick={() => { setSearch(""); setSearchEmail(""); setEstadoFiltro("TODOS"); }}
-              className="flex items-center gap-1.5 min-h-[44px] px-2.5 text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-semibold transition-colors"
+              className="flex items-center gap-1.5 min-h-[44px] sm:min-h-[40px] px-2.5 text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-semibold transition-colors"
             >
               <X size={12} /> Limpiar filtros
             </motion.button>
           )}
         </AnimatePresence>
-        <span className="text-[11px] dark:text-white/20 text-slate-900/20 font-medium">
+        <span className="text-[11px] dark:text-white/20 text-slate-900/20 font-medium sm:pt-3">
           {filtered.length} resultado{filtered.length !== 1 ? "s" : ""}
         </span>
       </div>
@@ -864,9 +872,9 @@ export default function ProfilesPage() {
           </div>
           <div>
             <p className="text-sm font-black dark:text-white/30 text-slate-900/30">
-              {hasActiveFilters ? "Sin coincidencias" : `No hay ${activeTab_?.label.toLowerCase()}`}
+              {hasEffectiveFilters ? "Sin coincidencias" : `No hay ${activeTab_?.label.toLowerCase()}`}
             </p>
-            {hasActiveFilters && <p className="text-xs dark:text-white/18 text-slate-900/18 mt-1">Intenta ajustando o limpiando los filtros</p>}
+            {hasEffectiveFilters && <p className="text-xs dark:text-white/18 text-slate-900/18 mt-1">Intenta ajustando o limpiando los filtros</p>}
           </div>
         </motion.div>
       ) : (

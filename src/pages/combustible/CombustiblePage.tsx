@@ -23,7 +23,8 @@ import { useToast } from '../../components/ui/Toast';
 import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import { getErrorMsg, fmtDate, fmtMoney } from '../../lib/utils';
-import { matchesSearch } from '../../lib/search';
+import { hasMinSearch, matchesSearch } from '../../lib/search';
+import SearchMinHint from '../../components/ui/SearchMinHint';
 import type { Carro, CargaCombustible, Usuario } from '../../types';
 
 /* ── Tipos de combustible Ecuador (precios controlados 2026) ── */
@@ -480,37 +481,40 @@ export default function CombustiblePage() {
       {/* ── ADMIN: registros de TODOS los usuarios (usuario · correo · placa) ── */}
       {canManage && (
         <div className="gm-card-d rounded-2xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-white/[0.05] flex items-center justify-between gap-3 flex-wrap">
-            <div className="flex items-center gap-2">
+          <div className="px-6 py-4 border-b border-white/[0.05] flex items-start justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-2 sm:pt-2.5">
               <Users size={15} className="text-gm-red/70" />
               <p className="text-[11px] tracking-[0.28em] uppercase dark:text-white/28 text-slate-900/28 font-bold">
                 Todos los usuarios ({adminRows.length})
               </p>
             </div>
-            <div className="search-d" style={{ minWidth: 240 }}>
-              <Search size={14} />
-              <input
-                className="gm-input-d"
-                placeholder="Buscar por usuario, correo o placa…"
-                value={adminSearch}
-                onChange={e => setAdminSearch(e.target.value)}
-              />
-              {adminSearch && (
-                <button
-                  type="button"
-                  onClick={() => setAdminSearch('')}
-                  aria-label="Limpiar búsqueda"
-                >
-                  <X size={14} />
-                </button>
-              )}
+            <div className="w-full sm:w-auto" style={{ minWidth: 240 }}>
+              <div className="search-d w-full">
+                <Search size={14} />
+                <input
+                  className="gm-input-d w-full"
+                  placeholder="Buscar por usuario, correo o placa…"
+                  value={adminSearch}
+                  onChange={e => setAdminSearch(e.target.value)}
+                />
+                {adminSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setAdminSearch('')}
+                    aria-label="Limpiar búsqueda"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+              <SearchMinHint query={adminSearch} />
             </div>
           </div>
           {adminRows.length === 0 ? (
             <div className="py-12 text-center">
               <Fuel size={28} className="mx-auto mb-2 dark:text-white/10 text-slate-900/10" />
               <p className="dark:text-white/30 text-slate-900/30 text-sm">
-                {adminSearch ? 'Sin coincidencias para esa búsqueda' : 'Aún no hay cargas registradas'}
+                {hasMinSearch(adminSearch) ? 'Sin coincidencias para esa búsqueda' : 'Aún no hay cargas registradas'}
               </p>
             </div>
           ) : (

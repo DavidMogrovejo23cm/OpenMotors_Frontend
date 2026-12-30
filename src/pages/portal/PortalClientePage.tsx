@@ -32,7 +32,8 @@ import { imagenCarro } from '../../lib/fotos';
 import { paginateItems } from '../../lib/pagination';
 import type { Carro, RegistroDetalle } from '../../types';
 import { fmtDate, fmtMoney, getErrorMsg, serviceDay, toIsoStr } from '../../lib/utils';
-import { matchesSearch } from '../../lib/search';
+import { hasMinSearch, matchesSearch } from '../../lib/search';
+import SearchMinHint from '../../components/ui/SearchMinHint';
 import Badge, { type BadgeVariant } from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
 import Pagination from '../../components/ui/Pagination';
@@ -221,7 +222,9 @@ export default function PortalClientePage() {
     );
   }
 
-  const searched = filterPlaca.trim()
+  const hasActiveFilter = hasMinSearch(filterPlaca) || (mobile && Boolean(range.from || range.to));
+
+  const searched = hasMinSearch(filterPlaca)
     ? registros.filter((r) =>
         matchesSearch(filterPlaca, [
           r.placa,
@@ -576,47 +579,68 @@ export default function PortalClientePage() {
 
       {/* 4. Historial de servicios (tarjetas en móvil + tabla en escritorio) */}
       <section className="om-surface overflow-hidden" aria-label="Historial de servicios">
-        <div className="px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">
+        <div className="px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-white/10 flex flex-wrap items-start justify-between gap-3">
+          <h2 className="text-base font-bold text-slate-900 dark:text-white sm:pt-2">
             Historial de servicios ({filtered.length})
           </h2>
           {registros.length > 0 && (
-            <div className="history-tools flex flex-nowrap items-center gap-2 w-full sm:w-auto min-w-0">
-              <label htmlFor="history-search" className="sr-only">Placa, vehículo o servicio</label>
-              <div className="search-d flex-1 min-w-0 sm:w-72 md:flex-none">
-                <Search size={14} />
-                <input
-                  className="gm-input-d w-full"
-                  id="history-search"
-                  aria-label="Filtrar por placa, vehículo o servicio"
-                  placeholder={mobile ? 'Buscar placa o servicio…' : 'Filtrar por placa, vehículo o servicio…'}
-                  value={filterPlaca}
-                  onChange={(e) => {
-                    setFilterPlaca(e.target.value);
-                    setPage(1);
-                  }}
-                />
-                {filterPlaca && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFilterPlaca('');
+            <div className="w-full sm:w-auto min-w-0">
+              <div className="history-tools flex flex-nowrap items-center gap-2 w-full sm:w-auto min-w-0">
+                <label htmlFor="history-search" className="sr-only">Placa, vehículo o servicio</label>
+                <div className="search-d flex-1 min-w-0 sm:w-72 md:flex-none">
+                  <Search size={14} />
+                  <input
+                    className="gm-input-d w-full"
+                    id="history-search"
+                    aria-label="Filtrar por placa, vehículo o servicio"
+                    placeholder={mobile ? 'Buscar placa o servicio…' : 'Filtrar por placa, vehículo o servicio…'}
+                    value={filterPlaca}
+                    onChange={(e) => {
+                      setFilterPlaca(e.target.value);
                       setPage(1);
                     }}
-                    aria-label="Limpiar filtro"
-                  >
-                    <X size={14} />
-                  </button>
-                )}
+                  />
+                  {filterPlaca && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilterPlaca('');
+                        setPage(1);
+                      }}
+                      aria-label="Limpiar filtro"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+                {mobile && <DateFilter value={range} onChange={next => { setRange(next); setPage(1); }} />}
               </div>
-              {mobile && <DateFilter value={range} onChange={next => { setRange(next); setPage(1); }} />}
+              <SearchMinHint query={filterPlaca} />
             </div>
           )}
         </div>
 
         {filtered.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-            {filterPlaca || (mobile && (range.from || range.to)) ? 'No hay servicios que coincidan con tu búsqueda.' : 'Aún no tienes servicios registrados.'}
+          <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400 space-y-2.5">
+            <p>
+              {hasActiveFilter ? 'No hay servicios que coincidan con tu búsqueda.' : 'Aún no tienes servicios registrados.'}
+            </p>
+            {hasActiveFilter && (
+              <div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setFilterPlaca('');
+                    setRange({ from: '', to: '' });
+                    setPage(1);
+                  }}
+                >
+                  Limpiar filtros
+                </Button>
+              </div>
+            )}
           </div>
         ) : (
           <>

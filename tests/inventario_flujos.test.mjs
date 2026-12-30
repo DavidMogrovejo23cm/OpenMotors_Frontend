@@ -21,6 +21,7 @@ import {
   validarFacturaProveedorIngreso,
   validarItemsVenta,
 } from '../src/lib/inventarioHelpers.ts';
+import { getRouteTitle } from '../src/lib/navigation.ts';
 
 const prodA = {
   id_producto: 1,
@@ -139,22 +140,65 @@ test('isComprobanteEnviadoOEncolado acepta tanto sent como queued del backend', 
   assert.equal(isComprobanteEnviadoOEncolado(undefined), false);
 });
 
-test('EscaneoPage valida orden, limpia correo/teléfono al cambiar cliente, maneja 401 en CSV y evita orden #?', () => {
-  const src = readSrc('src/pages/inventory/EscaneoPage.tsx');
-  assert.equal(src.includes('orden #${orden || \'?\'}`'), false);
-  assert.match(src, /exportandoCsv/);
-  assert.match(src, /res\.status === 401[\s\S]*gm:unauthorized/);
-  assert.match(src, /setClienteCorreo\(''\)[\s\S]*setClienteTelefono\(''\)/);
-  assert.match(src, /useState\('0'\)/);
+test('navConfig y navigation renombran /inventario/escaneo a Movimiento inventario', () => {
+  const navSrc = readSrc('src/components/layout/navConfig.ts');
+  assert.match(navSrc, /to:\s*'\/inventario\/escaneo',\s*label:\s*'Movimiento inventario',\s*shortLabel:\s*'Movimientos'/);
+  assert.doesNotMatch(navSrc, /Escaneo y ventas|Escaneo de bodega/);
+  assert.equal(getRouteTitle('/inventario/escaneo'), 'Movimiento inventario');
 });
 
-test('InventoryPage resetea paginación al cambiar stockView, protege modales apilados y valida venta puntual', () => {
+test('EscaneoPage muestra solo Movimiento inventario, mantiene CSV con 401 y aplica mínimo 3 caracteres al backend', () => {
+  const src = readSrc('src/pages/inventory/EscaneoPage.tsx');
+  assert.match(src, /Movimiento inventario/);
+  assert.match(src, /Historial de entradas, salidas, ventas, devoluciones y correcciones de bodega\./);
+  assert.match(src, /exportandoCsv/);
+  assert.match(src, /res\.status === 401[\s\S]*gm:unauthorized/);
+  assert.match(src, /<SearchMinHint\s+query=\{filtroCodigo\}/);
+  assert.match(src, /hasMinSearch\(filtroCodigo\)\s*\?\s*filtroCodigo\.trim\(\)\s*:\s*undefined/);
+  assert.match(src, /kardexApi\.movimientosPaginado\(/);
+  assert.match(src, /kardexApi\.exportarCsvUrl\(/);
+  assert.match(src, /<Pagination\b/);
+  assert.match(src, /<FacturaComprobanteModal\b/);
+
+  // Secciones retiradas ya no deben existir en EscaneoPage
+  for (const removed of [
+    'Recibir productos',
+    'Vender productos',
+    'Usar en una orden',
+    'Devolver productos',
+    'Corregir conteo físico',
+    'BarcodeCamera',
+    'ventaDirecta',
+    'kardexApi.ajuste',
+  ]) {
+    assert.equal(src.includes(removed), false, `No debe existir "${removed}" en EscaneoPage`);
+  }
+});
+
+test('InventoryPage y DashboardPage usan acceso único a Movimiento inventario y SearchMinHint con mínimo 3 caracteres', () => {
+  const inv = readSrc('src/pages/inventory/InventoryPage.tsx');
+  assert.match(inv, /to="\/inventario\/escaneo"[\s\S]{0,400}Movimiento inventario/);
+  assert.doesNotMatch(inv, /\/inventario\/escaneo\?tipo=/);
+  assert.match(inv, /<SearchMinHint\s+query=\{search\}/);
+  assert.match(inv, /<SearchMinHint\s+query=\{vnQuery\}/);
+  assert.match(inv, /codigo:\s*hasMinSearch\(currentSearch\)\s*\?\s*currentSearch\.trim\(\)\s*:\s*undefined/);
+
+  const dash = readSrc('src/pages/dashboard/DashboardPage.tsx');
+  assert.match(dash, /to:\s*'\/inventario\/escaneo'[\s\S]{0,160}label:\s*'Movimiento inventario'/);
+  assert.match(dash, /Entradas, salidas, ventas y ajustes de bodega/);
+  assert.doesNotMatch(dash, /\/inventario\/escaneo\?tipo=/);
+});
+
+test('InventoryPage resetea paginación al cambiar stockView, protege modales apilados, oculta inactivos y usa baja lógica al eliminar', () => {
   const src = readSrc('src/pages/inventory/InventoryPage.tsx');
   assert.match(src, /dismissible=\{!addStockOpen && !provModalOpen\}/);
   assert.match(src, /dismissible=\{!provModalOpen\}/);
   assert.match(src, /const \[deletingProduct, setDeletingProduct\]/);
-  assert.match(src, /const \[togglingIds,\s*setTogglingIds\]/);
   assert.match(src, /const \[deletingCatId,\s*setDeletingCatId\]/);
+  assert.match(src, /await productosApi\.cambiarEstado\(deleteTarget\.id_producto, false\)/);
+  assert.doesNotMatch(src, /productosApi\.remove\(/);
+  assert.doesNotMatch(src, /Desactivar repuesto/);
+  assert.doesNotMatch(src, /Inactivos \(/);
   const idxEnUso = src.indexOf('const enUso = productos.some');
   const idxConfirmCat = src.indexOf("window.confirm('¿Eliminar esta categoría?')");
   assert.ok(idxEnUso > 0 && idxConfirmCat > idxEnUso, 'enUso debe validarse antes de window.confirm');
@@ -194,7 +238,7 @@ test('validarCantidadesVentaFormulario rechaza 0, vacío, negativos y decimales 
   assert.equal(validarCantidadesVentaFormulario(prodA, '2', [{ producto: prodB, cantidad: 1 }]), null);
 });
 
-test('InventoryPage y EscaneoPage cumplen contratos de foto en error, cabecera sin duplicado y sincronización de offset', () => {
+test('InventoryPage cumple contratos de foto en error, cabecera sin duplicado y validación de cantidades', () => {
   const inv = readSrc('src/pages/inventory/InventoryPage.tsx');
   assert.match(inv, /validarCantidadesVentaFormulario\(sellTarget, sellQty, sellExtras\)/);
   assert.match(inv, /validarCantidadesVentaFormulario\(vnTarget, vnQty, vnExtras\)/);
@@ -204,8 +248,4 @@ test('InventoryPage y EscaneoPage cumplen contratos de foto en error, cabecera s
     1,
     'Historial de facturas no debe duplicarse en cabecera',
   );
-
-  const esc = readSrc('src/pages/inventory/EscaneoPage.tsx');
-  assert.doesNotMatch(esc, /await load\(0\);\s*setOffset\(0\);/);
-  assert.match(esc, /if \(offset !== 0\) setOffset\(0\);\s*else await load\(0\);/);
 });

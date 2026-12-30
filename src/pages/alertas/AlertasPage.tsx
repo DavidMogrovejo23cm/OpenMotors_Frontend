@@ -21,7 +21,8 @@ import { alertasApi, type AlertaAceiteVehiculoAPI } from '../../lib/api';
 import { usePolling } from '../../hooks/usePolling';
 import { useAuth } from '../../contexts/AuthContext';
 import { fmtDate } from '../../lib/utils';
-import { matchesSearch } from '../../lib/search';
+import { hasMinSearch, matchesSearch } from '../../lib/search';
+import SearchMinHint from '../../components/ui/SearchMinHint';
 import { paginateItems } from '../../lib/pagination';
 import Pagination from '../../components/ui/Pagination';
 import { PageHeader, StateBlock } from '../../components/ui/WorkshopUI';
@@ -189,27 +190,30 @@ export default function AlertasPage() {
       </div>
 
       {/* Búsqueda y filtros */}
-      <div className="flex items-center gap-3 flex-wrap">
-        <div className="search-d w-full sm:w-80">
-          <Search size={14} />
-          <input
-            className="gm-input-d w-full !pr-11"
-            placeholder="Buscar placa, vehículo, cliente o aceite…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch('')}
-              aria-label="Limpiar búsqueda"
-              className="!right-0 min-h-[44px] min-w-[44px] flex items-center justify-center"
-            >
-              <X size={14} />
-            </button>
-          )}
+      <div className="flex items-start gap-3 flex-wrap">
+        <div className="w-full sm:w-80">
+          <div className="search-d w-full">
+            <Search size={14} />
+            <input
+              className="gm-input-d w-full !pr-11"
+              placeholder="Buscar placa, vehículo, cliente o aceite…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Limpiar búsqueda"
+                className="!right-0 min-h-[44px] min-w-[44px] flex items-center justify-center"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          <SearchMinHint query={search} />
         </div>
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap sm:min-h-[40px]">
           {(
             [
               ['all', 'Todos'],
@@ -237,7 +241,11 @@ export default function AlertasPage() {
           <div className="om-surface py-14 text-center space-y-3">
             <CheckCircle2 size={30} className="mx-auto text-emerald-500/50" />
             <p className="text-sm font-semibold text-slate-600 dark:text-slate-400">
-              No hay vehículos en esta categoría
+              {hasMinSearch(search)
+                ? 'Sin coincidencias para tu búsqueda'
+                : filter !== 'all'
+                  ? 'No hay vehículos en esta categoría'
+                  : 'No hay vehículos registrados'}
             </p>
             {(search.trim() !== '' || filter !== 'all') && (
               <div>

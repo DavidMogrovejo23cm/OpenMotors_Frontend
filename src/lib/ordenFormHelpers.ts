@@ -6,6 +6,7 @@
 
 import type { Flujo, Recepcion } from './tallerApi';
 import type { Producto } from '../types';
+import { hasMinSearch } from './search.ts';
 
 function normalizeRepuestoText(val: unknown): string {
   return String(val ?? '')
@@ -242,7 +243,7 @@ export function filtrarRepuestosOrden(
         ? activos.filter(p => aprobadosPendientesIds.has(p.id_producto))
         : activos;
 
-  if (!q) {
+  if (!hasMinSearch(q)) {
     return [...base]
       .sort((a, b) => {
         const aPend = aprobadosPendientesIds?.has(a.id_producto) ? 1 : 0;

@@ -1,13 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { matchesSearch, normalizeSearchText } from '../src/lib/search.ts';
+import {
+  MIN_SEARCH_CHARS,
+  hasMinSearch,
+  isSearchTooShort,
+  matchesSearch,
+  normalizeSearchText,
+} from '../src/lib/search.ts';
 
 test('normalizeSearchText elimina tildes, mayúsculas y espacios repetidos', () => {
   assert.equal(normalizeSearchText('  Mecánico   Principal  '), 'mecanico principal');
   assert.equal(normalizeSearchText('Bujía Íridium 5W-30'), 'bujia iridium 5w-30');
   assert.equal(normalizeSearchText(null), '');
   assert.equal(normalizeSearchText(undefined), '');
+});
+
+test('búsqueda global exige mínimo 3 caracteres para activar el filtrado', () => {
+  assert.equal(MIN_SEARCH_CHARS, 3);
+  assert.equal(isSearchTooShort(''), false);
+  assert.equal(isSearchTooShort('   '), false);
+  assert.equal(isSearchTooShort('a'), true);
+  assert.equal(isSearchTooShort('ab'), true);
+  assert.equal(isSearchTooShort('abc'), false);
+  assert.equal(hasMinSearch('ab'), false);
+  assert.equal(hasMinSearch('abc'), true);
+
+  // Con 1 o 2 caracteres no filtra (mantiene visible el listado hasta escribir 3)
+  assert.equal(matchesSearch('z', ['Aceite de motor']), true);
+  assert.equal(matchesSearch('zz', ['Aceite de motor']), true);
+  // Con 3 o más caracteres filtra normalmente
+  assert.equal(matchesSearch('zzz', ['Aceite de motor']), false);
+  assert.equal(matchesSearch('ace', ['Aceite de motor']), true);
 });
 
 test('matchesSearch busca sin distinguir tildes, espacios de borde ni guiones en placas y códigos', () => {

@@ -16,8 +16,6 @@ import {
   AlertTriangle,
   ChevronRight,
   Printer,
-  PackagePlus,
-  ShoppingCart,
   ScanBarcode,
   Plus,
   CheckCircle2,
@@ -685,23 +683,9 @@ function WebDashboard() {
     ...(isAdmin
       ? [
           {
-            to: '/inventario/escaneo?tipo=entrada',
-            label: 'Recibir mercadería',
-            desc: 'Sumar compras por código',
-            icon: PackagePlus,
-            highlight: false,
-          },
-          {
-            to: '/inventario/escaneo?tipo=venta',
-            label: 'Venta directa',
-            desc: 'Vender repuestos en mostrador',
-            icon: ShoppingCart,
-            highlight: false,
-          },
-          {
-            to: '/inventario/escaneo?tipo=salida',
-            label: 'Descontar para orden',
-            desc: 'Apartar o consumir por código',
+            to: '/inventario/escaneo',
+            label: 'Movimiento inventario',
+            desc: 'Entradas, salidas, ventas y ajustes de bodega',
             icon: ScanBarcode,
             highlight: false,
           },

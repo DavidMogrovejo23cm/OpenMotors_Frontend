@@ -22,7 +22,8 @@ import { usePolling } from '../../hooks/usePolling';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../components/ui/Toast';
 import { getErrorMsg } from '../../lib/utils';
-import { matchesSearch } from '../../lib/search';
+import { hasMinSearch, matchesSearch } from '../../lib/search';
+import SearchMinHint from '../../components/ui/SearchMinHint';
 import { Foto } from '../../components/taller/Evidencia';
 import { MantenimientoPredictivoSimple } from '../../components/taller/MantenimientoPredictivoSimple';
 import Button from '../../components/ui/Button';
@@ -200,9 +201,12 @@ export default function DiagnosticoPage() {
 
   usePolling(load, { intervalMs: 30_000 });
 
-  const carrosFiltradas = carros
-    .filter(m => matchesSearch(busqueda, [m.placa, m.marca, m.modelo]))
-    .slice(0, 8);
+  const busquedaActiva = hasMinSearch(busqueda);
+  const carrosFiltradas = busquedaActiva
+    ? carros
+        .filter(m => matchesSearch(busqueda, [m.placa, m.marca, m.modelo]))
+        .slice(0, 8)
+    : [];
 
   const agregarSugerencia = (texto: string) => {
     setObsGen(prev => {
@@ -320,19 +324,22 @@ export default function DiagnosticoPage() {
             <label className="block text-xs font-bold uppercase tracking-wider opacity-65">
               Vehículo (placa, marca o modelo)
             </label>
-            <div className="relative">
-              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 opacity-40 pointer-events-none" />
-              <input
-                value={busqueda}
-                onChange={e => setBusqueda(e.target.value)}
-                placeholder="Ej. ABC-1234, Toyota…"
-                className="gm-input-d w-full has-prefix !pl-9 min-h-[44px]"
-              />
+            <div>
+              <div className="relative">
+                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 opacity-40 pointer-events-none" />
+                <input
+                  value={busqueda}
+                  onChange={e => setBusqueda(e.target.value)}
+                  placeholder="Ej. ABC-1234, Toyota…"
+                  className="gm-input-d w-full has-prefix !pl-9 min-h-[44px]"
+                />
+              </div>
+              <SearchMinHint query={busqueda} />
             </div>
-            {busqueda.length >= 2 && (
+            {busquedaActiva && (
               <div className="rounded-xl border border-slate-200 dark:border-white/10 overflow-hidden divide-y divide-slate-200/70 dark:divide-white/10 max-h-56 overflow-y-auto">
                 {carrosFiltradas.length === 0 ? (
-                  <p className="px-3.5 py-3 text-xs opacity-60">Sin resultados</p>
+                  <p className="px-3.5 py-3 text-xs opacity-60">Sin coincidencias</p>
                 ) : (
                   carrosFiltradas.map(m => {
                     const owner = usuarios.find(u => u.id_usuario === m.id_usuario);

@@ -3,11 +3,13 @@ import { Package, ScanBarcode, Search, X } from 'lucide-react';
 import { productosApi } from '../../lib/api';
 import { kardexApi, tallerApi, type Flujo } from '../../lib/tallerApi';
 import { filtrarRepuestosOrden, sanitizeNumericInput } from '../../lib/ordenFormHelpers';
+import { hasMinSearch } from '../../lib/search';
 import type { Producto } from '../../types';
 import { getErrorMsg, fmtMoney } from '../../lib/utils';
 import BarcodeCamera from '../inventory/BarcodeCamera';
 import Modal from '../ui/Modal';
 import Button from '../ui/Button';
+import SearchMinHint from '../ui/SearchMinHint';
 
 export default function RepuestosOrdenModal({
   flow,
@@ -138,11 +140,11 @@ export default function RepuestosOrdenModal({
         seleccionarProducto(exacto);
         return;
       }
-      if (sugerenciasYResultados.length === 1) {
+      if (hasMinSearch(q) && sugerenciasYResultados.length === 1) {
         seleccionarProducto(sugerenciasYResultados[0]);
         return;
       }
-      if (sugerenciasYResultados.length > 1) {
+      if (hasMinSearch(q) && sugerenciasYResultados.length > 1) {
         // Hay varias coincidencias por nombre/código: el usuario elige en la lista visible
         setError('');
         setProducto(null);
@@ -226,7 +228,7 @@ export default function RepuestosOrdenModal({
   const stockDisponibleProd = (p: Producto) =>
     p.stock_disponible ?? Math.max(0, Number(p.stock ?? 0) - Number(p.stock_reservado ?? 0));
 
-  const mostrandoSugerencias = codigo.trim().length === 0;
+  const mostrandoSugerencias = !hasMinSearch(codigo);
 
   return (
     <Modal
@@ -286,6 +288,7 @@ export default function RepuestosOrdenModal({
                 Buscar
               </Button>
             </form>
+            <SearchMinHint query={codigo} className="!mt-0" />
 
             <Button
               type="button"

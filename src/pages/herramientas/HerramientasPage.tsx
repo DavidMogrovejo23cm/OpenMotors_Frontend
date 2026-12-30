@@ -21,7 +21,8 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import { matchesSearch } from '../../lib/search';
+import { hasMinSearch, matchesSearch } from '../../lib/search';
+import SearchMinHint from '../../components/ui/SearchMinHint';
 import { paginateItems } from '../../lib/pagination';
 import Pagination from '../../components/ui/Pagination';
 
@@ -302,7 +303,7 @@ export default function HerramientasPage() {
     }
   };
 
-  const hasActiveFilters = Boolean(search.trim() || estadoFiltro);
+  const hasActiveFilters = Boolean(hasMinSearch(search) || estadoFiltro);
   const limpiarFiltros = () => {
     setSearch('');
     setEstadoFiltro('');
@@ -336,12 +337,15 @@ export default function HerramientasPage() {
       </div>
 
       {/* Barra de filtros */}
-      <div className="flex flex-wrap items-center gap-4 bg-white/40 dark:bg-slate-900/40 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800/80">
-        <label className="flex flex-col gap-1 w-full sm:w-auto text-xs font-semibold text-slate-700 dark:text-slate-300">
-          <span>Buscar</span>
-          <div className="search-d w-full sm:w-80">
+      <div className="flex flex-wrap items-start gap-4 bg-white/40 dark:bg-slate-900/40 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800/80">
+        <div className="flex flex-col gap-1 w-full sm:w-80">
+          <label htmlFor="herramientas-search" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Buscar
+          </label>
+          <div className="search-d w-full">
             <Search size={14} />
             <input
+              id="herramientas-search"
               className="gm-input-d w-full"
               value={search}
               onChange={(e) => {
@@ -363,7 +367,8 @@ export default function HerramientasPage() {
               </button>
             )}
           </div>
-        </label>
+          <SearchMinHint query={search} />
+        </div>
 
         <label className="flex flex-col gap-1 w-full sm:w-auto text-xs font-semibold text-slate-700 dark:text-slate-300">
           <span>Estado</span>

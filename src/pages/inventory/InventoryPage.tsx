@@ -5,7 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom';
    ───────────────────────────────────────────── */
 
 import { useEffect, useState, useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
-import { Plus, Search, Pencil, Trash2, Package, AlertTriangle, ShoppingCart, Tags, FolderPlus, Minus, UserCheck, Mail, Camera, ImagePlus, Power, PackagePlus, ScanBarcode, CheckCircle2, XCircle, X, ChevronDown, MoreVertical, FileText } from 'lucide-react';
+import { Plus, Search, Pencil, Trash2, Package, AlertTriangle, ShoppingCart, Tags, FolderPlus, Minus, UserCheck, Mail, Camera, ImagePlus, PackagePlus, ScanBarcode, CheckCircle2, XCircle, X, ChevronDown, MoreVertical, FileText } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -19,7 +19,8 @@ import { useTheme } from '../../lib/theme';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../components/ui/Toast';
 import { extractCedula, extractPhone, fmtDate, fmtMoney, getErrorMsg, nextProductCode } from '../../lib/utils';
-import { matchesSearch } from '../../lib/search';
+import { hasMinSearch, matchesSearch } from '../../lib/search';
+import SearchMinHint from '../../components/ui/SearchMinHint';
 import { paginateItems } from '../../lib/pagination';
 import Pagination from '../../components/ui/Pagination';
 import {
@@ -155,6 +156,8 @@ function HistorialFacturasModal({
     }
   }, [open]);
 
+  const codigoEfectivo = hasMinSearch(search) ? search.trim() : undefined;
+
   const cargar = useCallback(async (currentOffset: number, currentSearch: string) => {
     const seq = ++seqRef.current;
     setLoading(true);
@@ -163,7 +166,7 @@ function HistorialFacturasModal({
       const { data } = await kardexApi.movimientosPaginado({
         solo_con_factura: true,
         id_producto: productoFiltro?.id_producto,
-        codigo: currentSearch.trim() || undefined,
+        codigo: hasMinSearch(currentSearch) ? currentSearch.trim() : undefined,
         offset: currentOffset,
         limit: FACTURAS_PAGE_SIZE,
       });
@@ -180,12 +183,12 @@ function HistorialFacturasModal({
 
   useEffect(() => {
     if (!open) return;
-    const delay = search.trim() ? 220 : 0;
+    const delay = codigoEfectivo ? 220 : 0;
     const tid = window.setTimeout(() => {
-      void cargar(offset, search);
+      void cargar(offset, codigoEfectivo ?? '');
     }, delay);
     return () => window.clearTimeout(tid);
-  }, [open, offset, search, cargar]);
+  }, [open, offset, codigoEfectivo, cargar]);
 
   return (
     <>
@@ -207,30 +210,37 @@ function HistorialFacturasModal({
         }
       >
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="search-d flex-1 min-w-0 w-full sm:min-w-[240px]">
-              <Search size={15} />
-              <input
-                className="gm-input-d w-full min-h-[44px]"
-                placeholder="Buscar por producto, código, N.º factura o proveedor..."
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setOffset(0);
-                }}
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearch('');
-                    setOffset(0);
+          <div className="flex flex-wrap items-start gap-2.5">
+            <div className="flex-1 min-w-0 w-full sm:min-w-[240px]">
+              <div className="search-d w-full">
+                <Search size={15} />
+                <input
+                  className="gm-input-d w-full min-h-[44px]"
+                  placeholder="Buscar por producto, código, N.º factura o proveedor..."
+                  value={search}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    const prevActivo = hasMinSearch(search);
+                    const nextActivo = hasMinSearch(next);
+                    setSearch(next);
+                    if (prevActivo || nextActivo) setOffset(0);
                   }}
-                  aria-label="Limpiar búsqueda de facturas"
-                >
-                  <X size={14} />
-                </button>
-              )}
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const prevActivo = hasMinSearch(search);
+                      setSearch('');
+                      if (prevActivo) setOffset(0);
+                    }}
+                    aria-label="Limpiar búsqueda de facturas"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+              <SearchMinHint query={search} />
             </div>
 
             {productoFiltro && (
@@ -264,13 +274,13 @@ function HistorialFacturasModal({
               icon={FileText}
               title="Sin facturas registradas"
               description={
-                search.trim() || productoFiltro
+                codigoEfectivo || productoFiltro
                   ? 'No se encontraron facturas con los filtros aplicados.'
                   : 'Cuando ingreses mercadería con factura y foto/PDF aparecerán aquí.'
               }
-              actionLabel={search.trim() || productoFiltro ? 'Limpiar filtros' : undefined}
+              actionLabel={codigoEfectivo || productoFiltro ? 'Limpiar filtros' : undefined}
               onAction={
-                search.trim() || productoFiltro
+                codigoEfectivo || productoFiltro
                   ? () => {
                       setSearch('');
                       setOffset(0);
@@ -469,11 +479,10 @@ export default function InventoryPage() {
   const [editTarget,     setEditTarget]     = useState<Producto | null>(null);
   const [deleteTarget,   setDeleteTarget]   = useState<Producto | null>(null);
   const [deletingProduct, setDeletingProduct] = useState(false);
-  const [togglingIds,    setTogglingIds]    = useState<Record<number, boolean>>({});
   const [deletingCatId,  setDeletingCatId]  = useState<number | null>(null);
-  const [stockView,      setStockView]      = useState<'all' | 'ok' | 'low' | 'out' | 'inactive'>(() => {
+  const [stockView,      setStockView]      = useState<'all' | 'ok' | 'low' | 'out'>(() => {
     const s = searchParams.get('stock');
-    if (s === 'low' || s === 'out' || s === 'ok' || s === 'inactive') return s;
+    if (s === 'low' || s === 'out' || s === 'ok') return s;
     return 'all';
   });
 
@@ -843,8 +852,8 @@ export default function InventoryPage() {
     if (!deleteTarget || deletingProduct) return;
     setDeletingProduct(true);
     try {
-      await productosApi.remove(deleteTarget.id_producto);
-      toast.success('Producto eliminado');
+      await productosApi.cambiarEstado(deleteTarget.id_producto, false);
+      toast.success(`Repuesto "${deleteTarget.nombre}" eliminado`);
       setDeleteTarget(null);
       fetchData();
     } catch (err) { toast.error(getErrorMsg(err)); }
@@ -1239,26 +1248,6 @@ export default function InventoryPage() {
     }
   };
 
-  /* ─── Activar / Desactivar producto (HU-27) ─── */
-  const toggleProductoActivo = async (p: Producto) => {
-    if (togglingIds[p.id_producto]) return;
-    setTogglingIds(prev => ({ ...prev, [p.id_producto]: true }));
-    try {
-      const next = p.activo === false;
-      await productosApi.cambiarEstado(p.id_producto, next);
-      toast.success(next ? `Producto "${p.nombre}" reactivado` : `Producto "${p.nombre}" desactivado`);
-      fetchData();
-    } catch (err) {
-      toast.error(getErrorMsg(err));
-    } finally {
-      setTogglingIds(prev => {
-        const next = { ...prev };
-        delete next[p.id_producto];
-        return next;
-      });
-    }
-  };
-
   /* ─── Fotos ─── */
   const handlePhotoClick = (p: Producto) => {
     setPhotoTarget(p);
@@ -1308,9 +1297,8 @@ export default function InventoryPage() {
     ]);
     const matchCat = catFilter === 0 || p.id_categoria === catFilter;
     const matchStock =
-      stockView === 'inactive' ? p.activo === false :
-      stockView === 'all' ? p.activo !== false :
       p.activo !== false && (
+        stockView === 'all' ? true :
         stockView === 'out' ? p.stock === 0 :
         stockView === 'low' ? isBajoMinimo(p) :
         /* ok */              p.stock > (p.stock_minimo ?? 2)
@@ -1321,7 +1309,6 @@ export default function InventoryPage() {
 
   /* KPI cards (unificados con stock_minimo real del producto) */
   const activosCount = productos.filter((p) => p.activo !== false).length;
-  const inactiveCount = productos.filter((p) => p.activo === false).length;
   const lowStock  = productos.filter((p) => p.activo !== false && isBajoMinimo(p)).length;
   const outStock  = productos.filter((p) => p.activo !== false && p.stock === 0).length;
 
@@ -1339,7 +1326,7 @@ export default function InventoryPage() {
         section="Bodega · Inventario"
         title="Inventario de repuestos"
         description="Consulta existencias disponibles, detecta stock bajo y registra entradas, ventas o salidas a orden."
-        meta={<Badge variant="default">{productos.length} registrados</Badge>}
+        meta={<Badge variant="default">{activosCount} registrados</Badge>}
         actions={
           <>
             {(isAdmin || canEdit) && (
@@ -1365,38 +1352,15 @@ export default function InventoryPage() {
                     className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 w-60 max-w-[calc(100vw-2rem)] rounded-xl bg-white dark:bg-[#161B24] border border-slate-200 dark:border-white/10 shadow-modal py-1.5 z-40"
                   >
                     {isAdmin && (
-                      <>
-                        <p className="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                          Movimientos por código
-                        </p>
-                        <Link
-                          role="menuitem"
-                          to="/inventario/escaneo?tipo=entrada"
-                          onClick={() => setHeaderMenuOpen(false)}
-                          className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
-                        >
-                          <PackagePlus size={15} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
-                          <span>Recibir en bodega</span>
-                        </Link>
-                        <Link
-                          role="menuitem"
-                          to="/inventario/escaneo?tipo=venta"
-                          onClick={() => setHeaderMenuOpen(false)}
-                          className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
-                        >
-                          <ShoppingCart size={15} className="text-[#C81E2B] shrink-0" />
-                          <span>Vender por código</span>
-                        </Link>
-                        <Link
-                          role="menuitem"
-                          to="/inventario/escaneo?tipo=salida"
-                          onClick={() => setHeaderMenuOpen(false)}
-                          className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
-                        >
-                          <ScanBarcode size={15} className="text-amber-600 dark:text-amber-400 shrink-0" />
-                          <span>Usar en orden</span>
-                        </Link>
-                      </>
+                      <Link
+                        role="menuitem"
+                        to="/inventario/escaneo"
+                        onClick={() => setHeaderMenuOpen(false)}
+                        className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+                      >
+                        <ScanBarcode size={15} className="text-[#C81E2B] shrink-0" />
+                        <span>Movimiento inventario</span>
+                      </Link>
                     )}
                     {isAdmin && canEdit && (
                       <div className="my-1.5 border-t border-slate-100 dark:border-white/10" />
@@ -1543,21 +1507,24 @@ export default function InventoryPage() {
       </div>
 
       {/* ─── Filtros y búsqueda ─── */}
-      <div className="om-surface p-3.5 flex flex-wrap gap-3 items-center justify-between">
-        <div className="flex flex-wrap gap-2.5 items-center flex-1 min-w-0">
-          <div className="search-d w-full sm:flex-1 sm:max-w-md">
-            <Search size={15} />
-            <input
-              className="gm-input-d w-full"
-              placeholder="Buscar por nombre, código o proveedor..."
-              value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-            />
-            {search && (
-              <button type="button" onClick={() => { setSearch(''); setPage(1); }} aria-label="Limpiar búsqueda">
-                <X size={14} />
-              </button>
-            )}
+      <div className="om-surface p-3.5 flex flex-wrap gap-3 items-start justify-between">
+        <div className="flex flex-wrap gap-2.5 items-start flex-1 min-w-0">
+          <div className="w-full sm:flex-1 sm:max-w-md">
+            <div className="search-d w-full">
+              <Search size={15} />
+              <input
+                className="gm-input-d w-full"
+                placeholder="Buscar por nombre, código o proveedor..."
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              />
+              {search && (
+                <button type="button" onClick={() => { setSearch(''); setPage(1); }} aria-label="Limpiar búsqueda">
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+            <SearchMinHint query={search} />
           </div>
           <select
             value={catFilter}
@@ -1570,20 +1537,7 @@ export default function InventoryPage() {
               <option key={c.id_categoria} value={c.id_categoria}>{c.nombre}</option>
             ))}
           </select>
-          {inactiveCount > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setStockView(stockView === 'inactive' ? 'all' : 'inactive');
-                setPage(1);
-              }}
-              aria-pressed={stockView === 'inactive'}
-              className={`filter-chip ${stockView === 'inactive' ? 'active' : ''}`}
-            >
-              Inactivos ({inactiveCount})
-            </button>
-          )}
-          {stockView !== 'all' && stockView !== 'inactive' && (
+          {stockView !== 'all' && (
             <button type="button" onClick={() => { setStockView('all'); setPage(1); }} className="filter-chip active">
               {stockView === 'out' ? 'Agotados' : stockView === 'low' ? 'Stock bajo' : 'Disponibles'} <X size={13} />
             </button>
@@ -1637,7 +1591,6 @@ export default function InventoryPage() {
                     <div className="flex items-start justify-between gap-2">
                       <p className="text-sm font-bold text-slate-900 dark:text-white leading-snug min-w-0 break-words flex items-center gap-1.5 flex-wrap">
                         <span>{p.nombre}</span>
-                        {p.activo === false && <Badge variant="default">Inactivo</Badge>}
                       </p>
                       <Badge variant={stVar} icon={<StIcon size={12} />} className="shrink-0">{stLabel}</Badge>
                     </div>
@@ -1665,23 +1618,11 @@ export default function InventoryPage() {
 
                 {(isAdmin || canEdit) && (
                   <div className="flex items-center gap-2 pt-1">
-                    {p.activo === false && canEdit ? (
+                    {isAdmin ? (
                       <Button
                         size="sm"
                         variant="secondary"
-                        loading={!!togglingIds[p.id_producto]}
-                        disabled={!!togglingIds[p.id_producto]}
-                        icon={<Power size={14} />}
-                        onClick={() => void toggleProductoActivo(p)}
-                        className="flex-1 min-h-[44px]"
-                      >
-                        Reactivar
-                      </Button>
-                    ) : isAdmin ? (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={p.activo === false || disp <= 0}
+                        disabled={disp <= 0}
                         icon={<ShoppingCart size={14} />}
                         onClick={() => { sellOpKey.current = crypto.randomUUID(); setSellTarget(p); setSellQty('1'); }}
                         className="flex-1 min-h-[44px]"
@@ -1780,7 +1721,6 @@ export default function InventoryPage() {
                           <div>
                             <p className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
                               {p.nombre}
-                              {p.activo === false && <Badge variant="default">Inactivo</Badge>}
                             </p>
                             <p className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-[190px] mt-0.5">
                               {p.unidad_medida || 'UNIDAD'}{p.descripcion ? ` · ${p.descripcion}` : ''}
@@ -1984,37 +1924,22 @@ export default function InventoryPage() {
                 <span>Historial de facturas</span>
               </button>
             )}
-            {(canEdit || isAdmin) && (
-              <div className="my-1.5 border-t border-slate-100 dark:border-white/10" />
-            )}
             {canEdit && (
-              <button
-                type="button"
-                role="menuitem"
-                disabled={!!togglingIds[p.id_producto]}
-                onClick={() => {
-                  setRowMenu(null);
-                  void toggleProductoActivo(p);
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-left"
-              >
-                <Power size={14} className="shrink-0" />
-                <span>{p.activo === false ? 'Reactivar repuesto' : 'Desactivar repuesto'}</span>
-              </button>
-            )}
-            {isAdmin && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setRowMenu(null);
-                  setDeleteTarget(p);
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15 transition-colors text-left"
-              >
-                <Trash2 size={14} className="shrink-0" />
-                <span>Eliminar repuesto</span>
-              </button>
+              <>
+                <div className="my-1.5 border-t border-slate-100 dark:border-white/10" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setRowMenu(null);
+                    setDeleteTarget(p);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15 transition-colors text-left"
+                >
+                  <Trash2 size={14} className="shrink-0" />
+                  <span>Eliminar repuesto</span>
+                </button>
+              </>
             )}
           </div>
         );
@@ -2089,7 +2014,7 @@ export default function InventoryPage() {
                 type="number" 
                 placeholder="0"
                 disabled={!!editTarget}
-                title={editTarget ? 'Para sumar o restar unidades usa "+ Recibir unidades" o "Movimientos y ventas por código"' : undefined}
+                title={editTarget ? 'Para sumar o restar unidades usa "+ Recibir unidades" o "Movimiento inventario"' : undefined}
                 className="gm-input-d w-full disabled:opacity-60"
                 {...register('stock')} 
               />
@@ -2411,17 +2336,17 @@ export default function InventoryPage() {
         )}
       </Modal>
 
-      {/* ─── Modal eliminar ─── */}
+      {/* ─── Modal eliminar (baja lógica: oculta del inventario conservando historial) ─── */}
       <Modal
         open={!!deleteTarget}
         onClose={() => { if (!deletingProduct) setDeleteTarget(null); }}
         dismissible={!deletingProduct}
-        title="Eliminar producto"
+        title="Eliminar repuesto"
         size="sm"
         footer={
           <>
             <Button variant="secondary" disabled={deletingProduct} onClick={() => setDeleteTarget(null)}>Cancelar</Button>
-            <Button variant="danger" loading={deletingProduct} disabled={deletingProduct} onClick={() => void confirmDelete()}>Eliminar</Button>
+            <Button variant="danger" loading={deletingProduct} disabled={deletingProduct} onClick={() => void confirmDelete()}>Eliminar repuesto</Button>
           </>
         }
       >
@@ -2429,7 +2354,9 @@ export default function InventoryPage() {
           ¿Estás seguro de eliminar{' '}
           <strong className="dark:text-white/90 text-slate-900/90">{deleteTarget?.nombre}</strong>?
           <br />
-          <span className="dark:text-white/30 text-slate-900/30 text-xs mt-1 block">Esta acción no se puede deshacer.</span>
+          <span className="dark:text-white/40 text-slate-900/50 text-xs mt-1 block">
+            Dejará de mostrarse en el inventario, pero se conservará su historial de facturas y movimientos. Si vuelves a escanear su código podrás restaurarlo.
+          </span>
         </p>
       </Modal>
 
@@ -2510,6 +2437,7 @@ export default function InventoryPage() {
                     </button>
                   )}
                 </div>
+                <SearchMinHint query={vnQuery} />
               </div>
 
               {/* Lista inline de todos los clientes */}

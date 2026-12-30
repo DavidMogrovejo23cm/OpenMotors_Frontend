@@ -79,7 +79,7 @@ test('CombustiblePage: solo admin edita precios con draft, valida addLog y usa m
   assert.match(src, /dismissible=\{!saving\}/);
 
   // Búsqueda con matchesSearch + botón limpiar + texto corregido
-  assert.match(src, /import \{ matchesSearch \} from '\.\.\/\.\.\/lib\/search'/);
+  assert.match(src, /import \{[^}]*\bmatchesSearch\b[^}]*\} from '\.\.\/\.\.\/lib\/search'/);
   assert.match(src, /matchesSearch\(adminSearch,\s*\[r\.owner\.nombre,\s*r\.owner\.correo,\s*r\.placa\]\)/);
   assert.match(src, /onClick=\{\(\) => setAdminSearch\(''\)\}/);
   assert.doesNotMatch(src, /Todas los carros/);
@@ -135,10 +135,11 @@ test('ProfilesPage: prioridad de roles, sugerirUsuario cancelable, modales dismi
   assert.equal(extractCedula('CEDULA: 0102030405 | TELEFONO: 0991234567'), '0102030405');
   assert.equal(extractPhone('CEDULA: 0102030405 | TELEFONO: 0991234567'), '0991234567');
 
-  // hasActiveFilters cubre search, searchEmail y estadoFiltro !== "TODOS"
+  // hasActiveFilters cubre search, searchEmail y estadoFiltro !== "TODOS" (y hasEffectiveFilters exige mínimo 3 chars para "Sin coincidencias")
   assert.match(src, /const hasActiveFilters = Boolean\(search\.trim\(\) \|\| searchEmail\.trim\(\) \|\| estadoFiltro !== "TODOS"\)/);
+  assert.match(src, /const hasEffectiveFilters = Boolean\(hasMinSearch\(search\) \|\| hasMinSearch\(searchEmail\) \|\| estadoFiltro !== "TODOS"\)/);
   assert.match(src, /onClick=\{\(\) => \{ setSearch\(""\); setSearchEmail\(""\); setEstadoFiltro\("TODOS"\); \}\}/);
-  assert.match(src, /\{hasActiveFilters \? "Sin coincidencias"/);
+  assert.match(src, /\{hasEffectiveFilters \? "Sin coincidencias"/);
 
   // onAddUser reinicia addUserManualUsername
   const onAddStart = src.indexOf('const onAddUser = async');
@@ -255,4 +256,49 @@ test('PuntosPage: cliente no llama usuariosApi.list(), staff filtra clientes rea
   for (const tag of buttons) {
     assert.match(tag, /type="button"/, `Botón sin type="button" en PuntosPage: ${tag}`);
   }
+});
+
+test('Regla global de mínimo 3 caracteres: SearchMinHint y hasMinSearch integrados en las barras de búsqueda y autocompletados', () => {
+  const specs = [
+    ['src/pages/records/RecordsPage.tsx', ['query={search}', 'query={plateQuery}', 'query={q}']],
+    ['src/pages/alertas/AlertasPage.tsx', ['query={search}']],
+    ['src/pages/carros/CarrosPage.tsx', ['query={search}', 'query={ownerQuery}']],
+    ['src/pages/carros/CarroPerfilPage.tsx', ['query={ownerQuery}']],
+    ['src/pages/clientes/ClientesPage.tsx', ['query={search}']],
+    ['src/pages/combustible/CombustiblePage.tsx', ['query={adminSearch}']],
+    ['src/pages/contabilidad/ContabilidadPage.tsx', ['query={form.empSearch}']],
+    ['src/pages/diagnostico/DiagnosticoPage.tsx', ['query={busqueda}']],
+    ['src/pages/herramientas/HerramientasPage.tsx', ['query={search}']],
+    ['src/pages/pagos/PagosPage.tsx', ['query={search}']],
+    ['src/pages/portal/PortalClientePage.tsx', ['query={filterPlaca}']],
+    ['src/pages/profiles/ProfilesPage.tsx', ['query={search}', 'query={searchEmail}']],
+    ['src/pages/proveedores/ProveedoresPage.tsx', ['query={search}', 'query={productSearch}']],
+    ['src/components/registros/FacturaEditor.tsx', ['query={prodQuery}']],
+  ];
+
+  for (const [relPath, hints] of specs) {
+    const src = readSrc(relPath);
+    assert.match(src, /SearchMinHint/, `${relPath} debe importar y usar SearchMinHint`);
+    assert.match(src, /hasMinSearch/, `${relPath} debe usar hasMinSearch`);
+    for (const hint of hints) {
+      assert.ok(src.includes(`<SearchMinHint ${hint}`), `${relPath} debe renderizar <SearchMinHint ${hint} />`);
+    }
+  }
+
+  // RecordsPage: plateMatches y aviso "placa no encontrada" requieren hasMinSearch(plateQuery)
+  const recordsSrc = readSrc('src/pages/records/RecordsPage.tsx');
+  assert.match(recordsSrc, /const plateSearchActive = hasMinSearch\(plateQuery\);/);
+  assert.match(recordsSrc, /const plateMatches = plateSearchActive\s*\?/);
+  assert.match(recordsSrc, /\{plateSearchActive && \(/);
+  assert.doesNotMatch(recordsSrc, /plateQuery\.trim\(\)\.length >= 2/);
+
+  // DiagnosticoPage: autocompletado de vehículo requiere hasMinSearch(busqueda)
+  const diagSrc = readSrc('src/pages/diagnostico/DiagnosticoPage.tsx');
+  assert.match(diagSrc, /const busquedaActiva = hasMinSearch\(busqueda\);/);
+  assert.match(diagSrc, /\{busquedaActiva && \(/);
+  assert.doesNotMatch(diagSrc, /busqueda\.length >= 2/);
+
+  // FacturaEditor: filtrado de repuestos exige hasMinSearch(prodQuery)
+  const facSrc = readSrc('src/components/registros/FacturaEditor.tsx');
+  assert.match(facSrc, /const searchActive = hasMinSearch\(prodQuery\);/);
 });

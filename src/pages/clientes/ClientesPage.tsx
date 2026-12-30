@@ -34,7 +34,8 @@ import {
 import PasswordStrengthMeter from '../../components/ui/PasswordStrengthMeter';
 import { PageHeader, StateBlock, OrderStatusBadge } from '../../components/ui/WorkshopUI';
 import { imagenCarro } from '../../lib/fotos';
-import { matchesSearch } from '../../lib/search';
+import { hasMinSearch, matchesSearch } from '../../lib/search';
+import SearchMinHint from '../../components/ui/SearchMinHint';
 import { paginateItems } from '../../lib/pagination';
 import Pagination from '../../components/ui/Pagination';
 import { cleanDescripcion, detalleKind } from '../../lib/detalles';
@@ -872,8 +873,9 @@ export default function ClientesPage() {
     facturas.filter(f => f.id_usuario === uid), [facturas]);
 
   /* Búsqueda */
+  const hasActiveSearch = hasMinSearch(search);
   const filtered = useMemo(() => {
-    if (!search.trim()) return clientes;
+    if (!hasActiveSearch) return clientes;
     return clientes.filter(c => {
       const cedula = c.cedula ?? extractCedula(c.descripcion) ?? '';
       const phone = c.telefono ?? extractPhone(c.descripcion) ?? '';
@@ -888,7 +890,7 @@ export default function ClientesPage() {
         ...placas,
       ]);
     });
-  }, [clientes, search, carros]);
+  }, [clientes, search, hasActiveSearch, carros]);
 
   const paginated = useMemo(() => paginateItems(filtered, page, pageSize), [filtered, page, pageSize]);
 
@@ -1129,22 +1131,25 @@ export default function ClientesPage() {
           </div>
 
           {/* Búsqueda */}
-          <div className="om-surface p-3.5 flex items-center justify-between gap-3 flex-wrap">
-            <div className="search-d w-full sm:flex-1 sm:max-w-lg">
-              <Search size={15} />
-              <input
-                className="gm-input-d w-full"
-                placeholder="Buscar por nombre, cédula, teléfono, correo o placa..."
-                value={search}
-                onChange={e => { setSearch(e.target.value); setPage(1); }}
-              />
-              {search && (
-                <button type="button" onClick={() => { setSearch(''); setPage(1); }} aria-label="Limpiar búsqueda">
-                  <X size={14} />
-                </button>
-              )}
+          <div className="om-surface p-3.5 flex items-start justify-between gap-3 flex-wrap">
+            <div className="w-full sm:flex-1 sm:max-w-lg">
+              <div className="search-d w-full">
+                <Search size={15} />
+                <input
+                  className="gm-input-d w-full"
+                  placeholder="Buscar por nombre, cédula, teléfono, correo o placa..."
+                  value={search}
+                  onChange={e => { setSearch(e.target.value); setPage(1); }}
+                />
+                {search && (
+                  <button type="button" onClick={() => { setSearch(''); setPage(1); }} aria-label="Limpiar búsqueda">
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+              <SearchMinHint query={search} />
             </div>
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0 sm:pt-2.5">
               {filtered.length} {filtered.length === 1 ? 'cliente' : 'clientes'}
             </span>
           </div>
@@ -1158,15 +1163,15 @@ export default function ClientesPage() {
             <StateBlock
               kind="empty"
               icon={Users}
-              title={search ? 'Sin clientes para esa búsqueda' : 'Todavía no hay clientes registrados'}
+              title={hasActiveSearch ? 'Sin clientes para esa búsqueda' : 'Todavía no hay clientes registrados'}
               description={
-                search
+                hasActiveSearch
                   ? 'Prueba buscando por nombre, cédula, celular o placa de su vehículo.'
                   : 'Registra el primer cliente para asociar sus vehículos y órdenes.'
               }
-              actionLabel={search ? 'Limpiar búsqueda' : canEditClients ? 'Nuevo cliente' : undefined}
+              actionLabel={hasActiveSearch ? 'Limpiar búsqueda' : canEditClients ? 'Nuevo cliente' : undefined}
               onAction={
-                search
+                hasActiveSearch
                   ? () => setSearch('')
                   : canEditClients
                     ? () => setCreateOpen(true)

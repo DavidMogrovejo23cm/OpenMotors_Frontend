@@ -23,7 +23,8 @@ import { detalleCostoManual, detalleKind, type DetalleLike } from '../../lib/det
 
 type DetalleFila = DetalleLike;
 import { fmtMoney, fmtDate, fmtDateTime, getErrorMsg, localDay, toIsoStr, escapeHtml, formatMetodoPago, normalizeMetodoPago, compararMovimientosCronologicoDesc } from '../../lib/utils';
-import { matchesSearch } from '../../lib/search';
+import { hasMinSearch, matchesSearch } from '../../lib/search';
+import SearchMinHint from '../../components/ui/SearchMinHint';
 import { useToast } from '../../components/ui/Toast';
 import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
@@ -2001,7 +2002,7 @@ export default function ContabilidadPage() {
               !e.roles?.length ||
               e.roles.some(r => ['MECANICO','ADMIN'].includes(r.rol?.nombre ?? ''))
             );
-            const filtrados = form.empSearch.trim()
+            const filtrados = hasMinSearch(form.empSearch)
               ? mecYAdmin.filter(e => matchesSearch(form.empSearch, [e.nombre_completo, e.nombre_usuario, e.correo, e.cedula]))
               : mecYAdmin;
             const selEmp = empleados.find(e => e.id_usuario === form.empleadoId);
@@ -2021,17 +2022,20 @@ export default function ContabilidadPage() {
                       onClick={() => setForm(f => ({ ...f, empleadoId: 0, empSearch: '' }))}>✕</button>
                   </div>
                 ) : (
-                  <div>
-                    <input
-                      type="text"
-                      className="gm-input-d mb-2"
-                      placeholder="Buscar empleado..."
-                      value={form.empSearch}
-                      onChange={e => setForm(f => ({ ...f, empSearch: e.target.value }))}
-                    />
+                  <div className="space-y-2">
+                    <div>
+                      <input
+                        type="text"
+                        className="gm-input-d w-full"
+                        placeholder="Buscar empleado..."
+                        value={form.empSearch}
+                        onChange={e => setForm(f => ({ ...f, empSearch: e.target.value }))}
+                      />
+                      <SearchMinHint query={form.empSearch} />
+                    </div>
                     <div className="max-h-36 overflow-y-auto rounded-xl divide-y divide-slate-200 dark:divide-white/[0.06] om-surface-alt">
                       {filtrados.length === 0
-                        ? <p className="px-3 py-2 text-xs text-slate-500 dark:text-white/40">Sin resultados</p>
+                        ? <p className="px-3 py-2 text-xs text-slate-500 dark:text-white/40">{hasMinSearch(form.empSearch) ? 'Sin coincidencias' : 'Sin empleados disponibles'}</p>
                         : filtrados.map(e => (
                           <button
                             type="button"

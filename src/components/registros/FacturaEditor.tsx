@@ -13,7 +13,8 @@ import { useToast } from '../ui/Toast';
 import { useTheme } from '../../lib/theme';
 import { registrosApi, mantenimientosApi } from '../../lib/api';
 import { fmtMoney, getErrorMsg } from '../../lib/utils';
-import { matchesSearch } from '../../lib/search';
+import { hasMinSearch, matchesSearch } from '../../lib/search';
+import SearchMinHint from '../ui/SearchMinHint';
 import {
   CATEGORIAS_REPUESTO, buildManoDescripcion, buildRepuestoDescripcion,
   buildDescuentoPuntosDescripcion, cleanDescripcion, detalleCategoria, detalleKind,
@@ -142,10 +143,10 @@ export default function FacturaEditor({
   const patch = (uid: string, upd: Partial<LineItem>) =>
     setItems(p => p.map(i => i.uid === uid ? { ...i, ...upd } : i));
   const remove = (uid: string) => setItems(p => p.filter(i => i.uid !== uid));
-    const prodsFiltrados = useMemo(() => {
-    const q = prodQuery.trim().toLowerCase();
-    const base = productos.filter(p => p.activo !== false && ((p.stock_disponible ?? p.stock ?? 0) > 0 || q));
-    if (!q) return base.slice(0, 30);
+  const prodsFiltrados = useMemo(() => {
+    const searchActive = hasMinSearch(prodQuery);
+    const base = productos.filter(p => p.activo !== false && ((p.stock_disponible ?? p.stock ?? 0) > 0 || searchActive));
+    if (!searchActive) return base.slice(0, 30);
     return base.filter(p =>
       matchesSearch(prodQuery, [
         p.nombre,
@@ -458,25 +459,30 @@ export default function FacturaEditor({
           {/* Buscador de productos del inventario */}
           {prodOpen && (
             <div className="rounded-xl p-2.5 border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03]">
-              <div className="relative mb-2">
-                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                <input
-                  autoFocus value={prodQuery} onChange={e => setProdQuery(e.target.value)}
-                  placeholder="Buscar repuesto por nombre o código…"
-                  className="gm-input-d w-full min-h-[44px] has-prefix has-suffix"
-                />
-                <button
-                  type="button"
-                  onClick={() => setProdOpen(false)}
-                  aria-label="Cerrar buscador de repuestos"
-                  className="absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center min-w-[44px] min-h-[44px] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                >
-                  <X size={15} />
-                </button>
+              <div className="mb-2">
+                <div className="relative">
+                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                  <input
+                    autoFocus value={prodQuery} onChange={e => setProdQuery(e.target.value)}
+                    placeholder="Buscar repuesto por nombre o código…"
+                    className="gm-input-d w-full min-h-[44px] has-prefix has-suffix"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setProdOpen(false)}
+                    aria-label="Cerrar buscador de repuestos"
+                    className="absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center min-w-[44px] min-h-[44px] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+                <SearchMinHint query={prodQuery} />
               </div>
               <div style={{ maxHeight: 200, overflowY: 'auto' }}>
                 {prodsFiltrados.length === 0 ? (
-                  <p style={{ fontSize: 12, color: muted, textAlign: 'center', padding: '12px 0' }}>Sin productos</p>
+                  <p style={{ fontSize: 12, color: muted, textAlign: 'center', padding: '12px 0' }}>
+                    {hasMinSearch(prodQuery) ? 'Sin coincidencias en inventario' : 'Sin productos disponibles'}
+                  </p>
                 ) : prodsFiltrados.map(p => (
                   <button
                     type="button"

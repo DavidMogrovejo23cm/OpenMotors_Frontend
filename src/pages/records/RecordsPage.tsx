@@ -7,7 +7,8 @@ import { VEHICLE_TYPES } from '../../lib/constants';
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { sanitizarFilaObjeto } from '../../lib/excelSafe';
-import { matchesSearch } from '../../lib/search';
+import { hasMinSearch, matchesSearch } from '../../lib/search';
+import SearchMinHint from '../../components/ui/SearchMinHint';
 import { paginateItems } from '../../lib/pagination';
 import Pagination from '../../components/ui/Pagination';
 import { ArchivoPrivadoImg } from '../../components/ui/ArchivoPrivadoImg';
@@ -117,16 +118,19 @@ function SearchDropdown<T>({
           </button>
         </div>
       ) : (
-        <div className="relative min-w-0">
-          <input
-            className="gm-input-d w-full has-suffix !pr-9"
-            placeholder={placeholder}
-            value={q}
-            onChange={(e) => { setQ(e.target.value); setOpen(true); }}
-            onFocus={() => setOpen(true)}
-            onBlur={() => setTimeout(() => setOpen(false), 150)}
-          />
-          <Search size={13} className="absolute right-3 top-1/2 -translate-y-1/2 dark:text-white/25 text-slate-900/25 pointer-events-none" />
+        <div>
+          <div className="relative min-w-0">
+            <input
+              className="gm-input-d w-full has-suffix !pr-9"
+              placeholder={placeholder}
+              value={q}
+              onChange={(e) => { setQ(e.target.value); setOpen(true); }}
+              onFocus={() => setOpen(true)}
+              onBlur={() => setTimeout(() => setOpen(false), 150)}
+            />
+            <Search size={13} className="absolute right-3 top-1/2 -translate-y-1/2 dark:text-white/25 text-slate-900/25 pointer-events-none" />
+          </div>
+          <SearchMinHint query={q} />
         </div>
       )}
       {open && !selected && filtered.length > 0 && (
@@ -1037,8 +1041,11 @@ export default function RecordsPage() {
 
   const clientPhone = isAdmin && nCliente ? extractPhone(nCliente.descripcion) : null;
 
-  /* Carros que coinciden con la placa buscada */
-  const plateMatches = plateQuery.trim().length >= 2
+  const hasActiveFilters = hasMinSearch(search) || estadoFlt !== -1 || dateFlt !== 'todo';
+
+  /* Carros que coinciden con la placa buscada (solo desde 3 caracteres) */
+  const plateSearchActive = hasMinSearch(plateQuery);
+  const plateMatches = plateSearchActive
     ? todasCarros.filter(m => matchesSearch(plateQuery, [m.placa])).slice(0, 6)
     : [];
 
@@ -1353,21 +1360,24 @@ export default function RecordsPage() {
       </div>
 
       {/* ─── Búsqueda + filtros claros ─── */}
-      <div className="om-surface p-3.5 space-y-2.5 sm:space-y-0 sm:flex sm:flex-wrap sm:gap-3 sm:items-center sm:justify-between">
-        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2.5 sm:items-center flex-1 min-w-0">
-          <div className="search-d w-full sm:flex-1 sm:max-w-md">
-            <Search size={15} />
-            <input
-              className="gm-input-d w-full"
-              placeholder="Buscar cliente, placa, servicio o #orden..."
-              value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-            />
-            {search && (
-              <button type="button" onClick={() => { setSearch(''); setPage(1); }} aria-label="Limpiar búsqueda">
-                <X size={14} />
-              </button>
-            )}
+      <div className="om-surface p-3.5 space-y-2.5 sm:space-y-0 sm:flex sm:flex-wrap sm:gap-3 sm:items-start sm:justify-between">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2.5 sm:items-start flex-1 min-w-0">
+          <div className="w-full sm:flex-1 sm:max-w-md">
+            <div className="search-d w-full">
+              <Search size={15} />
+              <input
+                className="gm-input-d w-full"
+                placeholder="Buscar cliente, placa, servicio o #orden..."
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              />
+              {search && (
+                <button type="button" onClick={() => { setSearch(''); setPage(1); }} aria-label="Limpiar búsqueda">
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+            <SearchMinHint query={search} />
           </div>
 
           <div className="tab-nav w-full sm:w-auto grid grid-cols-4 sm:inline-flex">
@@ -1405,7 +1415,7 @@ export default function RecordsPage() {
           )}
         </div>
 
-        <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums pt-0.5 sm:pt-0">
+        <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums pt-0.5 sm:pt-2.5">
           <span className="sm:hidden">Ordenadas por estado</span>
           <span>{filtered.length} {filtered.length === 1 ? 'orden' : 'órdenes'}</span>
         </div>
@@ -1419,15 +1429,15 @@ export default function RecordsPage() {
           <StateBlock
             kind="empty"
             icon={Wrench}
-            title={search || estadoFlt !== -1 || dateFlt !== 'todo' ? 'Sin órdenes con estos filtros' : 'Aún no hay órdenes registradas'}
+            title={hasActiveFilters ? 'Sin órdenes con estos filtros' : 'Aún no hay órdenes registradas'}
             description={
-              search || estadoFlt !== -1 || dateFlt !== 'todo'
+              hasActiveFilters
                 ? 'Prueba quitando algún filtro o busca por otra placa o cliente.'
                 : 'Cuando ingrese un vehículo al taller, crea su orden para llevar el control completo.'
             }
-            actionLabel={search || estadoFlt !== -1 || dateFlt !== 'todo' ? 'Limpiar filtros' : isAdmin ? 'Crear orden' : undefined}
+            actionLabel={hasActiveFilters ? 'Limpiar filtros' : isAdmin ? 'Crear orden' : undefined}
             onAction={
-              search || estadoFlt !== -1 || dateFlt !== 'todo'
+              hasActiveFilters
                 ? () => {
                     setSearch('');
                     setEstadoFlt(-1);
@@ -1656,15 +1666,15 @@ export default function RecordsPage() {
                         <StateBlock
                           kind="empty"
                           icon={Wrench}
-                          title={search || estadoFlt !== -1 || dateFlt !== 'todo' ? 'Sin órdenes con estos filtros' : 'No hay órdenes registradas'}
+                          title={hasActiveFilters ? 'Sin órdenes con estos filtros' : 'No hay órdenes registradas'}
                           description={
-                            search || estadoFlt !== -1 || dateFlt !== 'todo'
+                            hasActiveFilters
                               ? 'Limpia los filtros para ver todas las órdenes del taller.'
                               : 'Crea la primera orden de trabajo cuando recibas un vehículo.'
                           }
-                          actionLabel={search || estadoFlt !== -1 || dateFlt !== 'todo' ? 'Limpiar filtros' : isAdmin ? 'Crear orden' : undefined}
+                          actionLabel={hasActiveFilters ? 'Limpiar filtros' : isAdmin ? 'Crear orden' : undefined}
                           onAction={
-                            search || estadoFlt !== -1 || dateFlt !== 'todo'
+                            hasActiveFilters
                               ? () => {
                                   setSearch('');
                                   setEstadoFlt(-1);
@@ -1936,9 +1946,10 @@ export default function RecordsPage() {
                   autoFocus
                 />
               </div>
+              <SearchMinHint query={plateQuery} />
 
               {/* Resultados por placa */}
-              {plateQuery.trim().length >= 2 && (
+              {plateSearchActive && (
                 <div className="mt-2 space-y-2">
                   {plateMatches.length > 0 ? (
                     plateMatches.map((m) => {

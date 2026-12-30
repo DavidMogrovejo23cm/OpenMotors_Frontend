@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import { finanzasApi, registrosApi, type DeudaClienteItem, type DeudaClienteOrden } from '../../lib/api';
 import { ESTADO_REGISTRO, fmtDate, fmtDateTime, fmtMoney, formatMetodoPago, getErrorMsg } from '../../lib/utils';
-import { matchesSearch } from '../../lib/search';
+import { hasMinSearch, matchesSearch } from '../../lib/search';
+import SearchMinHint from '../../components/ui/SearchMinHint';
 import { paginateItems } from '../../lib/pagination';
 import { useToast } from '../../components/ui/Toast';
 import Badge, { type BadgeVariant } from '../../components/ui/Badge';
@@ -108,7 +109,7 @@ export default function PagosPage() {
   );
 
   const deudasFiltradas = useMemo(() => {
-    if (!search.trim()) return deudasClientes;
+    if (!hasMinSearch(search)) return deudasClientes;
     return deudasClientes.filter((c) =>
       matchesSearch(search, [
         c.nombre_cliente,
@@ -127,7 +128,7 @@ export default function PagosPage() {
   const deudaGlobal = vista === 'deudas' ? carteraPendiente : pendiente;
 
   const hayFiltrosActivos =
-    Boolean(search.trim()) ||
+    hasMinSearch(search) ||
     (vista === 'ordenes' && (pagoFiltro !== 'TODOS' || trabajoFiltro !== 'TODOS'));
 
   const limpiarFiltros = () => {
@@ -284,35 +285,38 @@ export default function PagosPage() {
 
       {/* Búsqueda y filtros fáciles de usar */}
       <div className="om-surface p-3.5 sm:p-4 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-          <label htmlFor="pagos-search" className="sr-only">
-            Buscar por placa, cliente, cédula o servicio
-          </label>
-          <div className="search-d flex-1 min-w-0">
-            <Search size={15} />
-            <input
-              id="pagos-search"
-              className="gm-input-d w-full"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              placeholder="Placa, cliente, cédula o servicio..."
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch('');
+        <div className="flex flex-col sm:flex-row sm:items-start gap-2.5">
+          <div className="flex-1 min-w-0">
+            <label htmlFor="pagos-search" className="sr-only">
+              Buscar por placa, cliente, cédula o servicio
+            </label>
+            <div className="search-d w-full">
+              <Search size={15} />
+              <input
+                id="pagos-search"
+                className="gm-input-d w-full"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
                   setPage(1);
                 }}
-                className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center"
-                aria-label="Limpiar búsqueda"
-              >
-                <X size={14} />
-              </button>
-            )}
+                placeholder="Placa, cliente, cédula o servicio..."
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch('');
+                    setPage(1);
+                  }}
+                  className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center"
+                  aria-label="Limpiar búsqueda"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+            <SearchMinHint query={search} />
           </div>
 
           {vista === 'ordenes' && (
@@ -550,8 +554,12 @@ export default function PagosPage() {
               <StateBlock
                 kind="empty"
                 icon={Wallet}
-                title="Sin órdenes para estos filtros"
-                description="Prueba cambiando la búsqueda o los filtros de pago y trabajo."
+                title={hayFiltrosActivos ? 'Sin órdenes para estos filtros' : 'Aún no hay órdenes registradas'}
+                description={
+                  hayFiltrosActivos
+                    ? 'Prueba cambiando la búsqueda o los filtros de pago y trabajo.'
+                    : 'Cuando existan órdenes de trabajo aparecerán aquí para gestionar sus cobros.'
+                }
                 actionLabel={hayFiltrosActivos ? 'Limpiar filtros' : undefined}
                 onAction={hayFiltrosActivos ? limpiarFiltros : undefined}
               />
@@ -708,7 +716,7 @@ export default function PagosPage() {
                   <tr>
                     <td colSpan={7} className="text-center py-8 text-slate-500 dark:text-slate-400">
                       <div className="space-y-2.5">
-                        <p>No hay órdenes para estos filtros.</p>
+                        <p>{hayFiltrosActivos ? 'No hay órdenes para estos filtros.' : 'Aún no hay órdenes registradas.'}</p>
                         {hayFiltrosActivos && (
                           <Button type="button" variant="secondary" size="sm" onClick={limpiarFiltros}>
                             Limpiar filtros

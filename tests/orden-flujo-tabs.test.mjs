@@ -142,7 +142,7 @@ test('recalcularPredictivoConKm actualiza desgaste y estado en vivo al cambiar k
   assert.match(vencido.resumen, /Vencido por/);
 });
 
-test('filtrarRepuestosOrden sugiere 3 opciones iniciales y busca por código de barras, código personal o nombre', () => {
+test('filtrarRepuestosOrden sugiere 3 opciones iniciales, exige mínimo 3 caracteres y busca por código o nombre', () => {
   const catalogo = [
     { id_producto: 1, nombre: 'Filtro de aceite Bosch', codigo_personal: 'FIL-01', codigo_barras: '786100000001', pvp: 12, stock: 8, stock_reservado: 0, activo: true },
     { id_producto: 2, nombre: 'Aceite 5W-30 Motul', codigo_personal: 'ACE-5W30', codigo_barras: '786100000002', pvp: 45, stock: 15, stock_reservado: 0, activo: true },
@@ -155,6 +155,25 @@ test('filtrarRepuestosOrden sugiere 3 opciones iniciales y busca por código de 
   assert.equal(sugerencias.length, 3);
   assert.deepEqual(sugerencias.map(p => p.id_producto), [4, 2, 1]);
 
+  // Con 1 o 2 caracteres aún no filtra y devuelve las mismas sugerencias iniciales
+  assert.deepEqual(
+    filtrarRepuestosOrden(catalogo, 'b', { modo: 'agregar' }).map(p => p.id_producto),
+    [4, 2, 1],
+  );
+  assert.deepEqual(
+    filtrarRepuestosOrden(catalogo, 'bo', { modo: 'agregar' }).map(p => p.id_producto),
+    [4, 2, 1],
+  );
+  assert.deepEqual(
+    filtrarRepuestosOrden(catalogo, '  fi ', { modo: 'agregar' }).map(p => p.id_producto),
+    [4, 2, 1],
+  );
+
+  // Con 3 o más caracteres sí filtra
+  const porTresChars = filtrarRepuestosOrden(catalogo, 'bos', { modo: 'agregar' });
+  assert.equal(porTresChars.length, 1);
+  assert.equal(porTresChars[0].id_producto, 1);
+
   const porBarras = filtrarRepuestosOrden(catalogo, '786100000003', { modo: 'agregar' });
   assert.equal(porBarras.length, 1);
   assert.equal(porBarras[0].id_producto, 3);
@@ -166,6 +185,10 @@ test('filtrarRepuestosOrden sugiere 3 opciones iniciales y busca por código de 
   const porNombre = filtrarRepuestosOrden(catalogo, 'bosch', { modo: 'agregar' });
   assert.equal(porNombre.length, 1);
   assert.equal(porNombre[0].id_producto, 1);
+
+  const modalSrc = readFileSync(resolve(process.cwd(), 'src/components/taller/RepuestosOrdenModal.tsx'), 'utf8');
+  assert.match(modalSrc, /<SearchMinHint\s+query=\{codigo\}/);
+  assert.match(modalSrc, /hasMinSearch\(/);
 });
 
 test('construirResumenCierreOrden consolida diagnóstico, avances, repuestos, tareas, daños y recomendaciones y bloquea calidad con tareas pendientes', () => {

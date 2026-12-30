@@ -13,7 +13,8 @@ import { LecturaPlaca } from './LecturaPlaca';
 import { carrosApi, usuariosApi } from '../../lib/api';
 import { comprimirImagen, imagenCarro, validarArchivoImagen } from '../../lib/fotos';
 import { ArchivoPrivadoImg } from '../../components/ui/ArchivoPrivadoImg';
-import { matchesSearch } from '../../lib/search';
+import { hasMinSearch, matchesSearch } from '../../lib/search';
+import SearchMinHint from '../../components/ui/SearchMinHint';
 import { paginateItems } from '../../lib/pagination';
 import Pagination from '../../components/ui/Pagination';
 import { useToast } from '../../components/ui/Toast';
@@ -501,6 +502,8 @@ export default function CarrosPage() {
   });
   const paginated = paginateItems(filtered, page, pageSize);
 
+  const hasActiveFilters = hasMinSearch(search) || Boolean(filterTipo);
+
   /* Stats summary */
   const tiposUnicos = [...new Set(carros.map((m) => m.tipo_vehiculo))];
 
@@ -523,22 +526,25 @@ export default function CarrosPage() {
 
       {/* ─── Buscador + filtros por tipo ─── */}
       <div className="om-surface p-3.5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="search-d w-full sm:flex-1 sm:max-w-lg">
-            <Search size={15} />
-            <input
-              className="gm-input-d w-full"
-              placeholder="Buscar por placa, marca, modelo o propietario..."
-              value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-            />
-            {search && (
-              <button type="button" onClick={() => { setSearch(''); setPage(1); }} aria-label="Limpiar búsqueda">
-                <X size={14} />
-              </button>
-            )}
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="w-full sm:flex-1 sm:max-w-lg">
+            <div className="search-d w-full">
+              <Search size={15} />
+              <input
+                className="gm-input-d w-full"
+                placeholder="Buscar por placa, marca, modelo o propietario..."
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              />
+              {search && (
+                <button type="button" onClick={() => { setSearch(''); setPage(1); }} aria-label="Limpiar búsqueda">
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+            <SearchMinHint query={search} />
           </div>
-          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums sm:pt-2.5">
             {filtered.length} de {carros.length} vehículo{carros.length === 1 ? '' : 's'} · {tiposUnicos.length} tipos
           </span>
         </div>
@@ -573,15 +579,15 @@ export default function CarrosPage() {
         <StateBlock
           kind="empty"
           icon={Car}
-          title={search || filterTipo ? 'No encontramos vehículos con ese filtro' : 'Aún no hay vehículos registrados'}
+          title={hasActiveFilters ? 'No encontramos vehículos con ese filtro' : 'Aún no hay vehículos registrados'}
           description={
-            search || filterTipo
+            hasActiveFilters
               ? 'Prueba buscando por otra placa o limpia los filtros activos.'
               : 'Registra el primer vehículo para crear órdenes y llevar su historial.'
           }
-          actionLabel={search || filterTipo ? 'Limpiar filtros' : canManage ? 'Registrar vehículo' : undefined}
+          actionLabel={hasActiveFilters ? 'Limpiar filtros' : canManage ? 'Registrar vehículo' : undefined}
           onAction={
-            search || filterTipo
+            hasActiveFilters
               ? () => { setSearch(''); setFilterTipo(''); }
               : canManage
                 ? openCreate
@@ -794,20 +800,23 @@ export default function CarrosPage() {
             {canManage ? (
               /* Admin / Recepción — busca y asocia el vehículo a cualquier cliente activo */
               <>
-                <div className="search-d w-full">
-                  <Search size={14} />
-                  <input
-                    type="text"
-                    className="gm-input-d w-full text-xs"
-                    placeholder="Filtrar cliente por nombre, cédula, teléfono o correo..."
-                    value={ownerQuery}
-                    onChange={e => setOwnerQuery(e.target.value)}
-                  />
-                  {ownerQuery && (
-                    <button type="button" onClick={() => setOwnerQuery('')} aria-label="Limpiar filtro de cliente">
-                      <X size={14} />
-                    </button>
-                  )}
+                <div>
+                  <div className="search-d w-full">
+                    <Search size={14} />
+                    <input
+                      type="text"
+                      className="gm-input-d w-full text-xs"
+                      placeholder="Filtrar cliente por nombre, cédula, teléfono o correo..."
+                      value={ownerQuery}
+                      onChange={e => setOwnerQuery(e.target.value)}
+                    />
+                    {ownerQuery && (
+                      <button type="button" onClick={() => setOwnerQuery('')} aria-label="Limpiar filtro de cliente">
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
+                  <SearchMinHint query={ownerQuery} />
                 </div>
                 <select className="gm-input-d w-full" {...register('id_usuario')}>
                   <option value="0">Seleccionar propietario</option>
@@ -815,7 +824,7 @@ export default function CarrosPage() {
                     .filter(u => {
                       if (!esPropietarioElegible(u, isAdmin, me?.id_usuario)) return false;
                       if (u.activo === false && u.id_usuario !== editTarget?.id_usuario && u.id_usuario !== watchedOwnerId) return false;
-                      if (!ownerQuery.trim()) return true;
+                      if (!hasMinSearch(ownerQuery)) return true;
                       return (
                         u.id_usuario === editTarget?.id_usuario ||
                         u.id_usuario === watchedOwnerId ||

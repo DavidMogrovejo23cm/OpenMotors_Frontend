@@ -17,7 +17,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { usePolling } from '../../hooks/usePolling';
 import { useToast } from '../../components/ui/Toast';
 import { nivelDiagnostico, fmtMoney, fmtDate, toIsoStr, getErrorMsg, extractPhone } from '../../lib/utils';
-import { matchesSearch } from '../../lib/search';
+import { hasMinSearch, matchesSearch } from '../../lib/search';
+import SearchMinHint from '../../components/ui/SearchMinHint';
 import {
   filtrarSoloLetras,
   validarColorVehiculo,
@@ -825,25 +826,28 @@ export default function CarroPerfilPage() {
             <label className="text-sm font-medium text-slate-700 dark:text-slate-300 block">
               Propietario (cliente asociado) *
             </label>
-            <div className="search-d w-full">
-              <Search size={14} aria-hidden="true" />
-              <input
-                type="text"
-                className="gm-input-d w-full text-xs !pr-11"
-                placeholder="Filtrar cliente por nombre, cédula, teléfono o correo..."
-                value={ownerQuery}
-                onChange={e => setOwnerQuery(e.target.value)}
-              />
-              {ownerQuery && (
-                <button
-                  type="button"
-                  onClick={() => setOwnerQuery('')}
-                  aria-label="Limpiar filtro de cliente"
-                  className="!right-0 min-h-[44px] min-w-[44px] flex items-center justify-center"
-                >
-                  <X size={14} />
-                </button>
-              )}
+            <div>
+              <div className="search-d w-full">
+                <Search size={14} aria-hidden="true" />
+                <input
+                  type="text"
+                  className="gm-input-d w-full text-xs !pr-11"
+                  placeholder="Filtrar cliente por nombre, cédula, teléfono o correo..."
+                  value={ownerQuery}
+                  onChange={e => setOwnerQuery(e.target.value)}
+                />
+                {ownerQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setOwnerQuery('')}
+                    aria-label="Limpiar filtro de cliente"
+                    className="!right-0 min-h-[44px] min-w-[44px] flex items-center justify-center"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+              <SearchMinHint query={ownerQuery} />
             </div>
             <select
               className="gm-input-d w-full"
@@ -855,7 +859,7 @@ export default function CarroPerfilPage() {
                 .filter(u => {
                   if (!esPropietarioElegible(u, isAdmin, me?.id_usuario)) return false;
                   if (u.activo === false && u.id_usuario !== carro.id_usuario && u.id_usuario !== editForm.id_usuario) return false;
-                  if (!ownerQuery.trim()) return true;
+                  if (!hasMinSearch(ownerQuery)) return true;
                   return (
                     u.id_usuario === carro.id_usuario ||
                     u.id_usuario === editForm.id_usuario ||
