@@ -74,7 +74,8 @@ test('compararMovimientosCronologicoDesc ordena ingresos y gastos del mismo día
 
 test('ContabilidadPage, CajaPanel, PagosPage e InvoicePage cumplen contratos de filtros, exportación y modales', () => {
   const contab = readSrc('src/pages/contabilidad/ContabilidadPage.tsx');
-  assert.match(contab, /<option value="TARJETA">Tarjeta<\/option>/);
+  assert.doesNotMatch(contab, /<option value="TARJETA">/);
+  assert.match(contab, /<option value="OTRO">Otros<\/option>/);
   assert.match(contab, /finally \{\s*setExportLoading\(false\);\s*\}/);
   assert.match(contab, /deletingGastoId/);
   assert.match(contab, /categoriasFiltroOpciones/);

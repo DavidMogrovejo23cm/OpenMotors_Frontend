@@ -1011,7 +1011,12 @@ export default function ContabilidadPage() {
         };
       });
     return [...ing, ...ingDir, ...gas]
-      .filter(m => (categoriaFiltro === 'TODAS' || m.categoria === categoriaFiltro) && (metodoFiltro === 'TODOS' || m.metodoRaw === metodoFiltro))
+      .filter(m =>
+        (categoriaFiltro === 'TODAS' || m.categoria === categoriaFiltro) &&
+        (metodoFiltro === 'TODOS'
+          || m.metodoRaw === metodoFiltro
+          || (metodoFiltro === 'OTRO' && m.metodoRaw !== 'EFECTIVO' && m.metodoRaw !== 'TRANSFERENCIA' && m.metodoRaw !== 'SIN_ESPECIFICAR'))
+      )
       .sort(compararMovimientosCronologicoDesc);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [registros, facturas, gastos, empleados, productos, proveedores, detallesDirectos, filtrar, categoriaFiltro, metodoFiltro]);
@@ -1580,8 +1585,7 @@ export default function ContabilidadPage() {
               <option value="TODOS">Todos los métodos</option>
               <option value="EFECTIVO">Efectivo</option>
               <option value="TRANSFERENCIA">Transferencia</option>
-              <option value="TARJETA">Tarjeta</option>
-              <option value="OTRO">Otro</option>
+              <option value="OTRO">Otros</option>
               <option value="SIN_ESPECIFICAR">Sin especificar</option>
             </select>
             <span className="text-[10px] text-[var(--om-muted)] font-semibold">{movimientos.length} registros</span>
