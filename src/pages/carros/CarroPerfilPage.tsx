@@ -482,10 +482,10 @@ export default function CarroPerfilPage() {
                   <Pencil size={13} /> Editar vehículo / propietario
                 </button>
                 <Link
-                  to={`/diagnostico?carro_id=${carro.id_vehiculo}`}
+                  to="/registros?nueva=1"
                   className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg text-xs font-bold bg-[#C81E2B] !text-white hover:bg-[#A11520] transition-colors"
                 >
-                  <Plus size={14} /> Diagnóstico
+                  <Plus size={14} /> Nueva orden
                 </Link>
               </div>
             )}
@@ -661,14 +661,6 @@ export default function CarroPerfilPage() {
               </p>
             </div>
           </div>
-          {canManage && (
-            <Link
-              to={`/diagnostico?carro_id=${carro.id_vehiculo}`}
-              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-bold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-500/15 border border-blue-200 dark:border-blue-500/30 hover:bg-blue-100 dark:hover:bg-blue-500/25 transition-colors"
-            >
-              <Plus size={13} /> Nuevo
-            </Link>
-          )}
         </div>
 
         {loadDx ? (
@@ -683,20 +675,10 @@ export default function CarroPerfilPage() {
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {canManage
-                ? 'Crea el primer diagnóstico para este vehículo.'
+                ? 'Los diagnósticos se registran directamente dentro de cada orden de servicio.'
                 : 'El taller aún no ha registrado un diagnóstico para tu vehículo.'
               }
             </p>
-            {canManage && (
-              <div className="pt-1">
-                <Link
-                  to={`/diagnostico?carro_id=${carro.id_vehiculo}`}
-                  className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-5 py-2 rounded-lg text-xs font-bold bg-[#C81E2B] !text-white hover:bg-[#A11520] transition-colors"
-                >
-                  <Plus size={14} /> Crear diagnóstico
-                </Link>
-              </div>
-            )}
           </div>
         ) : (
           <div className="space-y-2.5">

@@ -4,8 +4,8 @@ import { VEHICLE_TYPES } from '../../lib/constants';
    ───────────────────────────────────────────── */
 
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Search, Pencil, Trash2, Car, Gauge, User, Calendar, ClipboardList, ImageIcon, Camera, X } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Plus, Search, Pencil, Trash2, Car, Gauge, User, Calendar, ImageIcon, Camera, X } from 'lucide-react';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -266,7 +266,7 @@ function CarroCard({
         </div>
       </div>
 
-      {/* Pie: propietario + acceso directo a diagnóstico */}
+      {/* Pie: propietario */}
       <div className="px-4 py-2.5 bg-slate-50 dark:bg-white/[0.02] border-t border-slate-200 dark:border-white/10 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <User size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
@@ -274,13 +274,6 @@ function CarroCard({
             {ownerName}
           </span>
         </div>
-        <Link
-          to={`/diagnostico?carro_id=${carro.id_vehiculo}`}
-          onClick={(e) => e.stopPropagation()}
-          className="min-h-[44px] inline-flex items-center gap-1 px-1 text-xs font-semibold text-[#C81E2B] dark:text-red-400 hover:underline shrink-0"
-        >
-          <ClipboardList size={13} /> Diagnóstico
-        </Link>
       </div>
     </article>
   );

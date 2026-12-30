@@ -41,7 +41,6 @@ const InvoicePage           = lazy(() => import('./pages/invoice/InvoicePage'));
 const PortalClientePage     = lazy(() => import('./pages/portal/PortalClientePage'));
 const SeguimientoPublicoPage = lazy(() => import('./pages/portal/SeguimientoPublicoPage'));
 const MiCarroPage           = lazy(() => import('./pages/carro-cliente/MiCarroPage'));
-const DiagnosticoPage       = lazy(() => import('./pages/diagnostico/DiagnosticoPage'));
 const PagosPage             = lazy(() => import('./pages/pagos/PagosPage'));
 const ContabilidadPage      = lazy(() => import('./pages/contabilidad/ContabilidadPage'));
 const ProveedoresPage       = lazy(() => import('./pages/proveedores/ProveedoresPage'));
@@ -154,9 +153,7 @@ export default function App() {
                       <Route element={<RequireModule modulo="alertas" />}>
                         <Route path="/alertas" element={<AlertasPage />} />
                       </Route>
-                      <Route element={<RequireModule modulo="diagnostico" />}>
-                        <Route path="/diagnostico" element={<DiagnosticoPage />} />
-                      </Route>
+                      <Route path="/diagnostico" element={<Navigate to="/registros" replace />} />
                       <Route element={<RequireModule modulo="proveedores" />}>
                         <Route path="/proveedores" element={<ProveedoresPage />} />
                       </Route>

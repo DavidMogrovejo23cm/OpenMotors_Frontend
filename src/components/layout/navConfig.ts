@@ -10,7 +10,6 @@ import {
   ScanBarcode,
   Car,
   UserCheck,
-  ClipboardList,
   Truck,
   Clock,
   CreditCard,
@@ -83,7 +82,6 @@ export function buildNavGroups({
   ];
 
   const tallerEquipo: NavEntry[] = [
-    ...(puede('diagnostico') ? [{ to: '/diagnostico', label: 'Diagnóstico', icon: ClipboardList }] : []),
     { to: '/herramientas', label: 'Herramientas', icon: Hammer },
     { to: '/personal', label: 'Personal', icon: Clock },
   ];
