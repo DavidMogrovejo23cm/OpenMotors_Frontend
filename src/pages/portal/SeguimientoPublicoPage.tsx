@@ -116,7 +116,7 @@ export default function SeguimientoPublicoPage() {
               <ArrowLeft size={14} /> Volver
             </button>
             <Link to="/login" className="inline-flex items-center min-h-[44px] px-2 text-sm font-semibold text-[#C81E2B] hover:underline">
-              Ir al portal de clientes
+              Iniciar sesión
             </Link>
           </div>
         </div>
@@ -146,17 +146,18 @@ export default function SeguimientoPublicoPage() {
   return (
     <div className="min-h-screen bg-[#F4F5F7] dark:bg-[#0E1117] py-6 sm:py-8 px-4">
       <div className="max-w-3xl mx-auto space-y-5">
-        <div className="flex items-center justify-between gap-2">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
           <button
             type="button"
             onClick={handleBack}
-            className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#161B24] text-slate-700 dark:text-slate-200 hover:bg-slate-50 transition-colors"
+            className="justify-self-start inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#161B24] text-slate-700 dark:text-slate-200 hover:bg-slate-50 transition-colors"
           >
             <ArrowLeft size={14} /> Volver
           </button>
-          <span className="font-brand text-xl tracking-wide text-slate-900 dark:text-white">
+          <span className="justify-self-center font-brand text-xl tracking-wide text-slate-900 dark:text-white">
             OPEN<span className="text-[#C81E2B]">MOTORS</span>
           </span>
+          <span aria-hidden="true" />
         </div>
 
         {/* Resumen principal en lenguaje claro */}

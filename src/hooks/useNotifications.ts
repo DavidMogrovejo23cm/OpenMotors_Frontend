@@ -5,8 +5,10 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { alertasApi, carrosApi, notificacionesApi, productosApi, registrosApi, type AlertaAceiteVehiculoAPI, type NotificacionClienteAPI } from '../lib/api';
+import { herramientasApi, type Herramienta } from '../lib/tallerApi';
 import { toIsoStr } from '../lib/utils';
-import { buildStockNotifications } from '../lib/stockNotifications';
+import { buildDeliveryNotifications, buildStockNotifications } from '../lib/stockNotifications';
+import { buildToolNotifications } from '../lib/herramientaNotifications';
 import { useAuth } from '../contexts/AuthContext';
 import { isNativeApp } from '../lib/platform';
 import { LocalNotifications } from '@capacitor/local-notifications';
@@ -23,7 +25,7 @@ function hashCode(str: string) {
 }
 
 export type NotifPriority = 'high' | 'medium' | 'low';
-export type NotifType     = 'oil_alert' | 'low_stock' | 'pending_order' | 'carro_ready' | 'info';
+export type NotifType     = 'oil_alert' | 'low_stock' | 'pending_order' | 'carro_ready' | 'damaged_tool' | 'info';
 
 export interface Notification {
   id:       string;
@@ -40,6 +42,7 @@ const CURRENT_VER = '4';  // bump para nuevo formato de alertas de stock bajo m�
 const SYNC_EVENT = 'gm:notifications:sync';
 const REFRESH_EVENT = 'gm:notifications:refresh';
 const STOCK_TOAST_EVENT = 'gm:notifications:stock-alert';
+const TOOL_TOAST_EVENT = 'gm:notifications:tool-alert';
 
 function emitSync() {
   if (typeof window !== 'undefined') {
@@ -115,18 +118,20 @@ export function useNotifications() {
         : isMecanico
           ? registrosApi.byMechanic(user.id_usuario)
           : registrosApi.byClient(user.id_usuario);
-      const [mr, pr, rr, nr, ar] = await Promise.allSettled([
+      const [mr, pr, rr, nr, ar, hr] = await Promise.allSettled([
         carrosReq,
         canManage ? productosApi.list() : Promise.reject(),
         registrosReq,
         notificacionesApi.list(),
-        alertasApi.aceite(),
+        canManage ? alertasApi.aceite() : Promise.resolve({ data: [] as AlertaAceiteVehiculoAPI[] }),
+        canManage ? herramientasApi.list() : Promise.reject(),
       ]);
       const carros:    Carro[]            = mr.status === 'fulfilled' ? mr.value.data : [];
       const productos:Producto[]        = pr.status === 'fulfilled' ? pr.value.data : [];
       const registros:RegistroDetalle[] = rr.status === 'fulfilled' ? rr.value.data : [];
       const persistentes: NotificacionClienteAPI[] = nr.status === 'fulfilled' ? nr.value.data : [];
       const alertasAceite: AlertaAceiteVehiculoAPI[] = ar.status === 'fulfilled' && Array.isArray(ar.value.data) ? ar.value.data : [];
+      const herramientas: Herramienta[] = hr.status === 'fulfilled' && Array.isArray(hr.value.data) ? hr.value.data : [];
 
       const today      = new Date().toISOString();
       const stored     = loadStored(uid);
@@ -193,6 +198,22 @@ export function useNotifications() {
         });
       }
 
+      /* ── 2b. Herramientas dañadas ── */
+      if (canManage) {
+        buildToolNotifications(herramientas, today).forEach(item => {
+          add({
+            id: item.id,
+            type: 'damaged_tool',
+            priority: 'high',
+            read: false,
+            createdAt: item.createdAt,
+            title: item.title,
+            message: item.message,
+            link: item.link,
+          });
+        });
+      }
+
       /* ── 3. Órdenes pendientes > 24h (admin/mecánico) ── */
       if (canManage) {
         const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -208,20 +229,18 @@ export function useNotifications() {
             });
           });
 
-        const todayIso = new Date().toISOString().slice(0, 10);
-        registros
-          .filter(r => r.fecha_entrega_estimada && r.estado < 3 && r.fecha_entrega_estimada <= todayIso)
-          .slice(0, 8)
-          .forEach(r => {
-            const vencida = (r.fecha_entrega_estimada ?? '') < todayIso;
-            add({
-              id: genId('delivery', r.id_registro), type: 'pending_order',
-              priority: vencida ? 'high' : 'medium', read: false, createdAt: today,
-              title: vencida ? 'Entrega estimada vencida' : 'Entrega programada para hoy',
-              message: `${r.placa} - ${r.nombre_cliente} - ${r.tipo_servicio || 'Servicio'}`,
-              link: `/ordenes/${r.id_registro}`,
-            });
+        buildDeliveryNotifications(registros).forEach((item) => {
+          add({
+            id: item.id,
+            type: item.type,
+            priority: item.priority,
+            read: false,
+            createdAt: item.createdAt,
+            title: item.title,
+            message: item.message,
+            link: item.link,
           });
+        });
       }
 
       /* ── 4. Carro listo para retirar (cliente: sus órdenes completadas/entregadas) ── */
@@ -301,6 +320,14 @@ export function useNotifications() {
             new CustomEvent(STOCK_TOAST_EVENT, { detail: { alerts: newStockAlerts } }),
           );
         }
+        const newToolAlerts = finalNotifs.filter(
+          n => n.type === 'damaged_tool' && !n.read && !storedIds.has(n.id),
+        );
+        if (newToolAlerts.length > 0) {
+          window.dispatchEvent(
+            new CustomEvent(TOOL_TOAST_EVENT, { detail: { alerts: newToolAlerts } }),
+          );
+        }
       }
 
       saveNotifs(uid, finalNotifs);
@@ -316,6 +343,7 @@ export function useNotifications() {
 
   useEffect(() => {
     if (uid > 0) setNotifications(loadStored(uid));
+    else setNotifications([]);
   }, [uid]);
 
   useEffect(() => {
@@ -347,6 +375,7 @@ export function useNotifications() {
   }, [refresh, uid]);
 
   const markRead = (id: string) => {
+    if (uid <= 0) return;
     if (id.startsWith('srv_')) {
       const nid = Number(id.slice(4));
       if (Number.isFinite(nid) && nid > 0) notificacionesApi.marcarLeida(nid).catch(() => {});
@@ -360,6 +389,7 @@ export function useNotifications() {
   };
 
   const markAllRead = () => setNotifications(prev => {
+    if (uid <= 0) return [];
     const updated = prev.map(n => ({ ...n, read: true }));
     saveNotifs(uid, updated);
     emitSync();
@@ -368,6 +398,7 @@ export function useNotifications() {
 
   /* dismiss = acepta/descarta para siempre: nunca vuelve a aparecer */
   const dismiss = (id: string) => setNotifications(prev => {
+    if (uid <= 0) return [];
     const updated = prev.filter(n => n.id !== id);
     const dis = loadDismissed(uid);
     dis.add(id);

@@ -135,10 +135,12 @@ export default function EscaneoPage() {
   const [costoEntrada, setCostoEntrada] = useState('');
   const [precioEntrada, setPrecioEntrada] = useState('');
   const [registrarGasto, setRegistrarGasto] = useState(false);
-  const [nuevoStockAjuste, setNuevoStockAjuste] = useState(0);
+  const [nuevoStockAjuste, setNuevoStockAjuste] = useState('0');
 
   // Flujo de orden de trabajo
   const [orden, setOrden] = useState(ordenInicialParam);
+  const [avisoOrden, setAvisoOrden] = useState('');
+  const [ordenesCargadas, setOrdenesCargadas] = useState(false);
   const [accionOrden, setAccionOrden] = useState<AccionOrden>('consumo');
   const [reservasOrden, setReservasOrden] = useState<Reserva[]>([]);
 
@@ -164,6 +166,7 @@ export default function EscaneoPage() {
 
   // Estado de red, confirmación y resultado visible
   const [busy, setBusy] = useState(false);
+  const [exportandoCsv, setExportandoCsv] = useState(false);
   const [reenviandoCorreo, setReenviandoCorreo] = useState(false);
   const [error, setError] = useState('');
   const [resultado, setResultado] = useState<ResultadoGuardado | null>(null);
@@ -235,6 +238,7 @@ export default function EscaneoPage() {
       ]);
       if (seq !== loadSeq.current) return;
       setOrdenes(regs.data);
+      setOrdenesCargadas(true);
       setMovimientos(movs.data.items ?? []);
       setTotalMovs(movs.data.total ?? 0);
     } catch (e) {
@@ -262,6 +266,22 @@ export default function EscaneoPage() {
       setReservasOrden([]);
     }
   }, []);
+
+  useEffect(() => {
+    if (!ordenesCargadas || !orden) return;
+    const estaAbierta = ordenesAbiertas.some(r => String(r.id_registro) === String(orden));
+    if (!estaAbierta) {
+      const encontrada = ordenes.find(r => String(r.id_registro) === String(orden));
+      setAvisoOrden(
+        encontrada
+          ? `La orden #${orden} (Placa ${encontrada.placa}) ya está entregada y no acepta movimientos. Selecciona una orden abierta.`
+          : `La orden #${orden} no existe o no está abierta. Selecciona una orden abierta.`,
+      );
+      setOrden('');
+      setBloqueoOrden(false);
+      setReservasOrden([]);
+    }
+  }, [ordenesCargadas, ordenes, ordenesAbiertas, orden]);
 
   useEffect(() => {
     if ((tipo === 'salida' || tipo === 'devolucion') && orden) {
@@ -344,7 +364,7 @@ export default function EscaneoPage() {
       const inactivo = Boolean(result.desactivado || prod.activo === false);
       setProducto(prod);
       setProductoDesactivado(inactivo);
-      setNuevoStockAjuste(prod.stock);
+      setNuevoStockAjuste(String(prod.stock));
       setCostoEntrada(String(prod.costo ?? 0));
       setPrecioEntrada(String(prod.pvp ?? 0));
       opKey.current = crypto.randomUUID();
@@ -366,6 +386,23 @@ export default function EscaneoPage() {
     }
   };
 
+  const resetVentaEstado = useCallback(() => {
+    setCarrito([]);
+    setCodigo('');
+    setProducto(null);
+    setProductoDesactivado(false);
+    setMetodoPagoVenta('EFECTIVO');
+    setReferenciaPagoVenta('');
+    setClienteTipo('consumidor_final');
+    setClienteNombre('Consumidor final');
+    setClienteCedula('');
+    setClienteCorreo('');
+    setClienteTelefono('');
+    setClienteUsuarioId(null);
+    setBusquedaCliente('');
+    opKey.current = crypto.randomUUID();
+  }, []);
+
   const cambiarTipo = (next: ModoEscaneo) => {
     if (requestLock.current) return;
     if (bloqueoOrden && next !== 'salida' && next !== 'devolucion') {
@@ -375,9 +412,7 @@ export default function EscaneoPage() {
     setCameraOpen(false);
     searchSeqRef.current += 1;
     setTipo(next);
-    setCodigo('');
-    setProducto(null);
-    setProductoDesactivado(false);
+    resetVentaEstado();
     setCantidad(1);
     setMotivo('');
     setReferenciaFactura('');
@@ -389,7 +424,6 @@ export default function EscaneoPage() {
     setUnknownCode('');
     setMostrarAsociar(false);
     setError('');
-    opKey.current = crypto.randomUUID();
   };
 
   const asociarCodigoExistente = async () => {
@@ -422,6 +456,19 @@ export default function EscaneoPage() {
       setError('Este producto está desactivado y no puede moverse.');
       return;
     }
+    if (tipo === 'salida' || tipo === 'devolucion') {
+      const idOrdenNum = Number(orden);
+      if (!Number.isInteger(idOrdenNum) || idOrdenNum <= 0) {
+        setError(
+          tipo === 'devolucion'
+            ? 'Selecciona una orden de trabajo antes de registrar la devolución.'
+            : accionOrden === 'reservar'
+              ? 'Selecciona una orden de trabajo antes de apartar repuestos.'
+              : 'Selecciona una orden de trabajo antes de registrar el consumo.',
+        );
+        return;
+      }
+    }
     const disp = getDisponible(producto);
     if (tipo === 'salida' && accionOrden === 'consumo' && cantidad > disp) {
       setError(`No hay suficientes unidades disponibles. Puedes usar ${disp}.`);
@@ -430,6 +477,22 @@ export default function EscaneoPage() {
     if (tipo === 'salida' && accionOrden === 'reservar' && cantidad > disp) {
       setError(`No hay suficientes unidades disponibles para apartar. Puedes apartar ${disp}.`);
       return;
+    }
+    let nuevoStockNum = 0;
+    if (tipo === 'ajuste') {
+      const stockTrim = nuevoStockAjuste.trim();
+      nuevoStockNum = Number(stockTrim);
+      const minStock = producto.stock_reservado ?? 0;
+      if (
+        stockTrim === '' ||
+        !Number.isFinite(nuevoStockNum) ||
+        !Number.isInteger(nuevoStockNum) ||
+        nuevoStockNum < minStock ||
+        nuevoStockNum > 1000000
+      ) {
+        setError(`Ingresa una cantidad entera válida entre ${minStock} y 1000000.`);
+        return;
+      }
     }
     if (tipo === 'entrada') {
       if (facturaUploading) {
@@ -455,7 +518,7 @@ export default function EscaneoPage() {
       if (tipo === 'ajuste') {
         const res = (await kardexApi.ajuste({
           id_producto: producto.id_producto,
-          nuevo_stock: Number(nuevoStockAjuste),
+          nuevo_stock: nuevoStockNum,
           motivo: motivo.trim(),
           id_operacion: opKey.current,
         })).data as { stock_anterior?: number; stock_nuevo?: number };
@@ -463,17 +526,13 @@ export default function EscaneoPage() {
           titulo: 'Corrección de conteo guardada',
           detalle: motivo.trim(),
           producto: producto.nombre,
-          cantidad: `${res.stock_anterior ?? producto.stock} → ${res.stock_nuevo ?? nuevoStockAjuste} u.`,
+          cantidad: `${res.stock_anterior ?? producto.stock} → ${res.stock_nuevo ?? nuevoStockNum} u.`,
           destino: 'Conteo físico en bodega',
-          existencias: `En bodega ahora: ${res.stock_nuevo ?? nuevoStockAjuste} u.`,
+          existencias: `En bodega ahora: ${res.stock_nuevo ?? nuevoStockNum} u.`,
         });
         toast.success(`Conteo corregido en ${producto.nombre}`);
       } else if (tipo === 'salida' && accionOrden === 'reservar') {
         const idOrdenNum = Number(orden);
-        if (!idOrdenNum) {
-          setError('Selecciona una orden de trabajo antes de apartar repuestos.');
-          return;
-        }
         await tallerApi.reservarItem({
           id_registro: idOrdenNum,
           id_producto: producto.id_producto,
@@ -555,8 +614,8 @@ export default function EscaneoPage() {
       setFacturaError(null);
       setRegistrarGasto(false);
       opKey.current = crypto.randomUUID();
-      await load(0);
-      setOffset(0);
+      if (offset !== 0) setOffset(0);
+      else await load(0);
       if (orden) await cargarReservasOrden(orden);
     } catch (err) {
       // Conservar formulario y misma clave opKey.current para reintentar seguro sin duplicar
@@ -586,7 +645,10 @@ export default function EscaneoPage() {
       opKey.current = crypto.randomUUID();
       setProducto(null);
       setCodigo('');
-      await Promise.all([load(0), cargarReservasOrden(orden)]);
+      await Promise.all([
+        offset !== 0 ? (setOffset(0), Promise.resolve()) : load(0),
+        cargarReservasOrden(orden),
+      ]);
     } catch (err) {
       setError(getErrorMsg(err));
     } finally {
@@ -610,7 +672,10 @@ export default function EscaneoPage() {
         destino: ordenSeleccionada ? `Orden #${ordenSeleccionada.id_registro}` : `Orden #${orden}`,
       });
       toast.success('Reserva liberada');
-      await Promise.all([load(0), cargarReservasOrden(orden)]);
+      await Promise.all([
+        offset !== 0 ? (setOffset(0), Promise.resolve()) : load(0),
+        cargarReservasOrden(orden),
+      ]);
       if (producto) {
         const refreshed = (await kardexApi.buscar(producto.codigo_barras || producto.codigo_personal)).data;
         if (refreshed.producto) setProducto(refreshed.producto);
@@ -717,14 +782,9 @@ export default function EscaneoPage() {
       });
 
       toast.success(`Venta registrada por ${fmtMoney(totalFinal)}`);
-      setCarrito([]);
-      setCodigo('');
-      setProducto(null);
-      setClienteCorreo('');
-      setReferenciaPagoVenta('');
-      opKey.current = crypto.randomUUID();
-      await load(0);
-      setOffset(0);
+      resetVentaEstado();
+      if (offset !== 0) setOffset(0);
+      else await load(0);
     } catch (err) {
       // Conserva carrito, cliente, forma de pago y opKey.current para reintentar seguro
       setError(getErrorMsg(err));
@@ -757,6 +817,8 @@ export default function EscaneoPage() {
   };
 
   const exportarCsv = async () => {
+    if (exportandoCsv) return;
+    setExportandoCsv(true);
     try {
       const url = kardexApi.exportarCsvUrl({
         tipo_movimiento: filtroTipo || undefined,
@@ -766,6 +828,12 @@ export default function EscaneoPage() {
       });
       const token = localStorage.getItem('gm_token');
       const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+      if (res.status === 401) {
+        localStorage.removeItem('gm_token');
+        localStorage.removeItem('gm_user');
+        window.dispatchEvent(new Event('gm:unauthorized'));
+        return;
+      }
       if (!res.ok) throw new Error('No se pudo descargar el historial');
       const blob = await res.blob();
       const dl = URL.createObjectURL(blob);
@@ -776,6 +844,8 @@ export default function EscaneoPage() {
       URL.revokeObjectURL(dl);
     } catch (err) {
       toast.error(getErrorMsg(err));
+    } finally {
+      setExportandoCsv(false);
     }
   };
 
@@ -1040,7 +1110,20 @@ export default function EscaneoPage() {
 
         {/* Selector de orden visible antes de escanear en salida/devolución */}
         {(tipo === 'salida' || tipo === 'devolucion') && (
-          <div className="space-y-1">
+          <div className="space-y-2">
+            {avisoOrden && (
+              <div role="alert" className="rounded-xl border border-amber-400/60 bg-amber-50/90 dark:bg-amber-500/10 px-3.5 py-2.5 text-xs font-medium text-amber-900 dark:text-amber-200 flex items-start justify-between gap-2">
+                <span>{avisoOrden}</span>
+                <button
+                  type="button"
+                  onClick={() => setAvisoOrden('')}
+                  className="shrink-0 text-amber-700 dark:text-amber-300 hover:opacity-75"
+                  aria-label="Cerrar aviso de orden"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            )}
             <label htmlFor="select-orden-escaneo" className="block text-sm font-semibold">
               Orden de trabajo destino
             </label>
@@ -1050,7 +1133,12 @@ export default function EscaneoPage() {
               disabled={busy}
               className="gm-input-d block w-full"
               value={orden}
-              onChange={e => { setOrden(e.target.value); opKey.current = crypto.randomUUID(); }}
+              onChange={e => {
+                setOrden(e.target.value);
+                setAvisoOrden('');
+                setError('');
+                opKey.current = crypto.randomUUID();
+              }}
             >
               <option value="">Selecciona una orden abierta (placa y cliente)</option>
               {ordenesAbiertas.map(r => (
@@ -1363,7 +1451,11 @@ export default function EscaneoPage() {
                             className="min-w-[44px] min-h-[44px] w-11 h-11 !px-0"
                             aria-label="Restar una unidad al conteo"
                             onClick={() => {
-                              setNuevoStockAjuste(v => Math.max(producto.stock_reservado ?? 0, v - 1));
+                              setNuevoStockAjuste(v => {
+                                const min = producto.stock_reservado ?? 0;
+                                const curr = v.trim() === '' ? min : Number(v);
+                                return String(Math.max(min, (Number.isFinite(curr) ? curr : min) - 1));
+                              });
                               opKey.current = crypto.randomUUID();
                             }}
                           >
@@ -1378,7 +1470,7 @@ export default function EscaneoPage() {
                             max={1000000}
                             step={1}
                             value={nuevoStockAjuste}
-                            onChange={e => { setNuevoStockAjuste(Number(e.target.value)); opKey.current = crypto.randomUUID(); }}
+                            onChange={e => { setNuevoStockAjuste(e.target.value); opKey.current = crypto.randomUUID(); }}
                           />
                           <Button
                             type="button"
@@ -1386,7 +1478,11 @@ export default function EscaneoPage() {
                             className="min-w-[44px] min-h-[44px] w-11 h-11 !px-0"
                             aria-label="Sumar una unidad al conteo"
                             onClick={() => {
-                              setNuevoStockAjuste(v => Math.min(1000000, v + 1));
+                              setNuevoStockAjuste(v => {
+                                const min = producto.stock_reservado ?? 0;
+                                const curr = v.trim() === '' ? min : Number(v);
+                                return String(Math.min(1000000, (Number.isFinite(curr) ? curr : min) + 1));
+                              });
                               opKey.current = crypto.randomUUID();
                             }}
                           >
@@ -1545,7 +1641,7 @@ export default function EscaneoPage() {
                     {/* Vista previa clara de lo que ocurrirá al confirmar */}
                     <div className="rounded-xl border p-3 text-sm font-semibold bg-white/50 dark:bg-black/20">
                       {tipo === 'ajuste' && (
-                        <>En bodega ahora: {producto.stock} → Quedarán: {nuevoStockAjuste} unidad(es)</>
+                        <>En bodega ahora: {producto.stock} → Quedarán: {nuevoStockAjuste.trim() === '' ? '—' : nuevoStockAjuste} unidad(es)</>
                       )}
                       {tipo === 'salida' && accionOrden === 'reservar' && (
                         <>En bodega sigue en {producto.stock} · Apartadas: {producto.stock_reservado ?? 0} → {(producto.stock_reservado ?? 0) + cantidad} · Disponibles: {getDisponible(producto)} → {Math.max(0, getDisponible(producto) - cantidad)}</>
@@ -1555,12 +1651,33 @@ export default function EscaneoPage() {
                       )}
                     </div>
 
+                    {(tipo === 'salida' || tipo === 'devolucion') && !orden && (
+                      <p role="alert" className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                        Selecciona una orden de trabajo arriba para poder confirmar esta operación.
+                      </p>
+                    )}
+
                     <div className="flex flex-wrap gap-2">
-                      <Button type="submit" loading={busy} disabled={tipo === 'entrada' && facturaUploading}>
+                      <Button
+                        type="submit"
+                        loading={busy}
+                        disabled={
+                          (tipo === 'entrada' && facturaUploading) ||
+                          ((tipo === 'salida' || tipo === 'devolucion') && !orden)
+                        }
+                      >
                         {tipo === 'entrada' && `Confirmar entrada de ${cantidad} unidad${cantidad === 1 ? '' : 'es'}`}
                         {tipo === 'devolucion' && `Confirmar devolución de ${cantidad} unidad${cantidad === 1 ? '' : 'es'}`}
-                        {tipo === 'ajuste' && `Confirmar conteo de ${nuevoStockAjuste} unidad${nuevoStockAjuste === 1 ? '' : 'es'}`}
-                        {tipo === 'salida' && accionOrden === 'reservar' && `Apartar ${cantidad} unidad${cantidad === 1 ? '' : 'es'} para orden #${orden || '?'}`}
+                        {tipo === 'ajuste' && (
+                          nuevoStockAjuste.trim() === ''
+                            ? 'Confirmar conteo físico'
+                            : `Confirmar conteo de ${nuevoStockAjuste} unidad${Number(nuevoStockAjuste) === 1 ? '' : 'es'}`
+                        )}
+                        {tipo === 'salida' && accionOrden === 'reservar' && (
+                          orden
+                            ? `Apartar ${cantidad} unidad${cantidad === 1 ? '' : 'es'} para orden #${orden}`
+                            : `Apartar ${cantidad} unidad${cantidad === 1 ? '' : 'es'} para orden`
+                        )}
                         {tipo === 'salida' && accionOrden === 'consumo' && `Registrar consumo de ${cantidad} unidad${cantidad === 1 ? '' : 'es'} en orden`}
                       </Button>
                       <Button
@@ -1710,14 +1827,17 @@ export default function EscaneoPage() {
                     type="button"
                     aria-pressed={clienteTipo === val}
                     onClick={() => {
+                      if (clienteTipo === val) return;
                       setClienteTipo(val);
+                      setClienteCorreo('');
+                      setClienteTelefono('');
+                      setClienteCedula('');
+                      setClienteUsuarioId(null);
+                      setBusquedaCliente('');
                       if (val === 'consumidor_final') {
                         setClienteNombre('Consumidor final');
-                        setClienteCedula('');
-                        setClienteUsuarioId(null);
-                      } else if (val === 'puntual') {
+                      } else {
                         setClienteNombre('');
-                        setClienteUsuarioId(null);
                       }
                       opKey.current = crypto.randomUUID();
                     }}
@@ -1797,7 +1917,7 @@ export default function EscaneoPage() {
             {/* Forma de pago explícita para conciliación financiera */}
             <div className="rounded-xl border p-4 space-y-3">
               <p className="text-sm font-bold">Forma de pago</p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-2">
                 {METODOS_PAGO_VENTA.map(opt => (
                   <button
                     key={opt.value}
@@ -1824,7 +1944,7 @@ export default function EscaneoPage() {
                   <input
                     id="input-ref-pago-venta"
                     className="gm-input-d w-full"
-                    placeholder="Ej. Transferencia #45821 o voucher tarjeta"
+                    placeholder="Ej. Transferencia #45821"
                     value={referenciaPagoVenta}
                     onChange={e => { setReferenciaPagoVenta(e.target.value); opKey.current = crypto.randomUUID(); }}
                   />
@@ -1854,7 +1974,7 @@ export default function EscaneoPage() {
               <h2 className="text-lg font-bold text-slate-900 dark:text-white">Ver movimientos ({totalMovs})</h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Historial de entradas, salidas, ventas, devoluciones y correcciones.</p>
             </div>
-            <Button variant="secondary" size="sm" icon={<Download size={14} />} onClick={exportarCsv}>Descargar CSV</Button>
+            <Button variant="secondary" size="sm" loading={exportandoCsv} disabled={exportandoCsv} icon={<Download size={14} />} onClick={exportarCsv}>Descargar CSV</Button>
           </div>
 
           <div className="bg-white dark:bg-[#161B24] border border-slate-200/90 dark:border-white/10 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">

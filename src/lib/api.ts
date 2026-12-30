@@ -129,6 +129,7 @@ const STOCK_MUTATION_PATHS = [
   '/reservas',
   '/taller',
   '/registros',
+  '/herramientas',
 ];
 
 let _notifRefreshTimer: number | null = null;
@@ -151,6 +152,7 @@ api.interceptors.response.use(
       method !== 'get' &&
       method !== 'head' &&
       method !== 'options' &&
+      !url.includes('/herramientas/upload') &&
       STOCK_MUTATION_PATHS.some((prefix) => url.includes(prefix))
     ) {
       scheduleNotificationsRefresh(true);
@@ -469,6 +471,7 @@ export interface PagoEmpleadoAPI {
   id_pago:          number;
   id_empleado:      number;   // 0 = gasto general (compra de inventario, etc.)
   fecha:            string;   // yyyy-MM-dd
+  fecha_registro?:  string | null;
   concepto:         string;
   categoria?:       string;
   monto:            number;

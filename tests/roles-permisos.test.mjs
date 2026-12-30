@@ -10,27 +10,33 @@ test('RF-03: Administrador tiene acceso total a todos los módulos', () => {
   assert.equal(canAccessModulo([], 'clientes', true, false), true);
 });
 
-test('RF-03: Mecánico sin permisos adicionales tiene restringido acceso a compras y proveedores', () => {
-  // Módulos base permitidos para mecánico
+test('RF-03: Mecánico sin permisos adicionales tiene restringido acceso a proveedores, escaneo y módulos exclusivos de admin', () => {
+  // Módulos base permitidos para mecánico (contabilidad filtra sus propios datos en UI)
   assert.equal(canAccessModulo([], 'registros', false, true), true);
   assert.equal(canAccessModulo([], 'diagnostico', false, true), true);
   assert.equal(canAccessModulo([], 'alertas', false, true), true);
+  assert.equal(canAccessModulo([], 'contabilidad', false, true), true);
 
-  // Módulos restringidos sin permiso especial
+  // Módulos restringidos sin permiso especial o exclusivos de admin
   assert.equal(canAccessModulo([], 'proveedores', false, true), false);
-  assert.equal(canAccessModulo([], 'contabilidad', false, true), false);
+  assert.equal(canAccessModulo([], 'escaneo', false, true), false);
+  assert.equal(canAccessModulo([], 'usuarios', false, true), false);
+  assert.equal(canAccessModulo([], 'pagos', false, true), false);
 });
 
-test('RF-03: Concesión de permiso inventario_entradas habilita proveedores al mecánico', () => {
+test('RF-03: Concesión de permisos de inventario habilita proveedores y escaneo al mecánico', () => {
   assert.equal(canAccessModulo(['inventario_entradas'], 'proveedores', false, true), true);
-  // Pero aún no puede ver contabilidad (módulo financiero exclusivo de administrador)
-  assert.equal(canAccessModulo(['inventario_entradas'], 'contabilidad', false, true), false);
+  assert.equal(canAccessModulo(['inventario_entradas'], 'escaneo', false, true), true);
+  assert.equal(canAccessModulo(['inventario_consumos'], 'escaneo', false, true), true);
+  assert.equal(canAccessModulo(['inventario_consumos'], 'proveedores', false, true), false);
+  assert.equal(canAccessModulo(['inventario_entradas'], 'usuarios', false, true), false);
 });
 
 test('RF-03: Cliente no tiene acceso a módulos operativos del taller', () => {
   assert.equal(canAccessModulo([], 'registros', false, false), false);
   assert.equal(canAccessModulo([], 'inventario', false, false), false);
   assert.equal(canAccessModulo([], 'proveedores', false, false), false);
+  assert.equal(canAccessModulo([], 'escaneo', false, false), false);
   assert.equal(canAccessModulo([], 'contabilidad', false, false), false);
   assert.equal(canAccessModulo([], 'clientes', false, false), false);
 });

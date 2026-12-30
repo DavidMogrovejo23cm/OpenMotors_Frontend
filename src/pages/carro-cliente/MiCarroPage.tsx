@@ -11,10 +11,10 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import {
   Car, Camera, ChevronDown, Plus, User, Phone, CreditCard, MapPin,
-  CheckCircle, Pencil, X, Save, Gauge, Activity, Image as ImageIcon, Loader2,
+  Pencil, X, Save, Gauge, Activity, Image as ImageIcon, Loader2,
 } from 'lucide-react';
 import { VEHICLE_TYPES } from '../../lib/constants';
-import { alertasApi, carrosApi, usuariosApi, type AlertaAceiteVehiculoAPI } from '../../lib/api';
+import { carrosApi, usuariosApi } from '../../lib/api';
 import { usePolling } from '../../hooks/usePolling';
 import { useArchivoPrivadoUrl } from '../../hooks/useArchivoPrivadoUrl';
 import { comprimirImagen, imagenCarro } from '../../lib/fotos';
@@ -206,7 +206,6 @@ export default function MiCarroPage() {
 
   const [kmCarro, setKmCarro] = useState<Record<number, string>>({});
   const [savingKm, setSavingKm] = useState<number | null>(null);
-  const [aceiteMap, setAceiteMap] = useState<Record<number, AlertaAceiteVehiculoAPI>>({});
 
   const desc = user?.descripcion ?? '';
   const parsedCedula = user?.cedula || desc.match(/CEDULA:\s*([^\s|]+)/)?.[1]?.replace('N/A', '') || '';
@@ -310,14 +309,6 @@ export default function MiCarroPage() {
         });
         return next;
       });
-      const { data: alertasData } = await alertasApi
-        .aceite()
-        .catch(() => ({ data: [] as AlertaAceiteVehiculoAPI[] }));
-      const map: Record<number, AlertaAceiteVehiculoAPI> = {};
-      (Array.isArray(alertasData) ? alertasData : []).forEach((a) => {
-        map[a.id_vehiculo] = a;
-      });
-      setAceiteMap(map);
     } catch {
       if (!silent) setCarros([]);
     } finally {
@@ -550,64 +541,25 @@ export default function MiCarroPage() {
         }
       />
 
-      {/* Datos personales (colapsable cuando el perfil ya está completo) */}
-      <section className="om-surface overflow-hidden" aria-label="Datos personales">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
-          <button
-            type="button"
-            aria-expanded={perfilAbierto}
-            onClick={() => setPerfilAbierto(v => !v)}
-            className="flex-1 min-w-0 flex items-center gap-2 min-h-[44px] text-left"
+      {/* Banner compacto si faltan datos personales */}
+      {!perfilOk && (
+        <div className="rounded-xl border border-amber-300 dark:border-amber-500/35 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <User size={16} className="text-amber-700 dark:text-amber-300 shrink-0" aria-hidden="true" />
+            <p className="text-xs font-medium text-amber-900 dark:text-amber-200 leading-snug">
+              Completa tu cédula y teléfono para avisos y citas del taller.
+            </p>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={openPerfilModal}
+            className="min-h-[44px] shrink-0"
           >
-            <User size={16} className={perfilOk ? 'text-emerald-600 dark:text-emerald-400 shrink-0' : 'text-amber-600 dark:text-amber-400 shrink-0'} />
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Datos personales</h2>
-            <Badge variant={perfilOk ? 'success' : 'warning'}>
-              {perfilOk ? 'Completo' : 'Incompleto'}
-            </Badge>
-            <ChevronDown
-              size={16}
-              aria-hidden="true"
-              className={`ml-auto text-slate-400 transition-transform duration-200 shrink-0 ${perfilAbierto ? 'rotate-180' : ''}`}
-            />
-          </button>
-          <Button variant="secondary" size="sm" icon={<Pencil size={13} />} onClick={openPerfilModal} className="min-h-[44px] sm:min-h-[34px]">
-            Editar
+            Completar
           </Button>
         </div>
-
-        {perfilAbierto && (
-          <div className="px-4 pb-4 sm:px-5 sm:pb-5 pt-3 border-t border-slate-200 dark:border-white/10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-            <div className="flex items-center gap-2 min-w-0">
-              <User size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
-              <span className="text-slate-500 dark:text-slate-400 shrink-0">Nombre:</span>
-              <span className={`font-semibold truncate ${nombreCompleto ? 'text-slate-900 dark:text-white' : 'text-amber-700 dark:text-amber-300'}`}>
-                {nombreCompleto || 'No registrado'}
-              </span>
-            </div>
-            <div className="flex items-center gap-2 min-w-0">
-              <CreditCard size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
-              <span className="text-slate-500 dark:text-slate-400 shrink-0">Cédula:</span>
-              <span className={`font-semibold truncate font-mono ${cedula ? 'text-slate-900 dark:text-white' : 'text-amber-700 dark:text-amber-300'}`}>
-                {cedula ?? 'No registrada'}
-              </span>
-            </div>
-            <div className="flex items-center gap-2 min-w-0">
-              <Phone size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
-              <span className="text-slate-500 dark:text-slate-400 shrink-0">Teléfono:</span>
-              <span className={`font-semibold truncate tabular-nums ${telefono ? 'text-slate-900 dark:text-white' : 'text-amber-700 dark:text-amber-300'}`}>
-                {telefono ?? 'No registrado'}
-              </span>
-            </div>
-            <div className="flex items-center gap-2 min-w-0">
-              <MapPin size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
-              <span className="text-slate-500 dark:text-slate-400 shrink-0">Dirección:</span>
-              <span className={`font-semibold truncate ${direccion ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}`}>
-                {direccion ?? 'Opcional'}
-              </span>
-            </div>
-          </div>
-        )}
-      </section>
+      )}
 
       {/* Listado de vehículos */}
       {loadingCarros ? (
@@ -624,100 +576,73 @@ export default function MiCarroPage() {
       ) : (
         <div className="space-y-4">
           {carros.map(carro => {
-            const aceiteSt = aceiteMap[carro.id_vehiculo];
-            const hasVenc = aceiteSt?.registrado && aceiteSt.estado === 'VENCIDO';
-            const hasPrx = aceiteSt?.registrado && aceiteSt.estado === 'PROXIMO';
-            const hasReg = Boolean(aceiteSt?.registrado);
             const foto = imagenCarro(carro);
+            const kmValor = kmCarro[carro.id_vehiculo] ?? String(carro.kilometraje ?? '');
+            const kmNumero = parseInt(kmValor, 10);
+            const kmChanged = kmValor.trim() !== '' && !Number.isNaN(kmNumero) && kmNumero !== carro.kilometraje;
 
             return (
               <article key={carro.id_vehiculo} className="om-surface p-4 sm:p-5 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <button
-                      type="button"
-                      disabled={savingPhotoId === carro.id_vehiculo}
-                      onClick={() => void handleCambiarFotoClick(carro)}
-                      aria-label={`Cambiar foto de ${carro.marca} ${carro.modelo}`}
-                      title="Cambiar foto de tu vehículo"
-                      className="relative shrink-0 cursor-pointer block w-16 h-16 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#C81E2B]/50 disabled:opacity-70"
-                    >
-                      <VehiculoFoto
-                        ruta={foto}
-                        alt={`${carro.marca} ${carro.modelo}`}
-                        className="w-16 h-16 rounded-xl"
-                      />
-                      <span className="absolute -right-1 -bottom-1 w-6 h-6 rounded-full bg-[#C81E2B] text-white flex items-center justify-center border-2 border-white dark:border-[#161B24] shadow-sm">
-                        {savingPhotoId === carro.id_vehiculo ? (
-                          <Loader2 size={11} className="animate-spin" />
-                        ) : (
-                          <Camera size={11} />
-                        )}
-                      </span>
-                    </button>
-
-                    <input
-                      ref={el => {
-                        photoInputRefs.current[carro.id_vehiculo] = el;
-                      }}
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      disabled={savingPhotoId === carro.id_vehiculo}
-                      onChange={e => {
-                        const f = e.target.files?.[0];
-                        if (f) void cambiarFotoCarro(carro, f);
-                        e.target.value = '';
-                      }}
+                <div className="flex items-start gap-3.5 min-w-0">
+                  <button
+                    type="button"
+                    disabled={savingPhotoId === carro.id_vehiculo}
+                    onClick={() => void handleCambiarFotoClick(carro)}
+                    aria-label={`Cambiar foto de ${carro.marca} ${carro.modelo}`}
+                    title="Cambiar foto de tu vehículo"
+                    className="relative shrink-0 cursor-pointer block w-16 h-16 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#C81E2B]/50 disabled:opacity-70"
+                  >
+                    <VehiculoFoto
+                      ruta={foto}
+                      alt={`${carro.marca} ${carro.modelo}`}
+                      className="w-16 h-16 rounded-xl"
                     />
-
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="plate-tag">{carro.placa}</span>
-                        <Badge variant="default">{carro.tipo_vehiculo || 'Vehículo'}</Badge>
-                      </div>
-                      <h3 className="text-base font-bold text-slate-900 dark:text-white leading-snug">
-                        {carro.marca} {carro.modelo}
-                        {carro.nombre_vehiculo && carro.nombre_vehiculo !== `${carro.marca} ${carro.modelo}` && (
-                          <span className="font-normal text-sm text-slate-500 dark:text-slate-400">
-                            {' '}— {carro.nombre_vehiculo}
-                          </span>
-                        )}
-                      </h3>
-                      <p className="text-xs text-slate-600 dark:text-slate-400">
-                        Año <strong className="text-slate-800 dark:text-slate-200">{carro.anio}</strong>
-                        {carro.color ? ` · ${carro.color}` : ''}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={savingPhotoId === carro.id_vehiculo}
-                      onClick={() => void handleCambiarFotoClick(carro)}
-                      className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-[#242D3D] disabled:opacity-60 transition-colors"
-                    >
+                    <span className="absolute -right-1 -bottom-1 w-6 h-6 rounded-full bg-[#C81E2B] text-white flex items-center justify-center border-2 border-white dark:border-[#161B24] shadow-sm">
                       {savingPhotoId === carro.id_vehiculo ? (
-                        <>
-                          <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                          <span>Subiendo foto...</span>
-                        </>
+                        <Loader2 size={11} className="animate-spin" />
                       ) : (
-                        <>
-                          <Camera size={14} aria-hidden="true" />
-                          <span>Cambiar foto</span>
-                        </>
+                        <Camera size={11} />
                       )}
-                    </button>
-                    {hasVenc && <Badge variant="danger">Aceite vencido</Badge>}
-                    {!hasVenc && hasPrx && <Badge variant="warning">Cambio próximo</Badge>}
-                    {!hasVenc && !hasPrx && hasReg && (
-                      <Badge variant="success" icon={<CheckCircle size={11} />}>
-                        Aceite al día
-                      </Badge>
+                    </span>
+                  </button>
+
+                  <input
+                    ref={el => {
+                      photoInputRefs.current[carro.id_vehiculo] = el;
+                    }}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={savingPhotoId === carro.id_vehiculo}
+                    onChange={e => {
+                      const f = e.target.files?.[0];
+                      if (f) void cambiarFotoCarro(carro, f);
+                      e.target.value = '';
+                    }}
+                  />
+
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="plate-tag">{carro.placa}</span>
+                      <Badge variant="default">{carro.tipo_vehiculo || 'Vehículo'}</Badge>
+                    </div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-white leading-snug">
+                      {carro.marca} {carro.modelo}
+                      {carro.nombre_vehiculo && carro.nombre_vehiculo !== `${carro.marca} ${carro.modelo}` && (
+                        <span className="font-normal text-sm text-slate-500 dark:text-slate-400">
+                          {' '}— {carro.nombre_vehiculo}
+                        </span>
+                      )}
+                    </h3>
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                      Año <strong className="text-slate-800 dark:text-slate-200">{carro.anio}</strong>
+                      {carro.color ? ` · ${carro.color}` : ''}
+                    </p>
+                    {!foto && (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Toca la foto para cambiarla
+                      </p>
                     )}
-                    {!hasReg && <Badge variant="default">Sin registro de aceite</Badge>}
                   </div>
                 </div>
 
@@ -732,7 +657,7 @@ export default function MiCarroPage() {
                       id={`km-${carro.id_vehiculo}`}
                       type="number"
                       min={0}
-                      value={kmCarro[carro.id_vehiculo] ?? ''}
+                      value={kmValor}
                       onChange={e => setKmCarro(prev => ({ ...prev, [carro.id_vehiculo]: e.target.value }))}
                       className="gm-input-d flex-1 min-w-0 !min-h-[44px] sm:!h-9 sm:!min-h-[36px]"
                     />
@@ -740,13 +665,14 @@ export default function MiCarroPage() {
                   </div>
                   <Button
                     size="sm"
-                    variant="primary"
+                    variant={kmChanged ? 'primary' : 'secondary'}
+                    disabled={!kmChanged}
                     loading={savingKm === carro.id_vehiculo}
                     icon={<Save size={14} />}
                     onClick={() => void actualizarKm(carro)}
-                    className="w-full sm:w-auto shrink-0"
+                    className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] shrink-0"
                   >
-                    Actualizar odómetro
+                    {kmChanged ? 'Guardar' : 'Actualizar'}
                   </Button>
                 </div>
 
@@ -762,6 +688,65 @@ export default function MiCarroPage() {
             );
           })}
         </div>
+      )}
+
+      {/* Datos personales debajo de los vehículos cuando el perfil ya está completo */}
+      {perfilOk && (
+        <section className="om-surface overflow-hidden" aria-label="Datos personales">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
+            <button
+              type="button"
+              aria-expanded={perfilAbierto}
+              onClick={() => setPerfilAbierto(v => !v)}
+              className="flex-1 min-w-0 flex items-center gap-2 min-h-[44px] text-left"
+            >
+              <User size={16} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">Datos personales</h2>
+              <Badge variant="success">Completo</Badge>
+              <ChevronDown
+                size={16}
+                aria-hidden="true"
+                className={`ml-auto text-slate-400 transition-transform duration-200 shrink-0 ${perfilAbierto ? 'rotate-180' : ''}`}
+              />
+            </button>
+            <Button variant="secondary" size="sm" icon={<Pencil size={13} />} onClick={openPerfilModal} className="min-h-[44px] sm:min-h-[34px]">
+              Editar
+            </Button>
+          </div>
+
+          {perfilAbierto && (
+            <div className="px-4 pb-4 sm:px-5 sm:pb-5 pt-3 border-t border-slate-200 dark:border-white/10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <User size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
+                <span className="text-slate-500 dark:text-slate-400 shrink-0">Nombre:</span>
+                <span className="font-semibold truncate text-slate-900 dark:text-white">
+                  {nombreCompleto}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 min-w-0">
+                <CreditCard size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
+                <span className="text-slate-500 dark:text-slate-400 shrink-0">Cédula:</span>
+                <span className="font-semibold truncate font-mono text-slate-900 dark:text-white">
+                  {cedula}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 min-w-0">
+                <Phone size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
+                <span className="text-slate-500 dark:text-slate-400 shrink-0">Teléfono:</span>
+                <span className="font-semibold truncate tabular-nums text-slate-900 dark:text-white">
+                  {telefono}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 min-w-0">
+                <MapPin size={13} className="text-slate-400 shrink-0" aria-hidden="true" />
+                <span className="text-slate-500 dark:text-slate-400 shrink-0">Dirección:</span>
+                <span className={`font-semibold truncate ${direccion ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}`}>
+                  {direccion ?? 'Opcional'}
+                </span>
+              </div>
+            </div>
+          )}
+        </section>
       )}
 
       {/* ══════ MODAL REGISTRAR VEHÍCULO ══════ */}

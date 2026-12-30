@@ -39,6 +39,12 @@ const estados: Record<string, string> = {
 
 const ESTADOS_SELECT = ['OPERATIVA', 'EN_MANTENIMIENTO', 'DANADA', 'BAJA'] as const;
 
+const LEGACY_ESTADO_MAP: Record<string, string> = {
+  DISPONIBLE: 'OPERATIVA',
+  MANTENIMIENTO: 'EN_MANTENIMIENTO',
+  FUERA_SERVICIO: 'FUERA_SERVICIO',
+};
+
 function getEstadoBadgeVariant(estado: string): BadgeVariant {
   switch (estado) {
     case 'OPERATIVA':
@@ -143,8 +149,8 @@ export default function HerramientasPage() {
     setCategoria(herramienta?.categoria ?? 'GENERAL');
     setCantidad(String(herramienta?.cantidad ?? 1));
     setEstadoForm(
-      herramienta?.estado && ESTADOS_SELECT.includes(herramienta.estado as (typeof ESTADOS_SELECT)[number])
-        ? herramienta.estado
+      herramienta?.estado
+        ? (LEGACY_ESTADO_MAP[herramienta.estado] ?? herramienta.estado)
         : 'OPERATIVA',
     );
     setObservaciones(herramienta?.observaciones ?? '');
@@ -296,6 +302,13 @@ export default function HerramientasPage() {
     }
   };
 
+  const hasActiveFilters = Boolean(search.trim() || estadoFiltro);
+  const limpiarFiltros = () => {
+    setSearch('');
+    setEstadoFiltro('');
+    setPage(1);
+  };
+
   const filteredItems = items.filter(
     (h) =>
       (!estadoFiltro || h.estado === estadoFiltro) &&
@@ -388,8 +401,17 @@ export default function HerramientasPage() {
           {/* Vista móvil */}
           <div className="space-y-3 md:hidden">
             {!filteredItems.length ? (
-              <div className="gm-card-d rounded-xl p-8 text-center text-slate-500 dark:text-slate-400 text-sm border border-slate-200/80 dark:border-slate-800">
-                Todavía no hay herramientas registradas.
+              <div className="gm-card-d rounded-xl p-8 text-center text-slate-500 dark:text-slate-400 text-sm border border-slate-200/80 dark:border-slate-800 space-y-3">
+                <p>
+                  {hasActiveFilters
+                    ? 'Sin coincidencias para los filtros actuales.'
+                    : 'Todavía no hay herramientas registradas.'}
+                </p>
+                {hasActiveFilters && (
+                  <Button type="button" variant="secondary" size="sm" onClick={limpiarFiltros}>
+                    Limpiar filtros
+                  </Button>
+                )}
               </div>
             ) : (
               paginated.items.map((h) => (
@@ -549,7 +571,18 @@ export default function HerramientasPage() {
                 {!filteredItems.length && (
                   <tr>
                     <td colSpan={isAdmin ? 7 : 6} className="text-center py-12 text-slate-400 text-sm">
-                      Todavía no hay herramientas registradas.
+                      <div className="space-y-2.5">
+                        <p>
+                          {hasActiveFilters
+                            ? 'Sin coincidencias para los filtros actuales.'
+                            : 'Todavía no hay herramientas registradas.'}
+                        </p>
+                        {hasActiveFilters && (
+                          <Button type="button" variant="secondary" size="sm" onClick={limpiarFiltros}>
+                            Limpiar filtros
+                          </Button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 )}
@@ -758,6 +791,11 @@ export default function HerramientasPage() {
                   {estados[v]}
                 </option>
               ))}
+              {!ESTADOS_SELECT.includes(estadoForm as (typeof ESTADOS_SELECT)[number]) && estadoForm && (
+                <option value={estadoForm}>
+                  {estados[estadoForm] ?? estadoForm}
+                </option>
+              )}
             </select>
           </div>
 

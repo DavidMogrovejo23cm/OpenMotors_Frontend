@@ -149,30 +149,71 @@ export function Foto({
 export function Firma({
   value,
   onChange,
+  onPendingChange,
   disabled = false,
 }: {
   value?: string;
   onChange: (value: string) => void;
+  onPendingChange?: (pending: boolean) => void;
   disabled?: boolean;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
   const signed = useRef(Boolean(value));
+  const mountedRef = useRef(true);
+  const prevValueRef = useRef(value);
   const uploadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onChangeRef = useRef(onChange);
+  const onPendingChangeRef = useRef(onPendingChange);
   const [hasStrokes, setHasStrokes] = useState(Boolean(value));
+  const [pendingDebounce, setPendingDebounce] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
+
+  useEffect(() => {
+    onPendingChangeRef.current = onPendingChange;
+  }, [onPendingChange]);
+
+  useEffect(() => {
+    const prev = prevValueRef.current;
+    prevValueRef.current = value;
     if (value) {
       signed.current = true;
       setHasStrokes(true);
+    } else if (prev && !value) {
+      if (uploadTimer.current) {
+        clearTimeout(uploadTimer.current);
+        uploadTimer.current = null;
+      }
+      if (canvas.current) {
+        canvas.current.getContext('2d')?.clearRect(0, 0, canvas.current.width, canvas.current.height);
+      }
+      signed.current = false;
+      setHasStrokes(false);
+      setPendingDebounce(false);
+      setError('');
     }
   }, [value]);
 
+  const isPending = pendingDebounce || busy;
+
   useEffect(() => {
+    onPendingChangeRef.current?.(isPending);
+  }, [isPending]);
+
+  useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      if (uploadTimer.current) clearTimeout(uploadTimer.current);
+      mountedRef.current = false;
+      if (uploadTimer.current) {
+        clearTimeout(uploadTimer.current);
+        uploadTimer.current = null;
+      }
+      onPendingChangeRef.current?.(false);
     };
   }, []);
 
@@ -181,6 +222,16 @@ export function Firma({
       clearTimeout(uploadTimer.current);
       uploadTimer.current = null;
     }
+  };
+
+  const scheduleAutoUpload = () => {
+    if (!signed.current || disabled || busy) return;
+    cancelPendingUpload();
+    setPendingDebounce(true);
+    uploadTimer.current = setTimeout(() => {
+      uploadTimer.current = null;
+      void subirFirma();
+    }, 600);
   };
 
   const point = (e: PointerEvent<HTMLCanvasElement>) => {
@@ -192,27 +243,31 @@ export function Firma({
   };
 
   const subirFirma = async () => {
+    cancelPendingUpload();
     if (!signed.current || !canvas.current) {
+      setPendingDebounce(false);
       setError('Dibuja la firma primero');
       return;
     }
     setBusy(true);
+    setPendingDebounce(false);
     setError('');
     try {
       const blob = await new Promise<Blob | null>(resolve =>
         canvas.current!.toBlob(resolve, 'image/png'),
       );
       if (!blob) throw new Error('No se pudo guardar la firma');
-      onChange(
-        await subirEvidencia(
-          new File([blob], 'firma.png', { type: 'image/png' }),
-          '/recepciones/fotos?tipo=firma',
-        ),
+      const url = await subirEvidencia(
+        new File([blob], 'firma.png', { type: 'image/png' }),
+        '/recepciones/fotos?tipo=firma',
       );
+      if (mountedRef.current) {
+        onChangeRef.current(url);
+      }
     } catch (err) {
-      setError(getErrorMsg(err));
+      if (mountedRef.current) setError(getErrorMsg(err));
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
@@ -250,19 +305,22 @@ export function Firma({
               signed.current = true;
             }
             setHasStrokes(true);
+            setPendingDebounce(true);
           }}
           onPointerUp={() => {
             if (!drawing.current) return;
             drawing.current = false;
-            if (signed.current && !disabled && !busy) {
-              cancelPendingUpload();
-              uploadTimer.current = setTimeout(() => {
-                uploadTimer.current = null;
-                void subirFirma();
-              }, 600);
+            scheduleAutoUpload();
+          }}
+          onPointerCancel={() => {
+            if (!drawing.current) return;
+            drawing.current = false;
+            if (signed.current) {
+              scheduleAutoUpload();
+            } else {
+              setPendingDebounce(false);
             }
           }}
-          onPointerCancel={() => { drawing.current = false; }}
         />
         {!hasStrokes && !value && (
           <span
@@ -280,6 +338,7 @@ export function Firma({
           disabled={busy || disabled}
           onClick={() => {
             cancelPendingUpload();
+            setPendingDebounce(false);
             if (canvas.current) {
               canvas.current.getContext('2d')?.clearRect(0, 0, canvas.current.width, canvas.current.height);
             }
@@ -305,10 +364,15 @@ export function Firma({
       </div>
       {busy && (
         <p role="status" className="text-xs font-semibold text-amber-700 dark:text-amber-300">
-          Guardando...
+          Guardando firma…
         </p>
       )}
-      {!busy && value && (
+      {!busy && pendingDebounce && (
+        <p role="status" className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+          Procesando firma… espera un momento antes de guardar.
+        </p>
+      )}
+      {!busy && !pendingDebounce && value && (
         <p role="status" className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
           Firma lista
         </p>

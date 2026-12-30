@@ -110,6 +110,7 @@ export interface Factura {
   cliente_direccion?: string | null;
   cliente_tipo?: string | null;
   origen_venta?: string | null;
+  metodo_pago?: string | null;
 }
 
 export interface DetalleFactura {
@@ -169,6 +170,7 @@ export interface RegistroDetalle {
   revision_estado?: boolean;
   flujo_integrado?: boolean;
   estado_legacy?: number | null;
+  metodo_pago?: string | null;
   pagos?: { id_pago: number; monto: number; fecha: string; metodo: string }[];
   kilometraje:      number | null;
   observaciones?:   string | null;

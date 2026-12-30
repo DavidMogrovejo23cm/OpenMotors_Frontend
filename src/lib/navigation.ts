@@ -90,7 +90,7 @@ export function getRouteTitle(pathnameOrFull: string): string {
   if (clean === '/contabilidad') return 'Finanzas y reportes';
   if (clean === '/usuarios' || clean.startsWith('/perfiles/')) return 'Usuarios';
   if (clean === '/alertas') return 'Alertas de aceite';
-  if (clean === '/portal') return 'Mi portal';
+  if (clean === '/portal') return 'Inicio';
   if (clean === '/mi-carro') return 'Mis vehículos';
   if (clean === '/ajustes' || clean.startsWith('/ajustes/')) return 'Ajustes';
   if (clean === '/metodologia') return 'Metodología';

@@ -100,11 +100,16 @@ test('splitTotales y detalleKind calculan descuentos [DESC|PUNTOS:...] con preci
   assert.deepEqual(splitTotales(detalles), { mano: 80, repuestos: 120, descuentos: -15, total: 185 });
 });
 
-test('canAccessModulo mantiene restricciones estrictas sin ampliar permisos para mecánicos ni clientes', () => {
-  assert.equal(canAccessModulo([], 'contabilidad', false, true), false);
-  assert.equal(canAccessModulo(['recepcion', 'inventario_entradas', 'inventario_consumos'], 'contabilidad', false, true), false);
+test('canAccessModulo mantiene restricciones estrictas alineadas con las rutas para mecánicos y clientes', () => {
+  assert.equal(canAccessModulo([], 'contabilidad', false, true), true);
+  assert.equal(canAccessModulo(['recepcion', 'inventario_entradas', 'inventario_consumos'], 'contabilidad', false, true), true);
   assert.equal(canAccessModulo([], 'proveedores', false, true), false);
   assert.equal(canAccessModulo(['inventario_entradas'], 'proveedores', false, true), true);
+  assert.equal(canAccessModulo([], 'escaneo', false, true), false);
+  assert.equal(canAccessModulo(['inventario_entradas'], 'escaneo', false, true), true);
+  assert.equal(canAccessModulo(['inventario_consumos'], 'escaneo', false, true), true);
+  assert.equal(canAccessModulo([], 'usuarios', false, true), false);
+  assert.equal(canAccessModulo([], 'pagos', false, true), false);
   assert.equal(canAccessModulo([], 'alertas', false, false), false);
   assert.equal(canAccessModulo([], 'alertas', false, true), true);
 });

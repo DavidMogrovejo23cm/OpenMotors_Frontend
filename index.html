@@ -11,7 +11,10 @@
     <!-- Detector de errores de arranque (script clásico: corre aunque el módulo falle al parsear) -->
     <script>
       (function () {
+        var booted = false;
+        var bootTimer = null;
         function show(msg) {
+          if (booted) return;
           try {
             var el = document.getElementById('boot-error');
             if (!el) {
@@ -23,20 +26,38 @@
             el.textContent = 'OpenMotors — error al cargar:\n\n' + msg;
           } catch (e) {}
         }
-        window.addEventListener('error', function (e) {
+        function onError(e) {
           show((e.message || 'Error') + '\n' + (e.filename || '') + ':' + (e.lineno || '') + ':' + (e.colno || ''));
-        });
-        window.addEventListener('unhandledrejection', function (e) {
-          var r = e.reason; show('Promesa rechazada: ' + (r && (r.stack || r.message) ? (r.stack || r.message) : r));
-        });
-        window.addEventListener('load', function () {
-          setTimeout(function () {
+        }
+        function onRejection(e) {
+          var r = e.reason;
+          show('Promesa rechazada: ' + (r && (r.stack || r.message) ? (r.stack || r.message) : r));
+        }
+        function onLoad() {
+          if (booted) return;
+          bootTimer = setTimeout(function () {
+            if (booted) return;
             var root = document.getElementById('root');
             if (root && root.childElementCount === 0 && !document.getElementById('boot-error')) {
               show('La app no se renderizó (root vacío tras 9s). Posible WebView incompatible o sin conexión al servidor.');
             }
           }, 9000);
-        });
+        }
+        window.addEventListener('error', onError);
+        window.addEventListener('unhandledrejection', onRejection);
+        window.addEventListener('load', onLoad);
+        window.__openMotorsBootDone = function () {
+          booted = true;
+          window.removeEventListener('error', onError);
+          window.removeEventListener('unhandledrejection', onRejection);
+          window.removeEventListener('load', onLoad);
+          if (bootTimer) {
+            clearTimeout(bootTimer);
+            bootTimer = null;
+          }
+          var el = document.getElementById('boot-error');
+          if (el && el.parentNode) el.parentNode.removeChild(el);
+        };
       })();
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />

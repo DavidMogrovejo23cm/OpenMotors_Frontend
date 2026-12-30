@@ -92,7 +92,9 @@ export function MantenimientoPredictivoSimple({
         <strong>{cambioRegistrado ? 'Cambio de aceite registrado en esta orden' : 'Cambio de aceite solicitado en esta orden'}</strong>
         <p className="text-xs mt-1">{cambioRegistrado
           ? 'La predicción ya usa el kilometraje, el aceite y el intervalo registrados.'
-          : 'Al realizarlo, registra el aceite utilizado y el intervalo para calcular el próximo cambio. Seleccionar el servicio conserva la predicción del cambio anterior hasta que se realice.'}</p>
+          : canEditAceite
+            ? 'Al realizarlo, registra el aceite utilizado y el intervalo para calcular el próximo cambio. Seleccionar el servicio conserva la predicción del cambio anterior hasta que se realice.'
+            : 'Este servicio fue incluido en tu orden. Cuando el taller lo complete verás aquí la fecha y el próximo cambio recomendado.'}</p>
       </div>}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2 min-w-0">

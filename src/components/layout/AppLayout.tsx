@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useState, useRef, useEffect } from 'react';
 import { getErrorMsg } from '../../lib/utils';
+import { evaluarContrasenaFuerte } from '../../lib/validaciones';
 import {
   clearNavHistory,
   consumeNavBack,
@@ -30,6 +31,7 @@ import { useToast } from '../ui/Toast';
 import Modal from '../ui/Modal';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
+import PasswordStrengthMeter from '../ui/PasswordStrengthMeter';
 import ErrorBoundary from '../ui/ErrorBoundary';
 import { isNativeApp } from '../../lib/platform';
 import MobileTabBar from '../mobile/MobileTabBar';
@@ -39,7 +41,7 @@ import Sidebar from './Sidebar';
 import { whatsappCitaLink } from '../../lib/constants';
 
 export default function AppLayout() {
-  const { user, isAdmin, isMecanico, isCliente, logout } = useAuth();
+  const { user, isAdmin, isMecanico, isCliente, login, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const lastNonClientRoute = useRef('/dashboard');
@@ -91,8 +93,19 @@ export default function AppLayout() {
         }
       });
     };
+    const onToolAlert = (e: Event) => {
+      const alerts =
+        (e as CustomEvent<{ alerts?: Array<{ id: string; title: string; message: string }> }>).detail?.alerts ?? [];
+      alerts.slice(0, 3).forEach((alerta) => {
+        toast.error(`${alerta.title} · Revisa Notificaciones`);
+      });
+    };
     window.addEventListener('gm:notifications:stock-alert', onStockAlert);
-    return () => window.removeEventListener('gm:notifications:stock-alert', onStockAlert);
+    window.addEventListener('gm:notifications:tool-alert', onToolAlert);
+    return () => {
+      window.removeEventListener('gm:notifications:stock-alert', onStockAlert);
+      window.removeEventListener('gm:notifications:tool-alert', onToolAlert);
+    };
   }, [toast]);
 
   useEffect(() => {
@@ -152,12 +165,17 @@ export default function AppLayout() {
   };
 
   const guardarPassword = async () => {
-    if (pw1.length < 6) {
-      toast.error('La contraseña debe tener al menos 6 caracteres');
+    const evalPwd = evaluarContrasenaFuerte(pw1);
+    if (!evalPwd.valida) {
+      toast.error(evalPwd.mensajeError || 'La contraseña no cumple requisitos de seguridad');
       return;
     }
     if (pw1 !== pw2) {
       toast.error('Las contraseñas no coinciden');
+      return;
+    }
+    if (pwCurrent.trim() && pw1 === pwCurrent.trim()) {
+      toast.error('La nueva contraseña debe ser distinta a la actual');
       return;
     }
     if (!user?.id_usuario || !user.correo) {
@@ -176,6 +194,11 @@ export default function AppLayout() {
         }
       }
       await usuariosApi.update(user.id_usuario, { contrasena: pw1 });
+      try {
+        await login(user.correo, pw1);
+      } catch {
+        /* si falla re-login silencioso, el usuario podrá iniciar con la nueva clave */
+      }
       toast.success('Contraseña actualizada. Ya puedes ingresar con tu nueva clave.', 'Listo');
       setPwOpen(false);
       resetPw();
@@ -186,11 +209,11 @@ export default function AppLayout() {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     setMobileMenuOpen(false);
     clearNavHistory();
-    logout();
-    navigate('/login');
+    await logout();
+    navigate('/login', { replace: true });
   };
 
   const roleLabel = isAdmin
@@ -264,8 +287,8 @@ export default function AppLayout() {
             </span>
           </div>
 
-          {/* Derecha: ubicación móvil, instalar PWA, tema y notificaciones */}
-          <div className="header-left flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Derecha: instalar PWA, tema y notificaciones */}
+          <div className="header-actions flex items-center gap-1.5 sm:gap-2 shrink-0">
             {deferredPrompt && (
               <button
                 type="button"
@@ -296,6 +319,7 @@ export default function AppLayout() {
               <NotificationPanel
                 open={notifOpen}
                 onClose={() => setNotifOpen(false)}
+                containerRef={notifRef}
                 notifications={notifState.notifications}
                 unread={notifState.unread}
                 loading={notifState.loading}
@@ -378,14 +402,15 @@ export default function AppLayout() {
             autoComplete="current-password"
           />
           <Input
-            label="Nueva contraseña"
+            label="Nueva contraseña fuerte"
             type="password"
             required
-            placeholder="Mínimo 6 caracteres"
+            placeholder="Mín. 8 chars, mayúscula y número"
             value={pw1}
             onChange={(e) => setPw1(e.target.value)}
             autoComplete="new-password"
           />
+          <PasswordStrengthMeter password={pw1} />
           <Input
             label="Repetir nueva contraseña"
             type="password"

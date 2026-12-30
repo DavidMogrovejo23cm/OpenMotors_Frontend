@@ -48,6 +48,7 @@ import Input from '../../components/ui/Input';
 /* ═══ TIPOS ═══════════════════════════════════ */
 interface Reg {
   id: number;
+  id_cliente?: number | null;
   nombre_cliente: string;
   placa: string;
   tipo_servicio: string;
@@ -65,6 +66,7 @@ type DetailTab = 'servicios' | 'carros' | 'compras';
 function normalizeReg(r: Record<string, unknown>): Reg {
   return {
     id: Number(r.id_registro ?? r.idRegistro ?? 0),
+    id_cliente: r.id_cliente != null ? Number(r.id_cliente) : (r.idCliente != null ? Number(r.idCliente) : null),
     nombre_cliente: String(r.nombre_cliente ?? r.nombreCliente ?? ''),
     placa: String(r.placa ?? r.placaCarro ?? ''),
     tipo_servicio: String(r.tipo_servicio ?? r.tipoMantenimiento ?? ''),
@@ -79,12 +81,25 @@ function normalizeReg(r: Record<string, unknown>): Reg {
 
 function getRolName(roles: unknown[] | null | undefined): string {
   if (!roles || roles.length === 0) return '';
-  const r = roles[0];
-  const raw = typeof r === 'string'
-    ? r
-    : ((r as { nombre?: string; rol?: { nombre?: string } }).rol?.nombre
-      ?? (r as { nombre?: string }).nombre ?? '');
-  return raw.toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const activeNames = roles
+    .filter((r) => {
+      if (typeof r === 'string') return true;
+      if (typeof r !== 'object' || r === null) return false;
+      const role = r as { estado?: number };
+      return role.estado === 1 || role.estado === undefined;
+    })
+    .map((r) => {
+      const raw = typeof r === 'string'
+        ? r
+        : ((r as { nombre?: string; rol?: { nombre?: string } }).rol?.nombre
+          ?? (r as { nombre?: string }).nombre ?? '');
+      return raw.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    })
+    .filter(Boolean);
+  if (activeNames.length === 0) return '';
+  if (activeNames.includes('ADMIN')) return 'ADMIN';
+  if (activeNames.includes('MECANICO')) return 'MECANICO';
+  return activeNames[0];
 }
 
 /* ═══ COMPONENTES PEQUEÑOS ════════════════════ */
@@ -735,6 +750,7 @@ export default function ClientesPage() {
 
   useEffect(() => {
     if (!createOpen || createUserManual) return;
+    let cancelled = false;
     const base = generarUsuarioDesdeNombre(createForm.nombre_completo);
     if (!base) {
       setCreateForm((f) => (f.nombre_usuario ? { ...f, nombre_usuario: '' } : f));
@@ -744,7 +760,7 @@ export default function ClientesPage() {
     const timer = window.setTimeout(async () => {
       try {
         const { data } = await authApi.sugerirUsuario(createForm.nombre_completo);
-        if (data?.nombre_usuario) {
+        if (!cancelled && data?.nombre_usuario) {
           setCreateForm((f) => ({ ...f, nombre_usuario: data.nombre_usuario }));
           setCreateErrors((e) => ({ ...e, nombre_usuario: '' }));
         }
@@ -752,7 +768,10 @@ export default function ClientesPage() {
         /* mantener propuesta local */
       }
     }, 260);
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [createForm.nombre_completo, createOpen, createUserManual]);
 
   /* Ofertas / email masivo */
@@ -838,8 +857,12 @@ export default function ClientesPage() {
   }, [loading, selected]);
 
   /* Helpers: datos del cliente */
-  const regsOf = useCallback((nombre: string) =>
-    regs.filter(r => r.nombre_cliente === nombre), [regs]);
+  const regsOf = useCallback((client: Usuario) =>
+    regs.filter(r => (
+      r.id_cliente != null
+        ? r.id_cliente === client.id_usuario
+        : r.nombre_cliente === client.nombre_completo
+    )), [regs]);
 
   const carrosOf = useCallback((uid: number) =>
     carros.filter(m => m.id_usuario === uid), [carros]);
@@ -870,12 +893,15 @@ export default function ClientesPage() {
   const paginated = useMemo(() => paginateItems(filtered, page, pageSize), [filtered, page, pageSize]);
 
   /* KPIs */
+  const clienteIds = useMemo(() => new Set(clientes.map(c => c.id_usuario)), [clientes]);
   const clienteNombres = useMemo(() => new Set(clientes.map(c => c.nombre_completo)), [clientes]);
-  const totalVisitas = regs.filter(r => clienteNombres.has(r.nombre_cliente)).length;
+  const belongsToCliente = (r: Reg) =>
+    r.id_cliente != null ? clienteIds.has(r.id_cliente) : clienteNombres.has(r.nombre_cliente);
+  const totalVisitas = regs.filter(belongsToCliente).length;
   const now = new Date();
   const visitasMes = regs.filter(r => {
     const d = new Date(toIsoStr(r.fecha) + 'T00:00:00');
-    return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear() && clienteNombres.has(r.nombre_cliente);
+    return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear() && belongsToCliente(r);
   }).length;
 
   /* Seleccionar cliente */
@@ -903,8 +929,10 @@ export default function ClientesPage() {
     const errs: Record<string, string> = {};
     const errNom = validarNombreYApellido(editForm.nombre_completo);
     if (errNom) errs.nombre_completo = errNom;
-    const errUsr = validarUsuario(editForm.nombre_usuario);
-    if (errUsr) errs.nombre_usuario = errUsr;
+    if (isAdmin) {
+      const errUsr = validarUsuario(editForm.nombre_usuario);
+      if (errUsr) errs.nombre_usuario = errUsr;
+    }
     const errTel = validarCelular(editForm.telefono, true);
     if (errTel) errs.telefono = errTel;
     const errCed = validarCedulaRuc(editForm.cedula, false);
@@ -925,18 +953,27 @@ export default function ClientesPage() {
     try {
       const payload: Record<string, unknown> = {
         nombre_completo: editForm.nombre_completo.trim(),
-        nombre_usuario: editForm.nombre_usuario.trim(),
         cedula: editForm.cedula.trim() || null,
         telefono: editForm.telefono.trim(),
         ciudad: editForm.ciudad.trim() || null,
         direccion: editForm.direccion.trim() || null,
       };
-      if (isAdmin && editForm.correo.trim()) {
-        payload.correo = editForm.correo.trim().toLowerCase();
+      if (isAdmin) {
+        payload.nombre_usuario = editForm.nombre_usuario.trim();
+        if (editForm.correo.trim()) {
+          payload.correo = editForm.correo.trim().toLowerCase();
+        }
       }
       const { data } = await usuariosApi.update(selected.id_usuario, payload);
       const updated = data as Usuario;
       setClientes(prev => prev.map(u => u.id_usuario === updated.id_usuario ? updated : u));
+      if (selected.nombre_completo !== updated.nombre_completo) {
+        setRegs(prev => prev.map(r => (
+          (r.id_cliente != null && r.id_cliente === updated.id_usuario) || r.nombre_cliente === selected.nombre_completo
+            ? { ...r, nombre_cliente: updated.nombre_completo, id_cliente: r.id_cliente ?? updated.id_usuario }
+            : r
+        )));
+      }
       setSelected(updated);
       setEditOpen(false);
       toast.success('Información del cliente actualizada');
@@ -1029,7 +1066,7 @@ export default function ClientesPage() {
       {selected ? (
         <HistoryPanel
           client={selected}
-          regs={regsOf(selected.nombre_completo)}
+          regs={regsOf(selected)}
           carros={carrosOf(selected.id_usuario)}
           facturas={facturasOf(selected.id_usuario)}
           canEdit={canEditClients}
@@ -1143,7 +1180,7 @@ export default function ClientesPage() {
                   <div key={client.id_usuario} className="cl-card h-full">
                     <ClienteCard
                       client={client}
-                      regs={regsOf(client.nombre_completo)}
+                      regs={regsOf(client)}
                       carros={carrosOf(client.id_usuario)}
                       onSelect={() => handleSelectClient(client)}
                     />
@@ -1167,12 +1204,13 @@ export default function ClientesPage() {
       {/* ── Modal: Enviar oferta por email ── */}
       <Modal
         open={ofertaOpen}
-        onClose={() => { setOfertaOpen(false); setOfertaAsunto(''); setOfertaMensaje(''); setOfertaRoles([2]); setTipoFiltro(''); }}
+        onClose={() => { if (!ofertaLoading) { setOfertaOpen(false); setOfertaAsunto(''); setOfertaMensaje(''); setOfertaRoles([2]); setTipoFiltro(''); } }}
+        dismissible={!ofertaLoading}
         title="Enviar oferta a clientes"
         size="md"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setOfertaOpen(false)}>
+            <Button variant="secondary" disabled={ofertaLoading} onClick={() => setOfertaOpen(false)}>
               Cancelar
             </Button>
             <Button onClick={enviarOferta} loading={ofertaLoading} disabled={!ofertaAsunto.trim() || !ofertaMensaje.trim()}>
@@ -1211,6 +1249,7 @@ export default function ClientesPage() {
                 return (
                   <button
                     key={id}
+                    type="button"
                     onClick={() => { setOfertaRoles(prev => active ? prev.filter(r => r !== id) : [...prev, id]); setTipoFiltro(''); }}
                     className="px-3 py-1.5 rounded-lg text-[12px] font-bold transition-all"
                     style={{
@@ -1231,6 +1270,7 @@ export default function ClientesPage() {
             <p className="text-[11px] font-black uppercase tracking-[0.15em] dark:text-white/35 text-slate-900/35 mb-2">Filtrar por tipo de vehículo <span className="normal-case font-medium opacity-60">(opcional)</span></p>
             <div className="flex gap-2 flex-wrap">
               <button
+                type="button"
                 onClick={() => setTipoFiltro('')}
                 className="px-3 py-1.5 rounded-lg text-[12px] font-bold transition-all"
                 style={{
@@ -1247,6 +1287,7 @@ export default function ClientesPage() {
                 return (
                   <button
                     key={tipo}
+                    type="button"
                     onClick={() => setTipoFiltro(active ? '' : tipo)}
                     className="px-3 py-1.5 rounded-lg text-[12px] font-bold transition-all"
                     style={{
@@ -1294,6 +1335,7 @@ export default function ClientesPage() {
       <Modal
         open={editOpen}
         onClose={() => { if (!editSaving) setEditOpen(false); }}
+        dismissible={!editSaving}
         title="Editar información del cliente"
         size="md"
       >
@@ -1307,11 +1349,12 @@ export default function ClientesPage() {
               required
             />
             <Input
-              label="Usuario único *"
+              label={isAdmin ? 'Usuario único *' : 'Usuario único (solo administrador)'}
               value={editForm.nombre_usuario}
+              disabled={!isAdmin}
               onChange={e => { setEditForm(f => ({ ...f, nombre_usuario: e.target.value })); setEditErrors(p => ({ ...p, nombre_usuario: '' })); }}
               error={editErrors.nombre_usuario}
-              required
+              required={isAdmin}
             />
           </div>
           <div className="grid sm:grid-cols-2 gap-3">
@@ -1371,6 +1414,7 @@ export default function ClientesPage() {
       <Modal
         open={createOpen}
         onClose={() => { if (!createSaving) setCreateOpen(false); }}
+        dismissible={!createSaving}
         title="Registrar nuevo cliente"
         size="md"
       >

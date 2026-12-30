@@ -1,4 +1,5 @@
 import type { Producto } from '../types';
+import { localDay, toIsoStr } from './utils.ts';
 
 export interface StockNotificationItem {
   id: string;
@@ -71,4 +72,49 @@ export function buildStockNotifications(
   }
 
   return items;
+}
+
+export interface DeliveryNotificationItem {
+  id: string;
+  type: 'pending_order';
+  priority: 'high' | 'medium';
+  title: string;
+  message: string;
+  link: string;
+  createdAt: string;
+}
+
+export function buildDeliveryNotifications(
+  registros: ReadonlyArray<{
+    id_registro: number;
+    placa: string;
+    nombre_cliente: string;
+    tipo_servicio?: string | null;
+    estado: number;
+    fecha_entrega_estimada?: string | null;
+  }>,
+  now: Date = new Date(),
+): DeliveryNotificationItem[] {
+  const todayLocal = localDay(now);
+  const createdAt = now.toISOString();
+  return registros
+    .filter((r) => {
+      if (r.estado >= 3 || !r.fecha_entrega_estimada) return false;
+      const entregaDay = toIsoStr(r.fecha_entrega_estimada);
+      return Boolean(entregaDay) && entregaDay <= todayLocal;
+    })
+    .slice(0, 8)
+    .map((r) => {
+      const entregaDay = toIsoStr(r.fecha_entrega_estimada);
+      const vencida = entregaDay < todayLocal;
+      return {
+        id: `delivery_${r.id_registro}_${todayLocal}`,
+        type: 'pending_order',
+        priority: vencida ? 'high' : 'medium',
+        title: vencida ? 'Entrega estimada vencida' : 'Entrega programada para hoy',
+        message: `${r.placa} - ${r.nombre_cliente} - ${r.tipo_servicio || 'Servicio'}`,
+        link: `/ordenes/${r.id_registro}`,
+        createdAt,
+      };
+    });
 }

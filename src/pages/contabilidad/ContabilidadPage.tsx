@@ -10,7 +10,7 @@ import { sanitizarMatrizAoa } from '../../lib/excelSafe';
 import {
   TrendingUp, DollarSign, Wallet, Plus, Trash2,
   ArrowUpRight, ArrowDownRight, BarChart2, Receipt, Calendar,
-  Download, TrendingDown, Target, Activity, Printer, MoreVertical,
+  Download, TrendingDown, Target, Activity, Printer, MoreVertical, AlertTriangle,
 } from 'lucide-react';
 import {
   ComposedChart, Bar, Line, XAxis, YAxis, Tooltip,
@@ -22,11 +22,12 @@ import { useAuth } from '../../contexts/AuthContext';
 import { detalleCostoManual, detalleKind, type DetalleLike } from '../../lib/detalles';
 
 type DetalleFila = DetalleLike;
-import { fmtMoney, fmtDate, getErrorMsg, toIsoStr, escapeHtml } from '../../lib/utils';
+import { fmtMoney, fmtDate, fmtDateTime, getErrorMsg, localDay, toIsoStr, escapeHtml, formatMetodoPago, normalizeMetodoPago, compararMovimientosCronologicoDesc } from '../../lib/utils';
 import { matchesSearch } from '../../lib/search';
 import { useToast } from '../../components/ui/Toast';
 import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
+import { StateBlock } from '../../components/ui/WorkshopUI';
 import type { RegistroDetalle, Usuario, Producto, Factura } from '../../types';
 import { usePageEntrance } from '../../hooks/useGsap';
 import { useTheme } from '../../lib/theme';
@@ -103,13 +104,18 @@ function ventaDirectaInfo(
 }
 
 function getWeekRange(dateStr: string): [string, string] {
-  const d   = new Date(dateStr + 'T12:00:00');
+  const safe = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr : localDay(new Date());
+  const d   = new Date(safe + 'T12:00:00');
+  if (Number.isNaN(d.getTime())) {
+    const today = localDay(new Date());
+    return [today, today];
+  }
   const day = d.getDay();
   const mon = new Date(d);
   mon.setDate(d.getDate() - (day === 0 ? 6 : day - 1));
   const sun = new Date(mon);
   sun.setDate(mon.getDate() + 6);
-  return [mon.toISOString().slice(0, 10), sun.toISOString().slice(0, 10)];
+  return [localDay(mon), localDay(sun)];
 }
 
 function weekLabel(dateStr: string): string {
@@ -152,12 +158,97 @@ function ChartTip({ active, payload, label, isDark }: {
   );
 }
 
+type MetodoKey = ReturnType<typeof normalizeMetodoPago>;
+
+function MetodoPagoBadge({ metodo, metodoRaw }: { metodo: string; metodoRaw: MetodoKey }) {
+  const cls =
+    metodoRaw === 'EFECTIVO'
+      ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
+      : metodoRaw === 'TRANSFERENCIA'
+        ? 'bg-blue-500/12 text-blue-700 dark:text-blue-300 border-blue-500/25'
+        : metodoRaw === 'TARJETA'
+          ? 'bg-purple-500/12 text-purple-700 dark:text-purple-300 border-purple-500/25'
+          : 'bg-slate-500/10 text-[var(--om-muted)] border-[var(--om-border)]';
+  return (
+    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${cls}`}>
+      {metodo}
+    </span>
+  );
+}
+
+type MovimientoRow = {
+  tipo: 'ingreso' | 'gasto';
+  categoria: string;
+  fecha: string;
+  desc: string;
+  cliente?: string;
+  monto: number;
+  id: number;
+  ordenTie?: number;
+  id_pago?: number;
+  metodoRaw: MetodoKey;
+  metodo: string;
+};
+
+function MovimientoMobileCard({
+  m,
+  onDelete,
+  deleting = false,
+}: {
+  m: MovimientoRow;
+  onDelete?: (idPago: number) => void;
+  deleting?: boolean;
+}) {
+  return (
+    <article className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/50 dark:bg-white/[0.02] p-3.5 space-y-2">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-xs text-[var(--om-muted)]">{fmtDateTime(m.fecha)} · {m.categoria}</p>
+          <p className="text-sm font-semibold dark:text-white/90 text-slate-900 mt-0.5 break-words">{m.desc}</p>
+          {m.cliente && (
+            <p className="text-xs text-[var(--om-muted)] mt-0.5 truncate">{m.cliente}</p>
+          )}
+        </div>
+        <div className="flex flex-col items-end gap-1 shrink-0">
+          {m.tipo === 'ingreso' ? (
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full">
+              <ArrowUpRight size={10}/> Ingreso
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-red-700 dark:text-rose-400 bg-red-500/10 px-2 py-0.5 rounded-full">
+              <ArrowDownRight size={10}/> Gasto
+            </span>
+          )}
+          <MetodoPagoBadge metodo={m.metodo} metodoRaw={m.metodoRaw} />
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/60 dark:border-white/[0.06]">
+        <span className={`font-black tabular-nums text-base ${m.tipo==='ingreso'?'text-emerald-700 dark:text-emerald-400':'text-red-700 dark:text-rose-400'}`}>
+          {m.tipo==='ingreso'?'+':'-'}{fmtMoney(m.monto)}
+        </span>
+        {onDelete && m.id_pago != null && (
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={() => onDelete(m.id_pago!)}
+            className="icon-btn danger min-h-[44px] min-w-[44px] disabled:opacity-40"
+            title="Eliminar gasto"
+            aria-label="Eliminar gasto"
+          >
+            <Trash2 size={14}/>
+          </button>
+        )}
+      </div>
+    </article>
+  );
+}
+
 /* ─── Gráfica de negocio profesional con Recharts ───
    Usa ancho explícito medido con ResizeObserver para garantizar
    visibilidad en Android WebView (Capacitor APK) donde
    ResponsiveContainer a veces recibe ancho 0 del layout.         */
-function BusinessChart({ ingresos, gastos, labels, isDark }: {
-  ingresos: number[]; gastos: number[]; labels: string[]; isDark: boolean;
+function BusinessChart({ ingresos, gastos, labels, isDark, active = true }: {
+  ingresos: number[]; gastos: number[]; labels: string[]; isDark: boolean; active?: boolean;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [cw, setCw] = useState(0);
@@ -175,7 +266,7 @@ function BusinessChart({ ingresos, gastos, labels, isDark }: {
     /* Fallback: si el layout del WebView no dispara ResizeObserver de inmediato */
     const t = setTimeout(measure, 120);
     return () => { ro.disconnect(); clearTimeout(t); };
-  }, []);
+  }, [active]);
 
   const data = labels.map((name, i) => ({
     name,
@@ -187,16 +278,21 @@ function BusinessChart({ ingresos, gastos, labels, isDark }: {
   const tickColor = 'var(--om-muted)';
   const gridColor = isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.06)';
   const zeroColor = isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.12)';
+  const isNarrow = cw > 0 && cw < 420;
+  const chartHeight = isNarrow ? 200 : 240;
+  const chartMargin = isNarrow ? { top: 8, right: 6, left: 0, bottom: 0 } : { top: 8, right: 12, left: 4, bottom: 0 };
+  const yAxisWidth = isNarrow ? 36 : 44;
+  const barSize = isNarrow ? 20 : 32;
 
   return (
-    <div ref={wrapRef} style={{ width: '100%', height: 240, minHeight: 240 }}>
+    <div ref={wrapRef} style={{ width: '100%', height: chartHeight, minHeight: chartHeight }}>
       {!hasData ? (
         <div className="flex flex-col items-center justify-center h-full gap-3">
           <BarChart2 size={28} style={{ color: tickColor, opacity: 0.4 }}/>
           <p style={{ color: tickColor, fontSize: 12 }}>Sin datos para este período</p>
         </div>
       ) : cw > 0 ? (
-        <ComposedChart width={cw} height={240} data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
+        <ComposedChart width={cw} height={chartHeight} data={data} margin={chartMargin}>
           <defs>
             <linearGradient id="gm-gradIng" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%"   stopColor="#10B981" stopOpacity={0.9}/>
@@ -213,15 +309,15 @@ function BusinessChart({ ingresos, gastos, labels, isDark }: {
             tick={{ fill: tickColor, fontSize: 10 }}
             axisLine={false} tickLine={false}
             tickFormatter={v => `$${v >= 1000 ? `${(v/1000).toFixed(0)}k` : v}`}
-            width={44}
+            width={yAxisWidth}
           />
           <Tooltip
             content={(props) => <ChartTip {...(props as unknown as { active?: boolean; payload?: { name: string; value: number; color: string }[]; label?: string })} isDark={isDark}/>}
             cursor={{ fill: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.03)' }}
           />
           <ReferenceLine y={0} stroke={zeroColor} strokeWidth={1}/>
-          <Bar dataKey="Ingresos" fill="url(#gm-gradIng)" radius={[4,4,0,0]} maxBarSize={32}/>
-          <Bar dataKey="Gastos"   fill="url(#gm-gradGas)" radius={[4,4,0,0]} maxBarSize={32}/>
+          <Bar dataKey="Ingresos" fill="url(#gm-gradIng)" radius={[4,4,0,0]} maxBarSize={barSize}/>
+          <Bar dataKey="Gastos"   fill="url(#gm-gradGas)" radius={[4,4,0,0]} maxBarSize={barSize}/>
           <Line
             type="monotone" dataKey="Balance" stroke="#F59E0B" strokeWidth={2}
             dot={{ fill:'#F59E0B', r:3, strokeWidth:0 }}
@@ -429,7 +525,7 @@ function buildReportSheet(
     if (mode === 'activas') { bannerTitle = 'CARROS ACTIVAS EN TALLER'; bStyle = XS.headerRed; }
 
     R.push({ cells: [bannerTitle], kind: 'banner', bannerStyle: bStyle });
-    R.push({ cells: ['Fecha', 'Placa', 'Tipo de servicio', 'Estado', 'Monto (USD)'], kind: 'header', headerStyles: [XS.headerGray, XS.headerGray, XS.headerGray, XS.headerGray, XS.headerGreen] });
+    R.push({ cells: ['Fecha', 'Placa', 'Tipo de servicio', 'Estado', 'Método', 'Monto (USD)'], kind: 'header', headerStyles: [XS.headerGray, XS.headerGray, XS.headerGray, XS.headerGray, XS.headerGray, XS.headerGreen] });
     
     let subTotal = 0;
     ingresos.forEach(r => {
@@ -437,24 +533,24 @@ function buildReportSheet(
       const monto = montoIngreso(r);
       subTotal += monto;
       R.push({
-        cells: [toIsoStr(r.fecha), r.placa ?? '', r.tipo_servicio ?? 'Servicio general', estStr, monto],
-        kind: 'data', numCols: [4],
+        cells: [toIsoStr(r.fecha), r.placa ?? '', r.tipo_servicio ?? 'Servicio general', estStr, formatMetodoPago(r.metodo_pago), monto],
+        kind: 'data', numCols: [5],
       });
     });
-    R.push({ cells: ['', '', '', 'TOTAL', +subTotal.toFixed(2)], kind: 'total', totStyle: XS.totRowGreen, numCols: [4] });
+    R.push({ cells: ['', '', '', '', 'TOTAL', +subTotal.toFixed(2)], kind: 'total', totStyle: XS.totRowGreen, numCols: [5] });
     blank();
   }
 
   if (mode === 'all' || mode === 'gastos') {
     R.push({ cells: ['GASTOS'], kind: 'banner', bannerStyle: XS.headerRed });
-    R.push({ cells: ['Fecha', 'Concepto', 'Empleado / Proveedor', 'Categoría', 'Monto (USD)'], kind: 'header', headerStyles: [XS.headerGray, XS.headerRed, XS.headerGray, XS.headerGray, XS.headerRed] });
+    R.push({ cells: ['Fecha', 'Concepto', 'Empleado / Proveedor', 'Categoría', 'Método', 'Monto (USD)'], kind: 'header', headerStyles: [XS.headerGray, XS.headerRed, XS.headerGray, XS.headerGray, XS.headerGray, XS.headerRed] });
     gastos.forEach(g => R.push({
-      cells: [toIsoStr(g.fecha), g.concepto, nombreEmp(g.id_empleado), g.id_empleado > 0 ? 'Pago empleado' : 'Gasto general', +Number(g.monto).toFixed(2)],
-      kind: 'data', numCols: [4],
+      cells: [toIsoStr(g.fecha), g.concepto, nombreEmp(g.id_empleado), g.id_empleado > 0 ? 'Pago empleado' : 'Gasto general', formatMetodoPago(g.metodo_pago), +Number(g.monto).toFixed(2)],
+      kind: 'data', numCols: [5],
     }));
-    R.push({ cells: ['', '', '', 'TOTAL GASTOS', +totalGas.toFixed(2)], kind: 'total', totStyle: XS.totRowRed, numCols: [4] });
-    R.push({ cells: ['', '', '', 'Empleados', +gasEmpl.toFixed(2)], kind: 'data', numCols: [4] });
-    R.push({ cells: ['', '', '', 'Generales', +gasGen.toFixed(2)], kind: 'data', numCols: [4] });
+    R.push({ cells: ['', '', '', '', 'TOTAL GASTOS', +totalGas.toFixed(2)], kind: 'total', totStyle: XS.totRowRed, numCols: [5] });
+    R.push({ cells: ['', '', '', '', 'Empleados', +gasEmpl.toFixed(2)], kind: 'data', numCols: [5] });
+    R.push({ cells: ['', '', '', '', 'Generales', +gasGen.toFixed(2)], kind: 'data', numCols: [5] });
     blank();
   }
 
@@ -562,9 +658,10 @@ async function exportarExcel(
 
 /* ─── Label del filtro activo ─── */
 function filtroLabel(tipo: FiltroTipo, fecha: string, mes: number, anio: number): string {
+  const safeFecha = /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? fecha : localDay(new Date());
   switch (tipo) {
-    case 'dia':    return new Date(fecha + 'T12:00:00').toLocaleDateString('es-EC', { weekday:'long', day:'2-digit', month:'long', year:'numeric' });
-    case 'semana': return `Semana del ${weekLabel(fecha)}`;
+    case 'dia':    return new Date(safeFecha + 'T12:00:00').toLocaleDateString('es-EC', { weekday:'long', day:'2-digit', month:'long', year:'numeric' });
+    case 'semana': return `Semana del ${weekLabel(safeFecha)}`;
     case 'mes':    return `${MES_LABELS[mes-1]} ${anio}`;
     case 'anio':   return `Año ${anio}`;
     case 'todo':   return 'Todos los registros';
@@ -586,6 +683,7 @@ export default function ContabilidadPage() {
   const [proveedores, setProveedores] = useState<Map<string, ProveedorContacto>>(new Map());
   const [detallesDirectos, setDetallesDirectos] = useState<Map<number, DetalleFila[]>>(new Map());
   const [loading,       setLoading]       = useState(true);
+  const [loadError,     setLoadError]     = useState('');
   const [exportLoading,  setExportLoading]  = useState(false);
   const [desglose, setDesglose] = useState<{ mano: number; rep: number } | null>(null);
   const [desgloseLoading, setDesgloseLoading] = useState(false);
@@ -608,17 +706,34 @@ export default function ContabilidadPage() {
   const cierreActivoRef = useRef(false);
   const [modalGasto,    setModalGasto]    = useState(false);
   const [savingGasto,   setSavingGasto]   = useState(false);
+  const [deletingGastoId, setDeletingGastoId] = useState<number | null>(null);
   const [vistaContab,   setVistaContab]   = useState<'finanzas' | 'caja'>('finanzas');
+  const [mobileTab,     setMobileTab]     = useState<'resumen' | 'movimientos' | 'caja' | 'analisis'>('resumen');
   const [masAccionesOpen, setMasAccionesOpen] = useState(false);
+
+  const selectMobileTab = (tab: 'resumen' | 'movimientos' | 'caja' | 'analisis') => {
+    setMobileTab(tab);
+    setVistaContab(tab === 'caja' ? 'caja' : 'finanzas');
+  };
+
+  const selectVistaContab = (vista: 'finanzas' | 'caja') => {
+    setVistaContab(vista);
+    if (vista === 'caja') {
+      setMobileTab('caja');
+    } else {
+      setMobileTab(prev => (prev === 'caja' ? 'resumen' : prev));
+    }
+  };
   const masAccionesRef = useRef<HTMLDivElement>(null);
   const masAccionesBtnRef = useRef<HTMLButtonElement>(null);
   const [categoriasApi, setCategoriasApi] = useState<CategoriaMovimientoAPI[]>([]);
   const [categoriaFiltro, setCategoriaFiltro] = useState<string>('TODAS');
+  const [metodoFiltro, setMetodoFiltro] = useState<string>('TODOS');
 
   const hoy  = new Date();
   const anioActual = hoy.getFullYear();
   const mesActual  = hoy.getMonth() + 1;
-  const hoyStr     = hoy.toISOString().slice(0, 10);
+  const hoyStr     = localDay(hoy);
 
   const [filtroTipo, setFiltroTipo] = useState<FiltroTipo>('mes');
   const [filtroFecha, setFiltroFecha] = useState(hoyStr);
@@ -629,6 +744,7 @@ export default function ContabilidadPage() {
     concepto:    'Compra inventario',
     fecha:       hoyStr,
     monto:       '',
+    metodo_pago: 'EFECTIVO',
     notas:       '',
     empleadoId:  0,
     empSearch:   '',
@@ -636,6 +752,7 @@ export default function ContabilidadPage() {
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const [rRes, gRes, uRes, pRes, fRes, provRes, catRes] = await Promise.all([
         registrosApi.list(),
@@ -646,7 +763,16 @@ export default function ContabilidadPage() {
         proveedorContactosApi.list(),
         finanzasApi.categorias('EGRESO').catch(() => ({ data: [] as CategoriaMovimientoAPI[] })),
       ]);
-      setCategoriasApi(Array.isArray(catRes.data) ? catRes.data : []);
+      const cats = Array.isArray(catRes.data) ? catRes.data : [];
+      setCategoriasApi(cats);
+      if (cats.length > 0) {
+        const nombresCat = cats.map(c => c.nombre);
+        setForm(prev => (
+          nombresCat.includes(prev.concepto)
+            ? prev
+            : { ...prev, concepto: nombresCat[0], empleadoId: 0, empSearch: '' }
+        ));
+      }
       const allRegistros: RegistroDetalle[] = Array.isArray(rRes.data) ? rRes.data : [];
       const allFacturas: Factura[] = Array.isArray(fRes.data) ? fRes.data : [];
       const directas = allFacturas.filter(f => !allRegistros.some(r => r.id_factura === f.id_factura));
@@ -673,8 +799,9 @@ export default function ContabilidadPage() {
       setProductos(Array.isArray(pRes.data) ? pRes.data : []);
       setProveedores(new Map((Array.isArray(provRes.data) ? provRes.data : []).map((p: ProveedorContacto) => [p.codigo, p])));
       setDetallesDirectos(directDetailsMap);
-    } catch { /* silencioso */ }
-    finally { setLoading(false); }
+    } catch (err) {
+      setLoadError(getErrorMsg(err) || 'No se pudieron cargar los datos financieros. Revisa tu conexión e intenta nuevamente.');
+    } finally { setLoading(false); }
   }, [isAdmin, user?.id_usuario]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
@@ -791,12 +918,22 @@ export default function ContabilidadPage() {
     () => (categoriasApi.length ? categoriasApi.map(c => c.nombre) : CONCEPTOS_GASTO),
     [categoriasApi],
   );
+  const categoriasFiltroOpciones = useMemo(() => {
+    const set = new Set<string>(['Servicio de taller', 'Venta mostrador', ...conceptosDisponibles]);
+    gastos.forEach(g => {
+      const cat = (g.categoria || g.concepto || '').trim();
+      if (cat) set.add(cat);
+    });
+    if (categoriaFiltro !== 'TODAS') set.add(categoriaFiltro);
+    return Array.from(set);
+  }, [conceptosDisponibles, gastos, categoriaFiltro]);
   const CONCEPTOS_EMPLEADO = useMemo(() => {
     const emp = categoriasApi.filter(c => c.es_personal).map(c => c.nombre);
     return emp.length ? emp : ['Sueldo', 'Bono', 'Comisión', 'Anticipo'];
   }, [categoriasApi]);
 
   const handleGuardarGasto = async () => {
+    if (savingGasto) return;
     const monto = parseFloat(form.monto);
     if (isNaN(monto) || monto <= 0) { toast.error('Ingresa un monto válido'); return; }
     const necesitaEmpleado = CONCEPTOS_EMPLEADO.includes(form.concepto);
@@ -810,44 +947,91 @@ export default function ContabilidadPage() {
         concepto: form.concepto,
         categoria: form.concepto,
         monto,
+        metodo_pago: form.metodo_pago,
         notas: form.notas || undefined,
       });
       toast.success('Gasto registrado');
       setModalGasto(false);
-      setForm({ concepto: conceptosDisponibles[0] ?? 'Compra inventario', fecha: hoyStr, monto: '', notas: '', empleadoId: 0, empSearch: '' });
+      setForm({ concepto: conceptosDisponibles[0] ?? 'Compra inventario', fecha: hoyStr, monto: '', metodo_pago: 'EFECTIVO', notas: '', empleadoId: 0, empSearch: '' });
       fetchData();
     } catch (err) { toast.error(getErrorMsg(err)); }
     finally { setSavingGasto(false); }
   };
 
   const handleEliminarGasto = async (id: number) => {
+    if (deletingGastoId !== null) return;
     if (!window.confirm('¿Eliminar este gasto?')) return;
+    setDeletingGastoId(id);
     try {
       await pagosEmpleadoApi.remove(id);
       setGastos(prev => prev.filter(g => g.id_pago !== id));
       toast.success('Gasto eliminado');
     } catch (err) { toast.error(getErrorMsg(err)); }
+    finally { setDeletingGastoId(null); }
   };
 
-  const movimientos = useMemo(() => {
-    const ing = filtrar(cobrosDeOrdenes(registros))
-      .map(r => ({ tipo:'ingreso' as const, categoria: 'Servicio de taller', fecha:toIsoStr(r.fecha), desc:`Servicio · ${r.placa}`, monto:r.costo_total??0, id:r.id_registro }));
+  const movimientos = useMemo<MovimientoRow[]>(() => {
+    const ing: MovimientoRow[] = filtrar(cobrosDeOrdenes(registros))
+      .map(r => {
+        const metodoRaw = normalizeMetodoPago(r.metodo_pago);
+        const clienteNombre = (r.nombre_cliente || '').trim();
+        return {
+          tipo: 'ingreso',
+          categoria: 'Servicio de taller',
+          fecha: typeof r.fecha === 'string' && r.fecha ? r.fecha : toIsoStr(r.fecha),
+          desc: `Servicio · ${r.placa}`,
+          cliente: clienteNombre || undefined,
+          monto: r.costo_total ?? 0,
+          id: r.id_registro,
+          ordenTie: r.id_pago_orden ?? r.id_registro,
+          metodoRaw,
+          metodo: formatMetodoPago(r.metodo_pago),
+        };
+      });
     
     const facturasDirectas = filtrar(facturas.filter(f => f.origen_venta === 'INVENTARIO' && !registros.some(r => r.id_factura === f.id_factura))
       .map(f => ({ ...f, fecha: f.fecha_emision || f.fecha })));
-    const ingDir = facturasDirectas.map(f => {
+    const ingDir: MovimientoRow[] = facturasDirectas.map(f => {
       const info = ventaDirectaInfo(f.id_factura, detallesDirectos.get(f.id_factura), productos, proveedores);
-      return { tipo:'ingreso' as const, categoria: 'Venta mostrador', fecha:toIsoStr(f.fecha_emision || f.fecha), desc:info.resumen, monto:f.costo_total??0, id: -f.id_factura };
+      const metodoRaw = normalizeMetodoPago(f.metodo_pago);
+      return {
+        tipo: 'ingreso',
+        categoria: 'Venta mostrador',
+        fecha: String(f.fecha_emision || f.fecha || ''),
+        desc: info.resumen,
+        monto: f.costo_total ?? 0,
+        id: -f.id_factura,
+        ordenTie: f.id_factura,
+        metodoRaw,
+        metodo: formatMetodoPago(f.metodo_pago),
+      };
     });
     
-    const gas = filtrar(gastos)
-      .map(g => ({ tipo:'gasto' as const, categoria: g.categoria || g.concepto, fecha:toIsoStr(g.fecha), desc:`${g.concepto} — ${nombreEmpleado(g.id_empleado)}`, monto:Number(g.monto), id:g.id_pago, id_pago:g.id_pago }));
+    const gas: MovimientoRow[] = filtrar(gastos)
+      .map(g => {
+        const metodoRaw = normalizeMetodoPago(g.metodo_pago);
+        const fechaGasto =
+          g.fecha_registro && toIsoStr(g.fecha_registro) === toIsoStr(g.fecha)
+            ? g.fecha_registro
+            : toIsoStr(g.fecha);
+        return {
+          tipo: 'gasto',
+          categoria: g.categoria || g.concepto,
+          fecha: fechaGasto,
+          desc: `${g.concepto} — ${nombreEmpleado(g.id_empleado)}`,
+          monto: Number(g.monto),
+          id: g.id_pago,
+          ordenTie: g.id_pago,
+          id_pago: g.id_pago,
+          metodoRaw,
+          metodo: formatMetodoPago(g.metodo_pago),
+        };
+      });
     return [...ing, ...ingDir, ...gas]
-      .filter(m => categoriaFiltro === 'TODAS' || m.categoria === categoriaFiltro)
-      .sort((a,b) => b.fecha.localeCompare(a.fecha))
-      .slice(0, 40);
+      .filter(m => (categoriaFiltro === 'TODAS' || m.categoria === categoriaFiltro) && (metodoFiltro === 'TODOS' || m.metodoRaw === metodoFiltro))
+      .sort(compararMovimientosCronologicoDesc);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [registros, facturas, gastos, empleados, productos, proveedores, detallesDirectos, filtrar, categoriaFiltro]);
+  }, [registros, facturas, gastos, empleados, productos, proveedores, detallesDirectos, filtrar, categoriaFiltro, metodoFiltro]);
 
   /* ── KPIs de negocio ampliados ── */
   const serviciosPeriodo = useMemo(
@@ -929,8 +1113,9 @@ export default function ContabilidadPage() {
     } catch (err) { setCierre(null); toast.error(getErrorMsg(err)); } finally { setCierreLoading(false); }
   }, [filtrar, registros, facturas, productos, filtroTipo, filtroFecha, filtroMes, filtroAnio, toast]);
 
-  /* Recalcular el cierre automáticamente al cambiar el filtro (si ya estaba activo). */
+  /* Recalcular el cierre automáticamente al cambiar el filtro (si ya estaba activo) y limpiar desglose previo. */
   useEffect(() => {
+    setDesglose(null);
     if (cierreActivoRef.current) calcularCierre();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filtroTipo, filtroFecha, filtroMes, filtroAnio]);
@@ -966,24 +1151,39 @@ export default function ContabilidadPage() {
     { key:'todo',   label:'Todo'   },
   ];
 
-  const yearsOpts = [anioActual-2, anioActual-1, anioActual, anioActual+1].filter(y => y <= anioActual+1);
+  const yearsOpts = useMemo(() => {
+    const set = new Set<number>([anioActual - 2, anioActual - 1, anioActual, anioActual + 1]);
+    registros.forEach(r => {
+      const y = Number(toIsoStr(r.fecha).slice(0, 4));
+      if (y >= 2000) set.add(y);
+    });
+    facturas.forEach(f => {
+      const y = Number(toIsoStr(f.fecha_emision || f.fecha).slice(0, 4));
+      if (y >= 2000) set.add(y);
+    });
+    gastos.forEach(g => {
+      const y = Number(toIsoStr(g.fecha).slice(0, 4));
+      if (y >= 2000) set.add(y);
+    });
+    return Array.from(set).sort((a, b) => a - b);
+  }, [anioActual, registros, facturas, gastos]);
 
   const handleImprimirPdf = () => {
     const w = window.open('', '_blank', 'width=900,height=760');
     if (!w) { toast.error('Activa las ventanas emergentes para imprimir el reporte PDF'); return; }
     const labelPeriodo = filtroLabel(filtroTipo, filtroFecha, filtroMes, filtroAnio);
     const rowsHtml = movimientos.map(m =>
-      `<tr><td>${escapeHtml(fmtDate(m.fecha))}</td><td>${escapeHtml(m.categoria)}</td><td>${escapeHtml(m.desc)}</td><td style="text-align:right;font-weight:700;color:${m.tipo === 'ingreso' ? '#059669' : '#dc2626'}">${m.tipo === 'ingreso' ? '+' : '-'}${escapeHtml(fmtMoney(m.monto))}</td></tr>`
+      `<tr><td>${escapeHtml(fmtDateTime(m.fecha))}</td><td>${escapeHtml(m.categoria)}</td><td>${escapeHtml(m.desc)}${m.cliente ? ` <span style="color:#64748b;font-size:11px">(${escapeHtml(m.cliente)})</span>` : ''}</td><td>${escapeHtml(m.metodo)}</td><td style="text-align:right;font-weight:700;color:${m.tipo === 'ingreso' ? '#059669' : '#dc2626'}">${m.tipo === 'ingreso' ? '+' : '-'}${escapeHtml(fmtMoney(m.monto))}</td></tr>`
     ).join('');
-    w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Reporte Financiero OpenMotors — ${escapeHtml(labelPeriodo)}</title><style>body{font-family:Arial,sans-serif;padding:28px;color:#0f172a}h1{margin:0;font-size:22px}.sub{color:#64748b;margin:4px 0 18px}.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:20px}.kpi{padding:12px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc}.kpi small{display:block;color:#64748b;font-size:11px;text-transform:uppercase}.kpi b{font-size:18px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:left}th{background:#f1f5f9;font-size:11px;text-transform:uppercase}</style></head><body><h1>OpenMotors — Reporte Financiero</h1><p class="sub">Período: ${escapeHtml(labelPeriodo)} · Emitido: ${escapeHtml(fmtDate(hoyStr))}</p><div class="kpis"><div class="kpi"><small>Ingresos totales</small><b>${escapeHtml(fmtMoney(ingresosPeriodo))}</b></div><div class="kpi"><small>Gastos totales</small><b>${escapeHtml(fmtMoney(totalGastos))}</b></div><div class="kpi"><small>Balance neto</small><b>${escapeHtml(fmtMoney(balance))}</b></div></div><table><thead><tr><th>Fecha</th><th>Categoría</th><th>Descripción</th><th style="text-align:right">Monto</th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="4">Sin movimientos en el período</td></tr>'}</tbody></table></body></html>`);
+    w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Reporte Financiero OpenMotors — ${escapeHtml(labelPeriodo)}</title><style>body{font-family:Arial,sans-serif;padding:28px;color:#0f172a}h1{margin:0;font-size:22px}.sub{color:#64748b;margin:4px 0 18px}.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:20px}.kpi{padding:12px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc}.kpi small{display:block;color:#64748b;font-size:11px;text-transform:uppercase}.kpi b{font-size:18px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:left}th{background:#f1f5f9;font-size:11px;text-transform:uppercase}</style></head><body><h1>OpenMotors — Reporte Financiero</h1><p class="sub">Período: ${escapeHtml(labelPeriodo)} · Emitido: ${escapeHtml(fmtDate(hoyStr))}</p><div class="kpis"><div class="kpi"><small>Ingresos totales</small><b>${escapeHtml(fmtMoney(ingresosPeriodo))}</b></div><div class="kpi"><small>Gastos totales</small><b>${escapeHtml(fmtMoney(totalGastos))}</b></div><div class="kpi"><small>Balance neto</small><b>${escapeHtml(fmtMoney(balance))}</b></div></div><table><thead><tr><th>Fecha</th><th>Categoría</th><th>Descripción</th><th>Método</th><th style="text-align:right">Monto</th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="5">Sin movimientos en el período</td></tr>'}</tbody></table></body></html>`);
     w.document.close(); w.focus(); setTimeout(() => w.print(), 400);
   };
 
   const handleExportarExcel = async () => {
+    if (exportLoading) return;
     const ordered = filtrar(cobrosDeOrdenes(registros));
     const facturasDirectas = filtrar(facturas.filter(f => f.origen_venta === 'INVENTARIO' && !registros.some(r => r.id_factura === f.id_factura)).map(f => ({ ...f, fecha: f.fecha_emision || f.fecha })));
     setExportLoading(true);
-    let detallesMap: Map<number, DetalleFila[]> | undefined;
     try {
       const results = await Promise.allSettled([
         ...ordered.map(r => r.id_factura
@@ -995,68 +1195,102 @@ export default function ContabilidadPage() {
       if (results.some(res => res.status === 'rejected')) {
         throw new Error('No se pudieron cargar todos los detalles del reporte. Intenta de nuevo.');
       }
-      detallesMap = new Map(
+      const detallesMap = new Map<number, DetalleFila[]>(
         results.flatMap(res => res.status === 'fulfilled' ? [[res.value.id, res.value.d]] : [])
       );
-    } catch (err) { toast.error(getErrorMsg(err)); setExportLoading(false); return; }
 
-    const mockRegistros = facturasDirectas.map(f => {
-      const info = ventaDirectaInfo(f.id_factura, detallesMap?.get(-f.id_factura), productos, proveedores);
-      return {
-        id_registro: -f.id_factura,
-        id_cliente: 0,
-        id_vehiculo: 0,
-        id_encargado: 0,
-        id_factura: f.id_factura,
-        fecha: f.fecha,
-        estado: 3,
-        estado_pago: 'PAGADO' as const,
-        monto_pagado: f.costo_total,
-        tipo: 0,
-        observaciones: info.detalle,
-        kilometraje: 0,
-        nivel_gasolina: '',
-        costo_total: f.costo_total,
-        placa: 'Venta directa',
-        tipo_servicio: info.detalle,
-        nombre_cliente: f.cliente_nombre || 'Consumidor final',
-        marca_vehiculo: 'OpenMotors',
-        modelo_vehiculo: 'Inventario',
-        ruta_imagen_vehiculo: null,
-        descripcion: info.detalle
-      } as RegistroDetalle;
-    });
+      const mockRegistros = facturasDirectas.map(f => {
+        const info = ventaDirectaInfo(f.id_factura, detallesMap.get(-f.id_factura), productos, proveedores);
+        return {
+          id_registro: -f.id_factura,
+          id_cliente: 0,
+          id_vehiculo: 0,
+          id_encargado: 0,
+          id_factura: f.id_factura,
+          fecha: f.fecha,
+          estado: 3,
+          estado_pago: 'PAGADO' as const,
+          monto_pagado: f.costo_total,
+          tipo: 0,
+          observaciones: info.detalle,
+          kilometraje: 0,
+          nivel_gasolina: '',
+          costo_total: f.costo_total,
+          placa: 'Venta directa',
+          tipo_servicio: info.detalle,
+          nombre_cliente: f.cliente_nombre || 'Consumidor final',
+          marca_vehiculo: 'OpenMotors',
+          modelo_vehiculo: 'Inventario',
+          ruta_imagen_vehiculo: null,
+          descripcion: info.detalle,
+          metodo_pago: f.metodo_pago ?? undefined,
+        } as RegistroDetalle;
+      });
 
-    await exportarExcel([...filtrar(registros), ...mockRegistros], filtrar(gastos), empleados,
-      filtroLabel(filtroTipo, filtroFecha, filtroMes, filtroAnio), detallesMap, productos, proveedores,
-      filtroTipo, filtroAnio, filtroFecha, [...filtrar(cobrosDeOrdenes(registros)), ...mockRegistros]);
-    setExportLoading(false);
+      const ordenTieCobro = (r: RegistroDetalle) =>
+        (r as RegistroDetalle & { id_pago_orden?: number }).id_pago_orden ?? r.id_registro;
+      const cobradosOrdenados = [...filtrar(cobrosDeOrdenes(registros)), ...mockRegistros].sort((a, b) =>
+        compararMovimientosCronologicoDesc(
+          { fecha: a.fecha, id: a.id_registro, ordenTie: ordenTieCobro(a) },
+          { fecha: b.fecha, id: b.id_registro, ordenTie: ordenTieCobro(b) },
+        ),
+      );
+      await exportarExcel([...filtrar(registros), ...mockRegistros], filtrar(gastos), empleados,
+        filtroLabel(filtroTipo, filtroFecha, filtroMes, filtroAnio), detallesMap, productos, proveedores,
+        filtroTipo, filtroAnio, filtroFecha, cobradosOrdenados);
+    } catch (err) {
+      toast.error(getErrorMsg(err));
+    } finally {
+      setExportLoading(false);
+    }
   };
 
   return (
     <div ref={pageRef} className="space-y-7 pb-10">
 
       {/* ─── Encabezado + Filtros ─── */}
-      <div className="header-enter flex flex-col gap-4">
+      <div className={`header-enter relative flex flex-col gap-4 ${masAccionesOpen ? 'z-30' : 'z-10'}`}>
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
           <div>
             <p className="text-[10px] tracking-[0.3em] text-gm-red font-black uppercase mb-1">Taller · Finanzas</p>
-            <h1 className="text-3xl font-black dark:text-white text-slate-900">Finanzas y reportes</h1>
-            <p className="dark:text-white/40 text-slate-600 text-sm mt-1">Ingresos, gastos, caja diaria y reportes para descargar o imprimir</p>
+            <h1 className="text-2xl sm:text-3xl font-black dark:text-white text-slate-900">Finanzas y reportes</h1>
+            <p className="hidden sm:block text-[var(--om-muted)] text-sm mt-1">Ingresos, gastos, caja diaria y reportes para descargar o imprimir</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <div className="flex w-full sm:w-auto rounded-xl overflow-hidden border border-slate-200 dark:border-white/10">
+            <div className="tab-nav w-full overflow-x-auto no-scrollbar md:hidden" role="tablist" aria-label="Vistas de finanzas">
+              {(
+                [
+                  { key: 'resumen', label: 'Resumen' },
+                  { key: 'movimientos', label: 'Movimientos' },
+                  { key: 'caja', label: 'Caja' },
+                  { key: 'analisis', label: 'Análisis' },
+                ] as const
+              ).map(({ key, label }) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={mobileTab === key}
+                  onClick={() => selectMobileTab(key)}
+                  className={`tab-btn min-h-[44px] flex-1 px-1.5 text-[11px] sm:text-xs whitespace-nowrap ${mobileTab === key ? 'active' : ''}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="hidden md:flex w-auto rounded-xl overflow-hidden border border-slate-200 dark:border-white/10">
               <button
                 type="button"
-                onClick={() => setVistaContab('finanzas')}
-                className={`flex-1 sm:flex-none min-h-[44px] sm:min-h-[36px] px-3 py-2 text-xs font-bold ${vistaContab === 'finanzas' ? 'bg-gm-red text-white' : 'opacity-65'}`}
+                onClick={() => selectVistaContab('finanzas')}
+                className={`flex-none min-h-[36px] px-3 py-2 text-xs font-bold transition-colors ${vistaContab === 'finanzas' ? 'bg-gm-red text-white' : 'text-[var(--om-muted)] bg-[var(--om-surface)]'}`}
               >
                 Resumen financiero
               </button>
               <button
                 type="button"
-                onClick={() => setVistaContab('caja')}
-                className={`flex-1 sm:flex-none min-h-[44px] sm:min-h-[36px] px-3 py-2 text-xs font-bold ${vistaContab === 'caja' ? 'bg-gm-red text-white' : 'opacity-65'}`}
+                onClick={() => selectVistaContab('caja')}
+                className={`flex-none min-h-[36px] px-3 py-2 text-xs font-bold transition-colors ${vistaContab === 'caja' ? 'bg-gm-red text-white' : 'text-[var(--om-muted)] bg-[var(--om-surface)]'}`}
               >
                 Caja y efectivo
               </button>
@@ -1078,7 +1312,7 @@ export default function ContabilidadPage() {
                     onClick={handleExportarExcel}
                     className="flex items-center gap-1.5 text-[11px] font-bold px-3 py-2 rounded-xl transition-all"
                     style={{ background: exportLoading ? 'rgba(16,185,129,0.04)' : 'rgba(16,185,129,0.1)',
-                             color: 'var(--om-success)',
+                             color: isDark ? '#34D399' : '#047857',
                              border:'1px solid rgba(16,185,129,0.2)', cursor: exportLoading ? 'wait' : 'pointer' }}
                     title="Exportar a Excel con desglose mano de obra vs repuestos"
                   >
@@ -1086,12 +1320,21 @@ export default function ContabilidadPage() {
                   </button>
                 </div>
 
-                <div className="relative sm:hidden" ref={masAccionesRef}>
+                <Button
+                  icon={<Plus size={14}/>}
+                  onClick={() => setModalGasto(true)}
+                  className="flex-1 sm:flex-none min-h-[44px] order-1 sm:order-none"
+                >
+                  Registrar gasto
+                </Button>
+
+                <div className="relative sm:hidden order-2" ref={masAccionesRef}>
                   <Button
                     ref={masAccionesBtnRef}
                     type="button"
                     variant="secondary"
                     size="sm"
+                    className="min-h-[44px]"
                     icon={<MoreVertical size={15} />}
                     aria-haspopup="menu"
                     aria-expanded={masAccionesOpen}
@@ -1102,7 +1345,7 @@ export default function ContabilidadPage() {
                   {masAccionesOpen && (
                     <div
                       role="menu"
-                      className="absolute left-0 top-full mt-2 w-52 max-w-[calc(100vw-2rem)] rounded-xl bg-white dark:bg-[#161B24] border border-slate-200 dark:border-white/10 shadow-modal py-1.5 z-40"
+                      className="absolute right-0 top-full mt-2 w-52 max-w-[calc(100vw-2rem)] rounded-xl bg-white dark:bg-[#161B24] border border-slate-200 dark:border-white/10 shadow-modal py-1.5 z-40"
                     >
                       <button
                         type="button"
@@ -1126,10 +1369,6 @@ export default function ContabilidadPage() {
                     </div>
                   )}
                 </div>
-
-                <Button icon={<Plus size={14}/>} onClick={() => setModalGasto(true)} className="flex-1 sm:flex-none">
-                  Registrar gasto
-                </Button>
               </>
             )}
           </div>
@@ -1138,14 +1377,15 @@ export default function ContabilidadPage() {
         {vistaContab === 'finanzas' && (
         <div className="flex flex-wrap items-center gap-3">
           {/* Tabs de tipo */}
-          <div className="flex flex-wrap w-full sm:w-auto rounded-xl overflow-hidden"
+          <div className="grid grid-cols-5 sm:inline-flex w-full sm:w-auto rounded-xl overflow-hidden"
                style={{ border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : '#E4E7EC'}` }}>
             {FILTROS.map(({ key, label }) => (
               <button
                 key={key}
                 type="button"
+                aria-pressed={filtroTipo === key}
                 onClick={() => setFiltroTipo(key)}
-                className="flex-1 sm:flex-none min-h-[44px] px-3 py-2 text-xs sm:text-sm font-semibold transition-colors"
+                className="min-h-[44px] px-1.5 sm:px-3 py-2 text-xs sm:text-sm font-semibold transition-colors text-center"
                 style={{
                   background: filtroTipo === key
                     ? isDark ? 'rgba(225,20,40,0.18)' : 'rgba(225,20,40,0.12)'
@@ -1162,34 +1402,34 @@ export default function ContabilidadPage() {
 
           {/* Selector de fecha específica (día / semana) */}
           {(filtroTipo === 'dia' || filtroTipo === 'semana') && (
-            <div className="flex items-center gap-2">
-              <Calendar size={14} className="dark:text-white/30 text-slate-900/30 shrink-0" />
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <Calendar size={14} className="text-[var(--om-muted)] shrink-0" />
               <input
                 type="date"
                 value={filtroFecha}
-                onChange={e => setFiltroFecha(e.target.value)}
-                className="gm-select-d text-sm sm:h-9 sm:min-h-[36px] px-2.5"
+                onChange={e => setFiltroFecha(e.target.value || hoyStr)}
+                className="gm-select-d text-sm min-h-[44px] sm:h-9 sm:min-h-[36px] px-2.5 flex-1 sm:flex-none"
               />
               {filtroTipo === 'semana' && (
-                <span className="text-[11px] dark:text-white/40 text-slate-900/40 font-semibold">{weekLabel(filtroFecha)}</span>
+                <span className="text-[11px] text-[var(--om-muted)] font-semibold shrink-0">{weekLabel(filtroFecha)}</span>
               )}
             </div>
           )}
 
           {/* Selector mes + año */}
           {filtroTipo === 'mes' && (
-            <div className="flex items-center gap-2">
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
               <select
                 value={filtroMes}
                 onChange={e => setFiltroMes(Number(e.target.value))}
-                className="gm-select-d text-sm sm:h-9 sm:min-h-[36px] min-w-[110px]"
+                className="gm-select-d text-sm min-h-[44px] sm:h-9 sm:min-h-[36px] w-full sm:min-w-[110px] sm:w-auto"
               >
                 {MES_LABELS.map((m, i) => <option key={i} value={i+1}>{m}</option>)}
               </select>
               <select
                 value={filtroAnio}
                 onChange={e => setFiltroAnio(Number(e.target.value))}
-                className="gm-select-d text-sm sm:h-9 sm:min-h-[36px] w-24"
+                className="gm-select-d text-sm min-h-[44px] sm:h-9 sm:min-h-[36px] w-full sm:w-24"
               >
                 {yearsOpts.map(y => <option key={y} value={y}>{y}</option>)}
               </select>
@@ -1201,7 +1441,7 @@ export default function ContabilidadPage() {
             <select
               value={filtroAnio}
               onChange={e => setFiltroAnio(Number(e.target.value))}
-              className="gm-select-d text-sm sm:h-9 sm:min-h-[36px] w-24"
+              className="gm-select-d text-sm min-h-[44px] sm:h-9 sm:min-h-[36px] w-full sm:w-24"
             >
               {yearsOpts.map(y => <option key={y} value={y}>{y}</option>)}
             </select>
@@ -1209,7 +1449,7 @@ export default function ContabilidadPage() {
 
           {/* Label del filtro activo */}
           <span
-            className="text-[11px] font-semibold px-3 py-1.5 rounded-lg"
+            className={`${filtroTipo === 'semana' ? 'inline-flex' : 'hidden sm:inline-flex'} text-[11px] font-semibold px-3 py-1.5 rounded-lg`}
             style={{
               background: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)',
               color:      'var(--om-muted)',
@@ -1222,32 +1462,105 @@ export default function ContabilidadPage() {
         )}
       </div>
 
-      {vistaContab === 'caja' ? <CajaPanel /> : (
-        <>
-
-      {/* ─── KPI cards ─── */}
-      {loading ? (
-        <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-          {[1,2,3,4].map(i => <div key={i} className="gm-card-d rounded-2xl p-6 h-28 skeleton-d"/>)}
-        </div>
+      {vistaContab === 'caja' ? <CajaPanel /> : !loading && loadError && registros.length === 0 && facturas.length === 0 && gastos.length === 0 ? (
+        <StateBlock
+          kind="error"
+          icon={AlertTriangle}
+          title="No pudimos cargar finanzas"
+          description={loadError}
+          actionLabel="Reintentar"
+          onAction={() => void fetchData()}
+        />
       ) : (
-        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
-          {KPIs.map(({ label, value, sub, icon: Icon, color, bg, border }) => (
-            <div key={label} className="rounded-2xl p-4 sm:p-5 flex flex-col gap-3 min-w-0"
-                 style={{ background:bg, border:`1px solid ${border}` }}>
-              <div className="flex items-center justify-between gap-2 min-w-0">
-                <p className="text-[10px] tracking-[0.2em] uppercase font-black dark:text-white/35 text-slate-900/35 truncate">{label}</p>
-                <Icon size={16} className="shrink-0" style={{ color }}/>
-              </div>
-              <p className="text-lg sm:text-2xl font-black tabular-nums min-w-0 break-words" style={{ color }}>{value}</p>
-              <p className="text-[11px] dark:text-white/30 text-slate-900/30 break-words">{sub}</p>
-            </div>
-          ))}
+        <>
+      {loadError && (
+        <div role="alert" className="rounded-xl border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-500/10 p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertTriangle size={17} className="text-[#C81E2B] dark:text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
+            <p className="text-xs font-medium text-slate-800 dark:text-slate-200">{loadError}</p>
+          </div>
+          <Button type="button" variant="secondary" size="sm" onClick={() => void fetchData()}>
+            Reintentar
+          </Button>
         </div>
       )}
 
+      {/* ─── KPI cards + Accesos rápidos móviles (Resumen) ─── */}
+      <div className={mobileTab === 'resumen' ? 'space-y-4' : 'hidden md:block'}>
+        {loading ? (
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+            {[1,2,3,4].map(i => <div key={i} className="gm-card-d rounded-2xl p-6 h-28 skeleton-d"/>)}
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+            {KPIs.map(({ label, value, sub, icon: Icon, color, bg, border }) => (
+              <div key={label} className="rounded-2xl p-4 sm:p-5 flex flex-col gap-3 min-w-0"
+                   style={{ background:bg, border:`1px solid ${border}` }}>
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <p className="text-[10px] tracking-[0.2em] uppercase font-black text-[var(--om-muted)] truncate">{label}</p>
+                  <Icon size={16} className="shrink-0" style={{ color }}/>
+                </div>
+                <p className="text-lg sm:text-2xl font-black tabular-nums min-w-0 break-words" style={{ color }}>{value}</p>
+                <p className="text-[11px] text-[var(--om-muted)] break-words">{sub}</p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="md:hidden space-y-3">
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => selectMobileTab('movimientos')}
+              className="min-h-[44px] px-3 py-2 rounded-xl border border-[var(--om-border)] bg-[var(--om-surface)] text-xs font-bold text-[var(--om-ink)] flex items-center justify-center hover:bg-[var(--om-surface-hover)] transition-colors"
+            >
+              Ver movimientos ({movimientos.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => selectMobileTab('analisis')}
+              className="min-h-[44px] px-3 py-2 rounded-xl border border-[var(--om-border)] bg-[var(--om-surface)] text-xs font-bold text-[var(--om-ink)] flex items-center justify-center hover:bg-[var(--om-surface-hover)] transition-colors"
+            >
+              Ver análisis
+            </button>
+          </div>
+
+          <details className="gm-card-d rounded-2xl overflow-hidden">
+            <summary className="min-h-[44px] px-4 py-3 flex items-center justify-between gap-2 cursor-pointer text-xs font-bold text-[var(--om-ink)] select-none list-none">
+              <span>Últimos 5 movimientos</span>
+              <span className="text-[11px] font-semibold text-[var(--om-muted)]">
+                {movimientos.slice(0, 5).length} recientes
+              </span>
+            </summary>
+            <div className="space-y-3 p-3.5 pt-2 border-t border-[var(--om-border)]">
+              {loading ? (
+                [1,2,3].map(i => (
+                  <div key={i} className="rounded-xl p-4 border border-slate-200/80 dark:border-white/10 space-y-2">
+                    <div className="skeleton-d h-3.5 w-24 rounded" />
+                    <div className="skeleton-d h-4 w-48 rounded" />
+                    <div className="skeleton-d h-3.5 w-20 rounded" />
+                  </div>
+                ))
+              ) : movimientos.length === 0 ? (
+                <div className="py-8 text-center flex flex-col items-center gap-2">
+                  <Wallet size={24} className="text-[var(--om-muted)] opacity-40"/>
+                  <p className="text-xs text-[var(--om-muted)]">Sin movimientos para este período</p>
+                </div>
+              ) : movimientos.slice(0, 5).map((m, idx) => (
+                <MovimientoMobileCard
+                  key={`resumen-${m.tipo}-${m.id}-${idx}`}
+                  m={m}
+                  onDelete={handleEliminarGasto}
+                  deleting={deletingGastoId === m.id_pago}
+                />
+              ))}
+            </div>
+          </details>
+        </div>
+      </div>
+
       {/* ─── Desglose Mano de Obra vs Repuestos ─── */}
-      <div className="section-enter rounded-2xl p-5 flex flex-wrap gap-4 items-center"
+      <div className="section-enter rounded-2xl p-5 hidden md:flex flex-wrap gap-4 items-center"
            style={{ background: isDark ? 'rgba(255,255,255,0.025)' : '#F8F9FC',
                     border: `1px solid ${isDark ? 'rgba(255,255,255,0.06)' : '#E4E7EC'}` }}>
         <div className="flex-1 min-w-0">
@@ -1317,16 +1630,16 @@ export default function ContabilidadPage() {
         </button>
       </div>
 
-      {/* ─── CIERRE DE CAJA con márgenes reales ─── */}
-      <div className="section-enter rounded-2xl overflow-hidden"
+      {/* ─── RENTABILIDAD Y MÁRGENES ─── */}
+      <div className={`section-enter rounded-2xl overflow-hidden ${mobileTab === 'analisis' ? 'block' : 'hidden md:block'}`}
            style={{ border: `1px solid ${isDark ? 'rgba(225,20,40,0.15)' : 'rgba(225,20,40,0.2)'}` }}>
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
              style={{ background: isDark ? 'rgba(225,20,40,0.08)' : 'rgba(225,20,40,0.06)' }}>
           <div>
-            <p className="text-[10px] tracking-[0.2em] uppercase font-black text-gm-red">Cierre de caja</p>
+            <p className="text-[10px] tracking-[0.2em] uppercase font-black text-gm-red">Rentabilidad y márgenes</p>
             <p className="text-sm font-bold mt-0.5" style={{ color: isDark ? 'rgba(255,255,255,0.75)' : '#15151B' }}>
-              {cierre ? cierre.label : filtroLabel(filtroTipo, filtroFecha, filtroMes, filtroAnio)}
+              Mano de obra vs Repuestos · {cierre ? cierre.label : filtroLabel(filtroTipo, filtroFecha, filtroMes, filtroAnio)}
             </p>
           </div>
           <button
@@ -1336,11 +1649,13 @@ export default function ContabilidadPage() {
             className="flex items-center gap-1.5 min-h-[44px] text-[11px] font-bold px-4 py-2.5 rounded-xl transition-all"
             style={{
               background: cierreLoading ? 'rgba(225,20,40,0.04)' : 'rgba(225,20,40,0.12)',
-              color: cierreLoading ? 'rgba(225,20,40,0.4)' : '#E11428',
+              color: cierreLoading
+                ? (isDark ? 'rgba(252,165,165,0.5)' : 'rgba(185,28,28,0.5)')
+                : (isDark ? '#FCA5A5' : '#B91C1C'),
               border: '1px solid rgba(225,20,40,0.25)',
               cursor: cierreLoading ? 'wait' : 'pointer',
             }}>
-            <Receipt size={13}/> {cierreLoading ? 'Calculando...' : cierre ? 'Recalcular' : 'Calcular cierre'}
+            <Receipt size={13}/> {cierreLoading ? 'Calculando...' : cierre ? 'Recalcular' : 'Calcular márgenes'}
           </button>
         </div>
 
@@ -1466,7 +1781,7 @@ export default function ContabilidadPage() {
         })() : (
           <div className="px-5 py-8 text-center">
             <p className="text-[11px]" style={{ color: 'var(--om-muted)' }}>
-              Presiona "Calcular cierre" para ver tus márgenes reales por mano de obra y repuestos.
+              Presiona "Calcular márgenes" para ver tus márgenes reales por mano de obra y repuestos.
             </p>
             <p className="text-[10px] mt-1" style={{ color: 'var(--om-muted)' }}>
               Usa el margen de repuestos para saber si estás ganando bien o mal con cada producto.
@@ -1476,7 +1791,7 @@ export default function ContabilidadPage() {
       </div>
 
       {/* ─── Gráfico de negocio profesional ─── */}
-      <div className="section-enter gm-card-d rounded-2xl p-6">
+      <div className={`section-enter gm-card-d rounded-2xl p-4 sm:p-6 ${mobileTab === 'analisis' ? 'block' : 'hidden md:block'}`}>
         <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
           <div>
             <p className="text-sm font-bold dark:text-white/85 text-slate-900/85 flex items-center gap-2">
@@ -1487,19 +1802,19 @@ export default function ContabilidadPage() {
                filtroTipo === 'anio'  ? `Análisis financiero ${filtroAnio}` :
                `Resumen histórico`}
             </p>
-            <p className="text-[11px] dark:text-white/30 text-slate-900/30 mt-0.5">
+            <p className="text-[11px] text-[var(--om-muted)] mt-0.5">
               Barras: ingresos / gastos · Línea amarilla: balance neto por período
             </p>
           </div>
           <div className="flex flex-col items-end gap-1.5">
             <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-1"><div className="w-2.5 h-2.5 rounded-sm" style={{ background:'#10B981' }}/><span className="text-[10px] dark:text-white/45 text-slate-600 font-semibold">Ingresos</span></div>
-              <div className="flex items-center gap-1"><div className="w-2.5 h-2.5 rounded-sm" style={{ background:'#F43F5E' }}/><span className="text-[10px] dark:text-white/45 text-slate-600 font-semibold">Gastos</span></div>
-              <div className="flex items-center gap-1"><div className="w-5 h-0.5 rounded-full" style={{ background:'#F59E0B' }}/><span className="text-[10px] dark:text-white/45 text-slate-600 font-semibold">Balance</span></div>
+              <div className="flex items-center gap-1"><div className="w-2.5 h-2.5 rounded-sm" style={{ background:'#10B981' }}/><span className="text-[10px] text-[var(--om-muted)] font-semibold">Ingresos</span></div>
+              <div className="flex items-center gap-1"><div className="w-2.5 h-2.5 rounded-sm" style={{ background:'#F43F5E' }}/><span className="text-[10px] text-[var(--om-muted)] font-semibold">Gastos</span></div>
+              <div className="flex items-center gap-1"><div className="w-5 h-0.5 rounded-full" style={{ background:'#F59E0B' }}/><span className="text-[10px] text-[var(--om-muted)] font-semibold">Balance</span></div>
             </div>
           </div>
         </div>
-        <BusinessChart ingresos={chartIngresos} gastos={chartGastos} labels={chartLabels} isDark={isDark}/>
+        <BusinessChart ingresos={chartIngresos} gastos={chartGastos} labels={chartLabels} isDark={isDark} active={mobileTab === 'analisis'}/>
 
         {/* ── Análisis de tendencia por período ── */}
         {!loading && (() => {
@@ -1514,20 +1829,20 @@ export default function ContabilidadPage() {
           const totalGas = chartGastos.reduce((s,v)=>s+v,0);
           const rentabilidad = totalIng > 0 ? ((totalIng - totalGas) / totalIng * 100) : 0;
           return (
-            <div className="mt-5 pt-5 border-t grid grid-cols-1 min-[360px]:grid-cols-3 gap-3 sm:gap-4"
+            <div className="mt-5 pt-5 border-t grid grid-cols-3 gap-2 sm:gap-4"
                  style={{ borderColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.06)' }}>
               <div className="text-center">
-                <p className="text-[10px] dark:text-white/25 text-slate-900/25 uppercase tracking-widest mb-1">Tendencia</p>
+                <p className="text-[10px] text-[var(--om-muted)] uppercase tracking-widest mb-1">Tendencia</p>
                 <p className={`text-sm font-black capitalize ${tendClass}`}>
                   {tendencia === 'creciente' ? '▲' : tendencia === 'decreciente' ? '▼' : '→'} {tendencia}
                 </p>
               </div>
               <div className="text-center">
-                <p className="text-[10px] dark:text-white/25 text-slate-900/25 uppercase tracking-widest mb-1">Mejor mes</p>
+                <p className="text-[10px] text-[var(--om-muted)] uppercase tracking-widest mb-1">Mejor mes</p>
                 <p className="text-sm font-black dark:text-white/80 text-slate-900/80">{maxMes}</p>
               </div>
               <div className="text-center">
-                <p className="text-[10px] dark:text-white/25 text-slate-900/25 uppercase tracking-widest mb-1">Rentabilidad</p>
+                <p className="text-[10px] text-[var(--om-muted)] uppercase tracking-widest mb-1">Rentabilidad</p>
                 <p className={`text-sm font-black ${rentabilidad >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-rose-400'}`}>
                   {rentabilidad.toFixed(1)}%
                 </p>
@@ -1538,22 +1853,33 @@ export default function ContabilidadPage() {
       </div>
 
       {/* ─── Tabla de movimientos ─── */}
-      <div className="section-enter gm-card-d rounded-2xl overflow-hidden">
+      <div className={`section-enter gm-card-d rounded-2xl overflow-hidden ${mobileTab === 'movimientos' ? 'block' : 'hidden md:block'}`}>
         <div className="px-4 sm:px-5 py-4 border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-bold dark:text-white/80 text-slate-900/80">Movimientos</p>
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <select
               aria-label="Filtrar movimientos por categoría"
-              className="gm-select-d text-xs w-full sm:w-auto"
+              className="gm-select-d text-xs w-full sm:w-auto min-h-[44px] sm:min-h-[40px]"
               value={categoriaFiltro}
               onChange={e => setCategoriaFiltro(e.target.value)}
             >
               <option value="TODAS">Todas las categorías</option>
-              <option value="Servicio de taller">Servicio de taller</option>
-              <option value="Venta mostrador">Venta mostrador</option>
-              {conceptosDisponibles.map(c => <option key={c} value={c}>{c}</option>)}
+              {categoriasFiltroOpciones.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
-            <span className="text-[10px] dark:text-white/25 text-slate-900/25 font-semibold">{movimientos.length} registros</span>
+            <select
+              aria-label="Filtrar movimientos por método de pago"
+              className="gm-select-d text-xs w-full sm:w-auto min-h-[44px] sm:min-h-[40px]"
+              value={metodoFiltro}
+              onChange={e => setMetodoFiltro(e.target.value)}
+            >
+              <option value="TODOS">Todos los métodos</option>
+              <option value="EFECTIVO">Efectivo</option>
+              <option value="TRANSFERENCIA">Transferencia</option>
+              <option value="TARJETA">Tarjeta</option>
+              <option value="OTRO">Otro</option>
+              <option value="SIN_ESPECIFICAR">Sin especificar</option>
+            </select>
+            <span className="text-[10px] text-[var(--om-muted)] font-semibold">{movimientos.length} registros</span>
           </div>
         </div>
         {/* Vista móvil en tarjetas */}
@@ -1568,43 +1894,16 @@ export default function ContabilidadPage() {
             ))
           ) : movimientos.length === 0 ? (
             <div className="py-12 text-center flex flex-col items-center gap-3">
-              <Wallet size={28} className="dark:text-white/12 text-slate-900/12"/>
-              <p className="text-sm dark:text-white/25 text-slate-900/25">Sin movimientos para este período</p>
+              <Wallet size={28} className="text-[var(--om-muted)] opacity-40"/>
+              <p className="text-sm text-[var(--om-muted)]">Sin movimientos para este período</p>
             </div>
           ) : movimientos.map((m, idx) => (
-            <article key={`${m.tipo}-${m.id}-${idx}`} className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/50 dark:bg-white/[0.02] p-3.5 space-y-2">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-xs dark:text-white/45 text-slate-500">{fmtDate(m.fecha)} · {m.categoria}</p>
-                  <p className="text-sm font-semibold dark:text-white/90 text-slate-900 mt-0.5 break-words">{m.desc}</p>
-                </div>
-                {m.tipo === 'ingreso' ? (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-500 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full shrink-0">
-                    <ArrowUpRight size={10}/> Ingreso
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-red-500 dark:text-red-400 bg-red-500/10 px-2 py-0.5 rounded-full shrink-0">
-                    <ArrowDownRight size={10}/> Gasto
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/60 dark:border-white/[0.06]">
-                <span className={`font-black tabular-nums text-base ${m.tipo==='ingreso'?'text-emerald-500 dark:text-emerald-400':'text-red-500 dark:text-red-400'}`}>
-                  {m.tipo==='ingreso'?'+':'-'}{fmtMoney(m.monto)}
-                </span>
-                {'id_pago' in m && (
-                  <button
-                    type="button"
-                    onClick={() => handleEliminarGasto((m as { id_pago:number }).id_pago)}
-                    className="icon-btn danger !w-10 !h-10"
-                    title="Eliminar gasto"
-                    aria-label="Eliminar gasto"
-                  >
-                    <Trash2 size={14}/>
-                  </button>
-                )}
-              </div>
-            </article>
+            <MovimientoMobileCard
+              key={`${m.tipo}-${m.id}-${idx}`}
+              m={m}
+              onDelete={handleEliminarGasto}
+              deleting={deletingGastoId === m.id_pago}
+            />
           ))}
         </div>
         <div className="hidden md:block overflow-x-auto dark-scroll">
@@ -1614,6 +1913,7 @@ export default function ContabilidadPage() {
                 <th>Fecha</th>
                 <th>Descripción</th>
                 <th>Tipo</th>
+                <th>Método</th>
                 <th className="text-right">Monto</th>
                 <th></th>
               </tr>
@@ -1621,13 +1921,13 @@ export default function ContabilidadPage() {
             <tbody>
               {loading ? (
                 [1,2,3,4,5].map(i => (
-                  <tr key={i}>{[70,160,80,80,30].map((w,j) => (
+                  <tr key={i}>{[70,160,80,90,80,30].map((w,j) => (
                     <td key={j} className="px-4 py-3.5"><div className="skeleton-d h-3.5 rounded" style={{width:w}}/></td>
                   ))}</tr>
                 ))
               ) : movimientos.length === 0 ? (
                 <tr>
-                  <td colSpan={5}>
+                  <td colSpan={6}>
                     <div className="py-14 text-center flex flex-col items-center gap-3">
                       <Wallet size={28} className="dark:text-white/12 text-slate-900/12"/>
                       <p className="text-sm dark:text-white/25 text-slate-900/25">Sin movimientos para este período</p>
@@ -1636,26 +1936,38 @@ export default function ContabilidadPage() {
                 </tr>
               ) : movimientos.map((m, idx) => (
                 <tr key={`${m.tipo}-${m.id}-${idx}`}>
-                  <td className="dark:text-white/35 text-slate-900/35 text-xs whitespace-nowrap">{fmtDate(m.fecha)}</td>
-                  <td className="dark:text-white/70 text-slate-900/70 text-sm max-w-[220px] truncate">{m.desc}</td>
+                  <td className="dark:text-white/35 text-slate-900/35 text-xs whitespace-nowrap">{fmtDateTime(m.fecha)}</td>
+                  <td className="dark:text-white/70 text-slate-900/70 text-sm max-w-[240px]">
+                    <p className="truncate">{m.desc}</p>
+                    {m.cliente && <p className="text-[11px] text-[var(--om-muted)] truncate">{m.cliente}</p>}
+                  </td>
                   <td>
                     {m.tipo === 'ingreso' ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-400 bg-emerald-400/10 px-2 py-0.5 rounded-full">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full">
                         <ArrowUpRight size={10}/> Ingreso
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-red-400 bg-red-400/10 px-2 py-0.5 rounded-full">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-red-700 dark:text-red-400 bg-red-500/10 px-2 py-0.5 rounded-full">
                         <ArrowDownRight size={10}/> Gasto
                       </span>
                     )}
                   </td>
-                  <td className={`text-right font-black tabular-nums text-sm ${m.tipo==='ingreso'?'text-emerald-400':'text-red-400'}`}>
+                  <td>
+                    <MetodoPagoBadge metodo={m.metodo} metodoRaw={m.metodoRaw} />
+                  </td>
+                  <td className={`text-right font-black tabular-nums text-sm ${m.tipo==='ingreso'?'text-emerald-700 dark:text-emerald-400':'text-red-700 dark:text-red-400'}`}>
                     {m.tipo==='ingreso'?'+':'-'}{fmtMoney(m.monto)}
                   </td>
                   <td>
-                    {'id_pago' in m && (
-                      <button onClick={() => handleEliminarGasto((m as { id_pago:number }).id_pago)}
-                              className="icon-btn danger" title="Eliminar gasto">
+                    {m.id_pago != null && (
+                      <button
+                        type="button"
+                        disabled={deletingGastoId === m.id_pago}
+                        onClick={() => void handleEliminarGasto(m.id_pago!)}
+                        className="icon-btn danger disabled:opacity-40"
+                        title="Eliminar gasto"
+                        aria-label="Eliminar gasto"
+                      >
                         <Trash2 size={12}/>
                       </button>
                     )}
@@ -1668,9 +1980,9 @@ export default function ContabilidadPage() {
       </div>
 
       {/* ─── Modal: registrar gasto ─── */}
-      <Modal open={modalGasto} onClose={() => setModalGasto(false)} title="Registrar gasto / compra" size="sm"
+      <Modal open={modalGasto} onClose={() => { if (!savingGasto) setModalGasto(false); }} dismissible={!savingGasto} title="Registrar gasto / compra" size="sm"
         footer={<>
-          <Button variant="secondary" onClick={() => setModalGasto(false)}>Cancelar</Button>
+          <Button variant="secondary" disabled={savingGasto} onClick={() => setModalGasto(false)}>Cancelar</Button>
           <Button loading={savingGasto} onClick={handleGuardarGasto}>Guardar</Button>
         </>}
       >
@@ -1745,6 +2057,18 @@ export default function ContabilidadPage() {
           <div>
             <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Monto ($)</label>
             <input type="number" className="gm-input-d" placeholder="0.00" step="0.01" value={form.monto} onChange={e => setForm(f => ({...f,monto:e.target.value}))}/>
+          </div>
+          <div>
+            <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Método de pago</label>
+            <select
+              className="gm-select-d w-full min-h-[44px]"
+              value={form.metodo_pago}
+              onChange={e => setForm(f => ({ ...f, metodo_pago: e.target.value }))}
+            >
+              <option value="EFECTIVO">Efectivo</option>
+              <option value="TRANSFERENCIA">Transferencia</option>
+              <option value="OTRO">Otro</option>
+            </select>
           </div>
           <div>
             <label className="text-sm font-medium dark:text-white/70 text-slate-900/70 block mb-1.5">Descripción (opcional)</label>

@@ -32,3 +32,30 @@ export function isInactiveExpired(
   if (lastActivityMs === null) return false;
   return nowMs - lastActivityMs >= timeoutMs;
 }
+
+export function readStoredUser<T = unknown>(
+  storage: Pick<ActivityStorageLike, 'getItem' | 'removeItem'>,
+  userKey = 'gm_user',
+  tokenKey = 'gm_token',
+): { user: T | null; token: string | null } {
+  const token = storage.getItem(tokenKey);
+  const rawUser = storage.getItem(userKey);
+  if (!rawUser) {
+    return { user: null, token };
+  }
+  try {
+    const parsed = JSON.parse(rawUser) as T | null;
+    if (parsed && typeof parsed === 'object') {
+      return { user: parsed, token };
+    }
+    storage.removeItem(userKey);
+    storage.removeItem(tokenKey);
+    storage.removeItem(ACTIVITY_KEY);
+    return { user: null, token: null };
+  } catch {
+    storage.removeItem(userKey);
+    storage.removeItem(tokenKey);
+    storage.removeItem(ACTIVITY_KEY);
+    return { user: null, token: null };
+  }
+}

@@ -50,13 +50,14 @@ function buildProveedorWhatsappUrl(telefono: string | undefined, productos: Prod
 }
 
 /* ── Modal de contacto ─────────────────────────────────────────────────────── */
-function ContactoModal({ codigo, contacto, isNew = false, onSave, onClose, onDelete }: {
-  codigo:    string;
-  contacto:  Contacto | null;
-  isNew?:    boolean;
-  onSave:    (codigo: string, data: Contacto) => void;
-  onClose:   () => void;
-  onDelete?: () => void;
+function ContactoModal({ codigo, contacto, isNew = false, existingCodigos = [], onSave, onClose, onDelete }: {
+  codigo:          string;
+  contacto:        Contacto | null;
+  isNew?:          boolean;
+  existingCodigos?: string[];
+  onSave:          (codigo: string, data: Contacto) => Promise<boolean> | void;
+  onClose:         () => void;
+  onDelete?:       () => void;
 }) {
   const [codigoState, setCodigoState] = useState(codigo);
   const [nombre,   setNombre]   = useState(contacto?.nombre   ?? '');
@@ -64,29 +65,41 @@ function ContactoModal({ codigo, contacto, isNew = false, onSave, onClose, onDel
   const [email,    setEmail]    = useState(contacto?.email    ?? '');
   const [producto, setProducto] = useState(contacto?.producto ?? '');
   const [formErr,  setFormErr]  = useState('');
+  const [saving,   setSaving]   = useState(false);
 
-  const save = () => {
+  const save = async () => {
+    if (saving) return;
     setFormErr('');
     // Al editar se conserva la clave existente; al crear se normaliza a mayúsculas.
     const cod = isNew ? codigoState.trim().toUpperCase() : codigo;
     if (!cod) { setFormErr('El RUC o código del proveedor es obligatorio'); return; }
+    if (isNew && existingCodigos.some(c => c.trim().toUpperCase() === cod)) {
+      setFormErr(`Ya existe un proveedor con el código "${cod}". Edítalo desde la lista.`);
+      return;
+    }
     if (!nombre.trim()) { setFormErr('El nombre o empresa es obligatorio'); return; }
     const errTel = validarCelular(telefono, false, true);
     if (errTel) { setFormErr(errTel); return; }
     const errEmail = validarCorreo(email, false);
     if (errEmail) { setFormErr(errEmail); return; }
-    onSave(cod, {
-      nombre: nombre.trim(),
-      telefono: telefono.trim(),
-      email: email.trim().toLowerCase(),
-      producto: producto.trim(),
-    });
+    setSaving(true);
+    try {
+      await onSave(cod, {
+        nombre: nombre.trim(),
+        telefono: telefono.trim(),
+        email: email.trim().toLowerCase(),
+        producto: producto.trim(),
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <Modal
       open={true}
-      onClose={onClose}
+      onClose={() => { if (!saving) onClose(); }}
+      dismissible={!saving}
       title={isNew ? 'Nuevo proveedor' : 'Datos de contacto'}
       description={!isNew ? `Código: ${codigo}` : undefined}
       size="md"
@@ -94,19 +107,20 @@ function ContactoModal({ codigo, contacto, isNew = false, onSave, onClose, onDel
         <div className="flex flex-wrap items-center justify-between gap-2 w-full">
           <div>
             {!isNew && onDelete && (
-              <Button variant="danger" size="sm" icon={<Trash2 size={13} />} onClick={onDelete}>
+              <Button variant="danger" size="sm" disabled={saving} icon={<Trash2 size={13} />} onClick={onDelete}>
                 Eliminar
               </Button>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="secondary" onClick={onClose}>
+            <Button variant="secondary" disabled={saving} onClick={onClose}>
               Cancelar
             </Button>
             <Button
-              onClick={save}
+              onClick={() => void save()}
+              loading={saving}
               icon={<Save size={14} />}
-              disabled={isNew ? !codigoState.trim() || !nombre.trim() : !nombre.trim()}
+              disabled={saving || (isNew ? !codigoState.trim() || !nombre.trim() : !nombre.trim())}
             >
               Guardar
             </Button>
@@ -130,7 +144,8 @@ function ContactoModal({ codigo, contacto, isNew = false, onSave, onClose, onDel
               className="gm-input-d w-full font-mono uppercase"
               placeholder="Ej. MOTUL, NGK, PROV-001"
               value={codigoState}
-              onChange={e => setCodigoState(e.target.value)}
+              disabled={saving}
+              onChange={e => { setCodigoState(e.target.value); setFormErr(''); }}
               autoFocus
             />
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
@@ -172,6 +187,7 @@ export default function ProveedoresPage() {
 
   const [productos,     setProductos]     = useState<Producto[]>([]);
   const [loading,       setLoading]       = useState(true);
+  const [loadError,     setLoadError]     = useState('');
   const [contactos,     setContactos]     = useState<Record<string, Contacto>>({});
   const [editCodigo,    setEditCodigo]    = useState<string | null>(null);
   const [viewCodigo,    setViewCodigo]    = useState<string | null>(null);
@@ -194,10 +210,13 @@ export default function ProveedoresPage() {
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const { data } = await productosApi.list();
       setProductos(Array.isArray(data) ? data : []);
-    } catch { /* sin conexión temporal */ }
+    } catch (err) {
+      setLoadError(getErrorMsg(err) || 'No se pudieron cargar los proveedores. Revisa tu conexión e intenta nuevamente.');
+    }
     finally { setLoading(false); }
     cargarContactos();
   }, []);
@@ -271,22 +290,18 @@ export default function ProveedoresPage() {
     );
   }, [productosDelProveedor, productSearch]);
 
-  const handleSave = (codigo: string, data: Contacto) => {
-    const prevVal = contactos[codigo];
-    setContactos(prev => ({ ...prev, [codigo]: data }));
-    setEditCodigo(null);
-    setCreatingNew(false);
-    proveedorContactosApi.guardar(codigo, data as unknown as Record<string, unknown>)
-      .then(() => toast.success('Proveedor guardado'))
-      .catch(err => {
-        toast.error(getErrorMsg(err));
-        setContactos(prev => {
-          const next = { ...prev };
-          if (prevVal !== undefined) next[codigo] = prevVal;
-          else delete next[codigo];
-          return next;
-        });
-      });
+  const handleSave = async (codigo: string, data: Contacto): Promise<boolean> => {
+    try {
+      await proveedorContactosApi.guardar(codigo, data as unknown as Record<string, unknown>);
+      setContactos(prev => ({ ...prev, [codigo]: data }));
+      toast.success('Proveedor guardado');
+      setEditCodigo(null);
+      setCreatingNew(false);
+      return true;
+    } catch (err) {
+      toast.error(getErrorMsg(err));
+      return false;
+    }
   };
 
   const handleDelete = async (codigo: string) => {
@@ -446,6 +461,16 @@ export default function ProveedoresPage() {
               <div key={i} className="skeleton-d h-12 rounded-lg" />
             ))}
           </div>
+        ) : loadError && productos.length === 0 ? (
+          <div className="p-6">
+            <StateBlock
+              kind="error"
+              title="No se pudieron cargar los proveedores"
+              description={loadError}
+              actionLabel="Reintentar"
+              onAction={() => void fetchData()}
+            />
+          </div>
         ) : gruposFiltrados.length === 0 ? (
           <div className="p-6">
             <StateBlock
@@ -478,6 +503,7 @@ export default function ProveedoresPage() {
                 </thead>
                 <tbody>
                   {gruposFiltrados.map(([codigo, ps]) => {
+                    const isSinCodigo = codigo === 'SIN-CODIGO';
                     const contacto = contactos[codigo] ?? null;
                     const sinStock = ps.filter(p => p.stock === 0).length;
                     const bajo     = ps.filter(p => p.stock > 0 && isLowStockProduct(p)).length;
@@ -489,7 +515,7 @@ export default function ProveedoresPage() {
                       <tr key={codigo}>
                         <td>
                           <div className="font-semibold text-slate-900 dark:text-white">
-                            {contacto?.nombre || `Proveedor ${codigo}`}
+                            {isSinCodigo ? 'Productos sin proveedor asignado' : (contacto?.nombre || `Proveedor ${codigo}`)}
                           </div>
                           <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                             Código: <span className="font-mono text-slate-700 dark:text-slate-300">{codigo}</span>
@@ -513,6 +539,10 @@ export default function ProveedoresPage() {
                                 </div>
                               )}
                             </div>
+                          ) : isSinCodigo ? (
+                            <span className="text-xs text-slate-500 dark:text-slate-400">
+                              Asigna código en Inventario
+                            </span>
                           ) : (
                             <button
                               type="button"
@@ -579,15 +609,17 @@ export default function ProveedoresPage() {
                             >
                               Ver productos
                             </Button>
-                            <button
-                              type="button"
-                              onClick={() => setEditCodigo(codigo)}
-                              className="icon-btn"
-                              title="Editar contacto"
-                              aria-label={`Editar contacto de ${contacto?.nombre || codigo}`}
-                            >
-                              <Edit2 size={14} />
-                            </button>
+                            {!isSinCodigo && (
+                              <button
+                                type="button"
+                                onClick={() => setEditCodigo(codigo)}
+                                className="icon-btn"
+                                title="Editar contacto"
+                                aria-label={`Editar contacto de ${contacto?.nombre || codigo}`}
+                              >
+                                <Edit2 size={14} />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -600,6 +632,7 @@ export default function ProveedoresPage() {
             {/* ─── Lista compacta móvil ─── */}
             <div className="md:hidden divide-y divide-slate-200 dark:divide-white/10">
               {gruposFiltrados.map(([codigo, ps]) => {
+                const isSinCodigo = codigo === 'SIN-CODIGO';
                 const contacto = contactos[codigo] ?? null;
                 const sinStock = ps.filter(p => p.stock === 0).length;
                 const bajo     = ps.filter(p => p.stock > 0 && isLowStockProduct(p)).length;
@@ -612,7 +645,7 @@ export default function ProveedoresPage() {
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                          {contacto?.nombre || `Proveedor ${codigo}`}
+                          {isSinCodigo ? 'Productos sin proveedor asignado' : (contacto?.nombre || `Proveedor ${codigo}`)}
                         </h2>
                         <p className="text-xs text-slate-500 dark:text-slate-400">
                           Código: <span className="font-mono text-slate-700 dark:text-slate-300">{codigo}</span>
@@ -683,14 +716,16 @@ export default function ProveedoresPage() {
                           <MessageCircle size={16} />
                         </a>
                       )}
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        icon={<Edit2 size={13} />}
-                        onClick={() => setEditCodigo(codigo)}
-                      >
-                        Editar
-                      </Button>
+                      {!isSinCodigo && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          icon={<Edit2 size={13} />}
+                          onClick={() => setEditCodigo(codigo)}
+                        >
+                          Editar
+                        </Button>
+                      )}
                     </div>
                   </div>
                 );
@@ -718,6 +753,7 @@ export default function ProveedoresPage() {
           codigo=""
           contacto={null}
           isNew
+          existingCodigos={Object.keys(contactos)}
           onSave={handleSave}
           onClose={() => setCreatingNew(false)}
         />

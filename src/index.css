@@ -504,6 +504,10 @@ select.gm-input-d option {
   color: var(--om-brand);
   box-shadow: var(--om-shadow-sm);
 }
+html[data-theme="dark"] .tab-btn.active,
+html.dark .tab-btn.active {
+  color: #FCA5A5;
+}
 
 /* ─── Etiqueta de placa vehicular ─── */
 .plate-tag {
@@ -978,7 +982,9 @@ html[data-theme="light"] .text-amber-500 { color: #92400E; }
 html[data-theme="light"] .text-emerald-400,
 html[data-theme="light"] .text-emerald-500 { color: #047857; }
 html[data-theme="light"] .text-blue-400 { color: #1D4ED8; }
-html[data-theme="light"] .text-red-400 { color: #B91C1C; }
+html[data-theme="light"] .text-red-400,
+html[data-theme="light"] .text-red-500 { color: #B91C1C; }
+html[data-theme="light"] .text-rose-400 { color: #BE123C; }
 html[data-theme="light"] .text-purple-400 { color: #6D28D9; }
 
 @media print {
@@ -1087,13 +1093,14 @@ html[data-theme="light"] .text-purple-400 { color: #6D28D9; }
     height: 56px;
   }
   .app-header > :first-child { display: contents; }
-  .header-left, .header-logo, .header-back { grid-row: 1; }
-  .header-left { grid-column: 1; gap: 0; justify-self: start; }
-  .header-left > [title="Instalar OpenMotors"], .header-logo > div { display: none; }
-  .header-left > button, .header-left > div > button { width: 44px; height: 44px; }
+  .header-back, .header-logo, .header-actions { grid-row: 1; }
+  .header-back { grid-column: 1; justify-self: start; min-height: 44px; padding: 0 8px; font-size: 12px; gap: 4px; }
   .header-logo { grid-column: 2; justify-self: center; white-space: nowrap; }
+  .header-logo > div { display: none; }
   .header-logo .font-brand { font-size: clamp(16px,5.2vw,21px); }
-  .header-back { grid-column: 3; justify-self: end; min-height: 44px; padding: 0 6px; font-size: 12px; gap: 3px; }
+  .header-actions { grid-column: 3; gap: 0; justify-self: end; }
+  .header-actions > [title="Instalar OpenMotors"] { display: none; }
+  .header-actions > button, .header-actions > div > button { width: 44px; height: 44px; }
   .gallery-content > div { padding-inline: 10px; }
   .gallery-sidebar { display: none; }
   .stages { display: flex; align-items: end; gap: 0; padding: 0; }
@@ -1134,13 +1141,17 @@ html[data-theme="light"] .text-purple-400 { color: #6D28D9; }
   .history-tools input { min-width: 0; }
   .history-tools > button { font-size: 13px; }
   .history-tools button { min-height: 44px; }
-  .history-tools .search-d { min-width: 0; }
+  .history-tools .search-d { min-width: 0; width: auto; flex: 1 1 0%; }
   section[aria-label="Historial de servicios"] a { min-height: 44px; display: inline-flex; align-items: center; }
   .date-sheet {
     position: fixed; inset: auto 0 0; margin: 0 auto; width: 100%; max-width: 30rem;
     padding: 18px 18px calc(18px + env(safe-area-inset-bottom));
     border-radius: 20px 20px 0 0; max-height: 92dvh; overflow: auto;
     color: var(--om-ink);
+    border: 1px solid var(--om-border);
+  }
+  .date-sheet::backdrop {
+    background: rgba(15, 23, 42, 0.55);
   }
   .date-sheet button { border: 1px solid var(--om-border); border-radius: 10px; padding: 0 8px; font-size: 13px; }
   .date-sheet input { min-width: 0; margin-top: 6px; }
@@ -1168,7 +1179,7 @@ html[data-theme="light"] .text-purple-400 { color: #6D28D9; }
   button:is([title^="Editar"],[title^="Eliminar"],.om-edit,.om-remove,.icon-btn) svg { color: inherit; }
 
   button:is(.om-edit,.om-remove,[aria-label="Quitar vista previa"]):is(.bg-red-700,[class~="bg-[#C81E2B]"]) { background: var(--om-surface); }
-  body button:is(.om-remove,[title^="Eliminar"],[aria-label^="Quitar"],:has(> .lucide-trash-2)) {
+  body button:is(.om-remove,[title^="Eliminar"],[aria-label^="Quitar"],:has(> .lucide-trash-2)):not(.bg-red-700):not([class~="bg-[#C81E2B]"]) {
     color: var(--om-muted) !important;
   }
   button:is([title^="Editar"],[title^="Eliminar"],.icon-btn:has(.lucide-pencil,.lucide-trash-2)) {
@@ -1186,10 +1197,10 @@ html[data-theme="light"] .text-purple-400 { color: #6D28D9; }
   .history-tools .search-d input { padding-right: 44px !important; }
   .history-tools .search-d:not(:has(button)) input { padding-right: 6px !important; }
   html:not(.dark) main :is(p,span,small,label,time,td,div):is(.text-slate-400,.text-gray-400,.text-slate-300,.text-gray-300) { color: #526177; }
-  html:not(.dark) main :is(p,span,small,label,time):is(.opacity-50,.opacity-60,.opacity-65,.opacity-70,.opacity-75) { opacity: 1; }
+  html:not(.dark) main :is(p,span,small,label,time):is(.opacity-50,.opacity-55,.opacity-60,.opacity-65,.opacity-70,.opacity-75) { opacity: 1; }
   html:not(.dark) main :is(input,textarea)::placeholder { color: #58667b; opacity: 1; }
 
-  html:not(.dark) main :is(p,span,small,label,time,td,div,b,strong):is([class~="text-slate-900/30"],[class~="text-slate-900/40"],[class~="text-slate-900/50"]) { color: #526177; }
+  html:not(.dark) main :is(p,span,small,label,time,td,div,b,strong):is([class~="text-slate-900/25"],[class~="text-slate-900/30"],[class~="text-slate-900/35"],[class~="text-slate-900/40"],[class~="text-slate-900/50"]) { color: #526177; }
   html:not(.dark) main :is(p,span,small,label,time,td,div,b,strong):is(.text-blue-300,.text-blue-400,.text-blue-500) { color: #1d4ed8; }
   html:not(.dark) main :is(p,span,small,label,time,td,div,b,strong):is(.text-purple-300,.text-purple-400,.text-purple-500) { color: #7e22ce; }
   html:not(.dark) main :is(p,span,small,label,time,td,div,b,strong):is(.text-violet-300,.text-violet-400,.text-violet-500) { color: #6d28d9; }

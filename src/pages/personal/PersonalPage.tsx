@@ -63,6 +63,7 @@ export default function PersonalPage() {
 
   /* Modal Horario */
   const [horarioEmpId, setHorarioEmpId] = useState<number>(0);
+  const [loadingHorarioEmpId, setLoadingHorarioEmpId] = useState<number | null>(null);
   const [semanaForm, setSemanaForm] = useState<DiaEditable[]>(semanaDefault());
   const [savingHorario, setSavingHorario] = useState(false);
 
@@ -125,23 +126,32 @@ export default function PersonalPage() {
   const desempenoPag = paginateItems(desempeno?.mecanicos ?? [], page, pageSize);
   const fichasPag = paginateItems(personal, page, fichasPageSize);
 
-  const abrirEditorHorario = (idUsuario: number) => {
-    const actuales = horarios.filter(h => h.id_usuario === idUsuario);
-    const base = semanaDefault().map(def => {
-      const ex = actuales.find(h => h.dia_semana === def.dia_semana);
-      return ex
-        ? {
-            dia_semana: ex.dia_semana,
-            es_laborable: ex.es_laborable,
-            hora_entrada: ex.hora_entrada,
-            hora_salida: ex.hora_salida,
-            minutos_descanso: ex.minutos_descanso,
-            turno: ex.turno,
-          }
-        : def;
-    });
-    setHorarioEmpId(idUsuario);
-    setSemanaForm(base);
+  const abrirEditorHorario = async (idUsuario: number) => {
+    if (loadingHorarioEmpId !== null) return;
+    setLoadingHorarioEmpId(idUsuario);
+    try {
+      const { data } = await personalApi.horarios(idUsuario);
+      const actuales = (data ?? []).filter(h => h.id_usuario === idUsuario);
+      const base = semanaDefault().map(def => {
+        const ex = actuales.find(h => h.dia_semana === def.dia_semana);
+        return ex
+          ? {
+              dia_semana: ex.dia_semana,
+              es_laborable: ex.es_laborable,
+              hora_entrada: ex.hora_entrada,
+              hora_salida: ex.hora_salida,
+              minutos_descanso: ex.minutos_descanso,
+              turno: ex.turno,
+            }
+          : def;
+      });
+      setSemanaForm(base);
+      setHorarioEmpId(idUsuario);
+    } catch (err) {
+      toast.error(getErrorMsg(err) || 'No se pudo cargar el horario del trabajador');
+    } finally {
+      setLoadingHorarioEmpId(null);
+    }
   };
 
   const guardarHorario = async (e: React.FormEvent) => {
@@ -194,14 +204,23 @@ export default function PersonalPage() {
   const guardarAsistencia = async (e: React.FormEvent) => {
     e.preventDefault();
     if (savingAsist) return;
+    if (!asistEditTarget && (!asistForm.id_usuario || asistForm.id_usuario <= 0)) {
+      toast.error('Selecciona un empleado');
+      return;
+    }
     setSavingAsist(true);
     try {
+      const requiereHorario = asistForm.estado === 'PRESENTE' || asistForm.estado === 'TARDANZA';
+      const horaEntradaPayload = requiereHorario ? asistForm.hora_entrada : undefined;
+      const horaSalidaPayload = requiereHorario ? asistForm.hora_salida : undefined;
+      const minutosDescansoPayload = requiereHorario ? Number(asistForm.minutos_descanso) : 0;
+
       if (asistEditTarget) {
         await personalApi.actualizarAsistencia(asistEditTarget.id_asistencia, {
           estado: asistForm.estado,
-          hora_entrada: asistForm.hora_entrada,
-          hora_salida: asistForm.hora_salida,
-          minutos_descanso: Number(asistForm.minutos_descanso),
+          hora_entrada: horaEntradaPayload,
+          hora_salida: horaSalidaPayload,
+          minutos_descanso: minutosDescansoPayload,
           observaciones: asistForm.observaciones || undefined,
         });
         toast.success('Registro de asistencia actualizado');
@@ -211,9 +230,9 @@ export default function PersonalPage() {
           fecha: asistForm.fecha,
           turno: asistForm.turno,
           estado: asistForm.estado,
-          hora_entrada: asistForm.hora_entrada,
-          hora_salida: asistForm.hora_salida,
-          minutos_descanso: Number(asistForm.minutos_descanso),
+          hora_entrada: horaEntradaPayload,
+          hora_salida: horaSalidaPayload,
+          minutos_descanso: minutosDescansoPayload,
           observaciones: asistForm.observaciones || undefined,
         });
         toast.success('Asistencia registrada');
@@ -335,7 +354,14 @@ export default function PersonalPage() {
               <p className="text-sm font-semibold">Configurar horario semanal de un trabajador:</p>
               <div className="flex flex-wrap gap-2">
                 {personal.map(p => (
-                  <Button key={p.id_usuario} size="sm" variant="secondary" onClick={() => abrirEditorHorario(p.id_usuario)}>
+                  <Button
+                    key={p.id_usuario}
+                    size="sm"
+                    variant="secondary"
+                    loading={loadingHorarioEmpId === p.id_usuario}
+                    disabled={loadingHorarioEmpId !== null}
+                    onClick={() => void abrirEditorHorario(p.id_usuario)}
+                  >
                     <Edit3 size={12} /> {p.nombre_completo.split(' ').slice(0, 2).join(' ')}
                   </Button>
                 ))}
@@ -356,7 +382,7 @@ export default function PersonalPage() {
                     <p className="text-xs opacity-70">{DIAS_SEMANA[h.dia_semana] ?? h.dia_semana} · {h.turno}</p>
                   </div>
                   {h.es_laborable
-                    ? <span className="text-xs text-emerald-500 dark:text-emerald-400 font-bold shrink-0">Laborable</span>
+                    ? <span className="text-xs text-emerald-700 dark:text-emerald-400 font-bold shrink-0">Laborable</span>
                     : <span className="text-xs opacity-50 shrink-0">Descanso</span>}
                 </div>
                 {h.es_laborable && (
@@ -381,7 +407,7 @@ export default function PersonalPage() {
                     <tr key={`${h.id_usuario}-${h.dia_semana}`}>
                       <td className="font-bold">{h.nombre_empleado ?? `Empleado #${h.id_usuario}`}</td>
                       <td>{DIAS_SEMANA[h.dia_semana] ?? h.dia_semana}</td>
-                      <td>{h.es_laborable ? <span className="text-emerald-400 font-bold">Laborable</span> : <span className="opacity-50">Descanso</span>}</td>
+                      <td>{h.es_laborable ? <span className="text-emerald-700 dark:text-emerald-400 font-bold">Laborable</span> : <span className="opacity-50">Descanso</span>}</td>
                       <td>{h.es_laborable ? h.hora_entrada : '—'}</td>
                       <td>{h.es_laborable ? h.hora_salida : '—'}</td>
                       <td>{h.es_laborable ? `${h.minutos_descanso} min` : '—'}</td>
@@ -408,9 +434,9 @@ export default function PersonalPage() {
       ) : tab === 'asistencia' ? (
         <div className="space-y-5">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Total horas período</p><p className="text-2xl font-black text-emerald-400">{asistencia?.resumen.total_horas_trabajadas ?? 0} h</p></div>
-            <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Presentes</p><p className="text-2xl font-black text-blue-400">{asistencia?.resumen.conteo_estados?.PRESENTE ?? 0}</p></div>
-            <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Tardanzas</p><p className="text-2xl font-black text-amber-400">{asistencia?.resumen.conteo_estados?.TARDANZA ?? 0}</p></div>
+            <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Total horas período</p><p className="text-2xl font-black text-emerald-700 dark:text-emerald-400">{asistencia?.resumen.total_horas_trabajadas ?? 0} h</p></div>
+            <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Presentes</p><p className="text-2xl font-black text-blue-700 dark:text-blue-400">{asistencia?.resumen.conteo_estados?.PRESENTE ?? 0}</p></div>
+            <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Tardanzas</p><p className="text-2xl font-black text-amber-700 dark:text-amber-400">{asistencia?.resumen.conteo_estados?.TARDANZA ?? 0}</p></div>
             <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Faltas / Permisos</p><p className="text-2xl font-black text-red-700 dark:text-rose-400">{(asistencia?.resumen.conteo_estados?.FALTA ?? 0) + (asistencia?.resumen.conteo_estados?.PERMISO ?? 0)}</p></div>
           </div>
 
@@ -431,7 +457,7 @@ export default function PersonalPage() {
                 <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/60 dark:border-white/[0.06] text-xs">
                   <div><span className="block opacity-60">Entrada</span><strong>{a.hora_entrada ?? '—'}</strong></div>
                   <div><span className="block opacity-60">Salida</span><strong>{a.hora_salida ?? '—'}</strong></div>
-                  <div className="text-right"><span className="block opacity-60">Horas</span><strong className="text-emerald-500 dark:text-emerald-400">{a.horas_trabajadas} h</strong></div>
+                  <div className="text-right"><span className="block opacity-60">Horas</span><strong className="text-emerald-700 dark:text-emerald-400">{a.horas_trabajadas} h</strong></div>
                 </div>
                 {(a.observaciones || isAdmin) && (
                   <div className="flex items-center justify-between gap-2 pt-1">
@@ -460,7 +486,7 @@ export default function PersonalPage() {
                       <td><span className="font-bold text-xs">{a.estado}</span></td>
                       <td>{a.hora_entrada ?? '—'}</td>
                       <td>{a.hora_salida ?? '—'}</td>
-                      <td className="font-black text-emerald-400">{a.horas_trabajadas} h</td>
+                      <td className="font-black text-emerald-700 dark:text-emerald-400">{a.horas_trabajadas} h</td>
                       <td className="text-xs opacity-70">{a.observaciones ?? '—'}</td>
                       {isAdmin && (
                         <td>
@@ -490,10 +516,10 @@ export default function PersonalPage() {
         <div className="space-y-5">
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Asignadas</p><p className="text-2xl font-black">{desempeno?.resumen.ordenes_asignadas ?? 0}</p></div>
-            <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Completadas</p><p className="text-2xl font-black text-emerald-400">{desempeno?.resumen.ordenes_completadas ?? 0}</p></div>
-            <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Horas taller</p><p className="text-2xl font-black text-blue-400">{desempeno?.resumen.horas_taller ?? 0} h</p></div>
-            <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Horas asistencia</p><p className="text-2xl font-black text-purple-400">{desempeno?.resumen.horas_asistencia ?? 0} h</p></div>
-            <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Diagnósticos</p><p className="text-2xl font-black text-amber-400">{desempeno?.resumen.diagnosticos_realizados ?? 0}</p></div>
+            <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Completadas</p><p className="text-2xl font-black text-emerald-700 dark:text-emerald-400">{desempeno?.resumen.ordenes_completadas ?? 0}</p></div>
+            <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Horas taller</p><p className="text-2xl font-black text-blue-700 dark:text-blue-400">{desempeno?.resumen.horas_taller ?? 0} h</p></div>
+            <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Horas asistencia</p><p className="text-2xl font-black text-purple-700 dark:text-purple-400">{desempeno?.resumen.horas_asistencia ?? 0} h</p></div>
+            <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Diagnósticos</p><p className="text-2xl font-black text-amber-700 dark:text-amber-400">{desempeno?.resumen.diagnosticos_realizados ?? 0}</p></div>
           </div>
 
           <div className="space-y-3 md:hidden">
@@ -507,11 +533,11 @@ export default function PersonalPage() {
                   <Link to={`/perfiles/${m.id_mecanico}`} className="font-bold text-sm text-gm-red hover:underline">
                     {m.nombre_mecanico}
                   </Link>
-                  <span className="text-xs font-bold text-emerald-500 dark:text-emerald-400 shrink-0">{m.tasa_finalizacion}% fin.</span>
+                  <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 shrink-0">{m.tasa_finalizacion}% fin.</span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-200/60 dark:border-white/[0.06] text-xs">
                   <div><span className="block opacity-60">Asignadas</span><strong>{m.ordenes_asignadas}</strong></div>
-                  <div><span className="block opacity-60">Completadas</span><strong className="text-emerald-500 dark:text-emerald-400">{m.ordenes_completadas}</strong></div>
+                  <div><span className="block opacity-60">Completadas</span><strong className="text-emerald-700 dark:text-emerald-400">{m.ordenes_completadas}</strong></div>
                   <div><span className="block opacity-60">En proceso</span><strong>{m.ordenes_en_proceso}</strong></div>
                   <div><span className="block opacity-60">Cumpl. plazo</span><strong>{m.cumplimiento_plazos_pct != null ? `${m.cumplimiento_plazos_pct}%` : '—'}</strong></div>
                   <div><span className="block opacity-60">Horas taller</span><strong>{m.horas_taller} h</strong></div>
@@ -532,7 +558,7 @@ export default function PersonalPage() {
                     <tr key={m.id_mecanico}>
                       <td><Link to={`/perfiles/${m.id_mecanico}`} className="font-bold text-gm-red">{m.nombre_mecanico}</Link></td>
                       <td>{m.ordenes_asignadas}</td>
-                      <td className="text-emerald-400 font-bold">{m.ordenes_completadas}</td>
+                      <td className="text-emerald-700 dark:text-emerald-400 font-bold">{m.ordenes_completadas}</td>
                       <td>{m.ordenes_en_proceso}</td>
                       <td>{m.tasa_finalizacion}%</td>
                       <td>{m.cumplimiento_plazos_pct != null ? `${m.cumplimiento_plazos_pct}%` : '—'}</td>
@@ -596,12 +622,13 @@ export default function PersonalPage() {
       {/* Modal Editor de Horario */}
       <Modal
         open={horarioEmpId > 0}
-        onClose={() => setHorarioEmpId(0)}
+        onClose={() => { if (!savingHorario) setHorarioEmpId(0); }}
+        dismissible={!savingHorario}
         title="Configurar horario semanal"
         size="lg"
         footer={
           <>
-            <Button type="button" variant="secondary" onClick={() => setHorarioEmpId(0)}>Cancelar</Button>
+            <Button type="button" variant="secondary" disabled={savingHorario} onClick={() => setHorarioEmpId(0)}>Cancelar</Button>
             <Button form="horario-semanal-form" type="submit" loading={savingHorario}>Guardar horario</Button>
           </>
         }
@@ -655,7 +682,8 @@ export default function PersonalPage() {
       {/* Modal Asistencia */}
       <Modal
         open={asistModal}
-        onClose={() => setAsistModal(false)}
+        onClose={() => { if (!savingAsist) setAsistModal(false); }}
+        dismissible={!savingAsist}
         title={asistEditTarget ? 'Corregir registro de asistencia' : 'Registrar asistencia diaria'}
         size="sm"
       >
@@ -667,10 +695,10 @@ export default function PersonalPage() {
                 <select
                   required
                   className="gm-select-d w-full mt-1"
-                  value={asistForm.id_usuario}
-                  onChange={e => setAsistForm(f => ({ ...f, id_usuario: Number(e.target.value) }))}
+                  value={asistForm.id_usuario || ''}
+                  onChange={e => setAsistForm(f => ({ ...f, id_usuario: e.target.value ? Number(e.target.value) : 0 }))}
                 >
-                  <option value={0}>Seleccionar…</option>
+                  <option value="">Seleccionar…</option>
                   {personal.map(p => <option key={p.id_usuario} value={p.id_usuario}>{p.nombre_completo}</option>)}
                 </select>
               </label>
@@ -725,7 +753,7 @@ export default function PersonalPage() {
           </label>
 
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setAsistModal(false)}>Cancelar</Button>
+            <Button type="button" variant="secondary" disabled={savingAsist} onClick={() => setAsistModal(false)}>Cancelar</Button>
             <Button type="submit" loading={savingAsist}>Guardar</Button>
           </div>
         </form>

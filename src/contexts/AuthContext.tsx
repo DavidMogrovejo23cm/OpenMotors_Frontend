@@ -11,6 +11,7 @@ import {
   INACTIVITY_TIMEOUT_MS,
   getLastActivity,
   isInactiveExpired,
+  readStoredUser,
   recordActivity,
 } from '../lib/inactivity';
 import type { Usuario } from '../types';
@@ -54,10 +55,16 @@ function extractAuth(data: Record<string, unknown>) {
 }
 
 export function useAuthProviderState(): AuthCtx {
-  const [state, setState] = useState<AuthState>({
-    user:    JSON.parse(localStorage.getItem(USER_KEY)  ?? 'null'),
-    token:   localStorage.getItem(TOKEN_KEY),
-    loading: false,
+  const [state, setState] = useState<AuthState>(() => {
+    try {
+      const { user, token } = readStoredUser<Usuario>(localStorage, USER_KEY, TOKEN_KEY);
+      return { user, token, loading: false };
+    } catch {
+      localStorage.removeItem(USER_KEY);
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(ACTIVITY_KEY);
+      return { user: null, token: null, loading: false };
+    }
   });
 
   const logout = useCallback(async (reason: 'manual' | 'inactivity' = 'manual') => {
@@ -99,7 +106,15 @@ export function useAuthProviderState(): AuthCtx {
       const userStr = localStorage.getItem(USER_KEY);
       if (!token || !userStr) return;
       let stored: { id_usuario?: number } | null;
-      try { stored = JSON.parse(userStr) as { id_usuario?: number }; } catch { return; }
+      try {
+        stored = JSON.parse(userStr) as { id_usuario?: number };
+      } catch {
+        localStorage.removeItem(USER_KEY);
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem(ACTIVITY_KEY);
+        setState({ user: null, token: null, loading: false });
+        return;
+      }
       if (!stored?.id_usuario) return;
 
       const API = resolveAuthApiBase();

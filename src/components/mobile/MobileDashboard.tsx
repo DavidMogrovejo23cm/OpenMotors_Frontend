@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { carrosApi, registrosApi, productosApi, facturasApi } from '../../lib/api';
-import { cobrosDeOrdenes, fmtMoney, fmtDate, toIsoStr } from '../../lib/utils';
+import { cobrosDeOrdenes, fmtMoney, fmtDate, localDay, toIsoStr } from '../../lib/utils';
 import { usePolling } from '../../hooks/usePolling';
 import type { Factura, RegistroDetalle, Carro, Producto } from '../../types';
 import Badge from '../ui/Badge';
@@ -38,23 +38,34 @@ export default function MobileDashboard() {
   const isOpen = hour >= 8 && hour < 18;
 
   const load = useCallback(async () => {
+    const isStaff = isAdmin || isMecanico;
+    const carrosReq = isStaff
+      ? carrosApi.list()
+      : user?.id_usuario
+        ? carrosApi.byUser(user.id_usuario)
+        : Promise.resolve({ data: [] as Carro[] });
+    const registrosReq = isStaff
+      ? registrosApi.list()
+      : user?.id_usuario
+        ? registrosApi.byClient(user.id_usuario)
+        : Promise.resolve({ data: [] as RegistroDetalle[] });
     const promises = [
-      carrosApi.list(),
-      registrosApi.list(),
-      isAdmin || isMecanico ? productosApi.list() : Promise.resolve({ data: [] }),
-      isAdmin ? facturasApi.list() : Promise.resolve({ data: [] }),
+      carrosReq,
+      registrosReq,
+      isStaff ? productosApi.list() : Promise.resolve({ data: [] as Producto[] }),
+      isAdmin ? facturasApi.list() : Promise.resolve({ data: [] as Factura[] }),
     ];
     const [m, r, p, f] = await Promise.allSettled(promises);
     let hasError = false;
-    if (m.status === 'fulfilled') setCarros(m.value.data);
+    if (m.status === 'fulfilled') setCarros(m.value.data as Carro[]);
     else hasError = true;
-    if (r.status === 'fulfilled') setRegistros(r.value.data);
+    if (r.status === 'fulfilled') setRegistros(r.value.data as RegistroDetalle[]);
     else hasError = true;
-    if (p.status === 'fulfilled') setProductos(p.value.data);
-    if (f.status === 'fulfilled') setFacturas(f.value.data);
+    if (p.status === 'fulfilled') setProductos(p.value.data as Producto[]);
+    if (f.status === 'fulfilled') setFacturas(f.value.data as Factura[]);
     setLoadError(hasError);
     setLoading(false);
-  }, [isAdmin, isMecanico]);
+  }, [isAdmin, isMecanico, user?.id_usuario]);
 
   useEffect(() => {
     load();
@@ -62,17 +73,22 @@ export default function MobileDashboard() {
 
   usePolling(load, { intervalMs: 25_000 });
 
+  const mesActual = localDay(new Date()).slice(0, 7);
+
   const ingresosTotal = useMemo(
     () =>
-      cobrosDeOrdenes(registros).reduce((s, r) => s + r.costo_total, 0) +
+      cobrosDeOrdenes(registros)
+        .filter((r) => toIsoStr(r.fecha).startsWith(mesActual))
+        .reduce((s, r) => s + r.costo_total, 0) +
       facturas
         .filter(
           (f) =>
             f.origen_venta === 'INVENTARIO' &&
-            !registros.some((r) => r.id_factura === f.id_factura),
+            !registros.some((r) => r.id_factura === f.id_factura) &&
+            toIsoStr(f.fecha_emision || f.fecha).startsWith(mesActual),
         )
         .reduce((s, f) => s + (f.costo_total ?? 0), 0),
-    [registros, facturas],
+    [registros, facturas, mesActual],
   );
 
   const stockCritico = useMemo(
@@ -243,7 +259,7 @@ export default function MobileDashboard() {
 
         {isAdmin && (
           <div className="pt-2.5 border-t border-slate-200 dark:border-white/10 flex items-center justify-between text-xs">
-            <span className="text-slate-500 dark:text-slate-400">Ingresos cobrados</span>
+            <span className="text-slate-500 dark:text-slate-400">Ingresos cobrados este mes</span>
             <strong className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
               {fmtMoney(ingresosTotal)}
             </strong>

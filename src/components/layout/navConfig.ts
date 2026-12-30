@@ -17,7 +17,7 @@ import {
   DollarSign,
   Users,
   Settings,
-  Globe,
+  Home,
   Hammer,
   type LucideIcon,
 } from 'lucide-react';
@@ -53,9 +53,9 @@ export function buildNavGroups({
     return [
       {
         id: 'cliente',
-        title: 'Mi vehículo y órdenes',
+        title: 'Mis servicios y vehículos',
         items: [
-          { to: '/portal', label: 'Mi portal', shortLabel: 'Portal', icon: Globe },
+          { to: '/portal', label: 'Inicio', icon: Home },
           { to: '/mi-carro', label: 'Mis vehículos', shortLabel: 'Vehículos', icon: Car },
         ],
       },
@@ -78,7 +78,7 @@ export function buildNavGroups({
 
   const bodega: NavEntry[] = [
     ...(puede('inventario') ? [{ to: '/inventario', label: 'Inventario', icon: Package, end: true }] : []),
-    ...(isAdmin ? [{ to: '/inventario/escaneo', label: 'Escaneo y ventas', shortLabel: 'Escaneo', icon: ScanBarcode }] : []),
+    ...(puede('escaneo') ? [{ to: '/inventario/escaneo', label: isAdmin ? 'Escaneo y ventas' : 'Escaneo de bodega', shortLabel: 'Escaneo', icon: ScanBarcode }] : []),
     ...(puede('proveedores') ? [{ to: '/proveedores', label: 'Proveedores', icon: Truck }] : []),
   ];
 

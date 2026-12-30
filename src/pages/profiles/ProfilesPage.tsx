@@ -48,19 +48,26 @@ import { z } from "zod";
 /* ── Helpers ── */
 function getRolName(roles: unknown[]): string {
   if (!roles || roles.length === 0) return "";
-  const activeRoles = roles.filter(r => {
-    if (typeof r === 'string') return true;
-    if (typeof r !== 'object' || r === null) return false;
-    const role = r as { estado?: number };
-    return role.estado === 1 || role.estado === undefined;
-  });
-  if (activeRoles.length === 0) return "";
-  const r = activeRoles[0];
-  const raw = typeof r === "string"
-    ? r
-    : ((r as { rol?: { nombre?: string }; nombre?: string })?.rol?.nombre
-        ?? (r as { nombre?: string })?.nombre ?? "");
-  return raw.toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const activeNames = roles
+    .filter(r => {
+      if (typeof r === 'string') return true;
+      if (typeof r !== 'object' || r === null) return false;
+      const role = r as { estado?: number };
+      return role.estado === 1 || role.estado === undefined;
+    })
+    .map(r => {
+      const raw = typeof r === "string"
+        ? r
+        : ((r as { rol?: { nombre?: string }; nombre?: string })?.rol?.nombre
+            ?? (r as { nombre?: string })?.nombre ?? "");
+      return raw.toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    })
+    .filter(Boolean);
+  if (activeNames.length === 0) return "";
+  if (activeNames.includes("ADMIN")) return "ADMIN";
+  if (activeNames.includes("MECANICO")) return "MECANICO";
+  if (activeNames.includes("CLIENTE")) return "CLIENTE";
+  return activeNames[0];
 }
 
 /* ── Módulos configurables para mecánicos ── */
@@ -152,7 +159,7 @@ function UserCard({ u, roleName, onAssign, onView, onOpenMenu, hasMenuActions = 
   const tab    = TABS.find(t => t.key === roleName);
   const color  = tab?.color ?? "#8B8FA8";
   const cedula = u.cedula || extractCedula(u.descripcion);
-  const phone  = u.telefono || u.descripcion?.match(/TELEFONO:\s*([^\s|]+)/)?.[1];
+  const phone  = u.telefono || extractPhone(u.descripcion);
 
   return (
     <motion.div variants={cardV}>
@@ -423,6 +430,7 @@ export default function ProfilesPage() {
 
   useEffect(() => {
     if (!addModal || addUserManualUsername) return;
+    let cancelled = false;
     const base = generarUsuarioDesdeNombre(watchedAddNombre);
     if (!base) {
       setValue("nombre_usuario", "", { shouldValidate: false });
@@ -432,14 +440,17 @@ export default function ProfilesPage() {
     const timer = window.setTimeout(async () => {
       try {
         const { data } = await authApi.sugerirUsuario(watchedAddNombre);
-        if (data?.nombre_usuario) {
+        if (!cancelled && data?.nombre_usuario) {
           setValue("nombre_usuario", data.nombre_usuario, { shouldValidate: true });
         }
       } catch {
         /* conservar propuesta local */
       }
     }, 260);
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [watchedAddNombre, addModal, addUserManualUsername, setValue]);
 
   const fetchData = useCallback(async () => {
@@ -670,6 +681,7 @@ export default function ProfilesPage() {
 
       toast.success("Usuario registrado correctamente");
       setAddModal(false);
+      setAddUserManualUsername(false);
       reset();
       fetchData();
     } catch (err) { toast.error(getErrorMsg(err)); }
@@ -677,6 +689,7 @@ export default function ProfilesPage() {
   };
 
   const activeTab_ = TABS.find(t => t.key === activeTab)!;
+  const hasActiveFilters = Boolean(search.trim() || searchEmail.trim() || estadoFiltro !== "TODOS");
 
   return (
     <div className="space-y-7 pb-10">
@@ -746,6 +759,7 @@ export default function ProfilesPage() {
           return (
             <button
               key={key}
+              type="button"
               onClick={() => { setActiveTab(key); setSearch(""); setSearchEmail(""); }}
               className="relative flex items-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl text-[13px] font-bold transition-all duration-200 border overflow-hidden"
               style={isActive
@@ -813,13 +827,14 @@ export default function ProfilesPage() {
           <option value="SUSPENDIDOS">Solo suspendidos</option>
         </select>
         <AnimatePresence>
-          {(search || searchEmail) && (
+          {hasActiveFilters && (
             <motion.button
+              type="button"
               initial={{ opacity: 0, scale: 0.85 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.85 }}
               transition={{ duration: 0.12 }}
-              onClick={() => { setSearch(""); setSearchEmail(""); }}
+              onClick={() => { setSearch(""); setSearchEmail(""); setEstadoFiltro("TODOS"); }}
               className="flex items-center gap-1.5 min-h-[44px] px-2.5 text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-semibold transition-colors"
             >
               <X size={12} /> Limpiar filtros
@@ -849,9 +864,9 @@ export default function ProfilesPage() {
           </div>
           <div>
             <p className="text-sm font-black dark:text-white/30 text-slate-900/30">
-              {search ? "Sin coincidencias" : `No hay ${activeTab_?.label.toLowerCase()}`}
+              {hasActiveFilters ? "Sin coincidencias" : `No hay ${activeTab_?.label.toLowerCase()}`}
             </p>
-            {search && <p className="text-xs dark:text-white/18 text-slate-900/18 mt-1">Intenta con otro término de búsqueda</p>}
+            {hasActiveFilters && <p className="text-xs dark:text-white/18 text-slate-900/18 mt-1">Intenta ajustando o limpiando los filtros</p>}
           </div>
         </motion.div>
       ) : (
@@ -896,11 +911,12 @@ export default function ProfilesPage() {
       {/* ══ MODAL: Asignar rol ══ */}
       <Modal
         open={!!roleModal}
-        onClose={() => setRoleModal(null)}
+        onClose={() => { if (!saving) setRoleModal(null); }}
+        dismissible={!saving}
         title="Gestión de acceso"
         size="md"
         footer={<>
-          <Button variant="secondary" onClick={() => setRoleModal(null)}>Cancelar</Button>
+          <Button variant="secondary" disabled={saving} onClick={() => setRoleModal(null)}>Cancelar</Button>
           <Button onClick={assignRole} loading={saving} disabled={!selectedRol}>
             <Shield size={14} /> Guardar cambios
           </Button>
@@ -1020,11 +1036,12 @@ export default function ProfilesPage() {
       {/* ══ MODAL: Agregar usuario ══ */}
       <Modal
         open={addModal}
-        onClose={() => { setAddModal(false); setAddUserManualUsername(false); reset(); }}
+        onClose={() => { if (!saving) { setAddModal(false); setAddUserManualUsername(false); reset(); } }}
+        dismissible={!saving}
         title="Registrar nuevo usuario"
         size="md"
         footer={<>
-          <Button variant="secondary" onClick={() => { setAddModal(false); setAddUserManualUsername(false); reset(); }}>Cancelar</Button>
+          <Button variant="secondary" disabled={saving} onClick={() => { setAddModal(false); setAddUserManualUsername(false); reset(); }}>Cancelar</Button>
           <Button onClick={handleSubmit(onAddUser)} loading={saving}>
             <UserPlus size={14} /> Registrar
           </Button>
@@ -1124,6 +1141,7 @@ export default function ProfilesPage() {
       <Modal
         open={!!editUserTarget}
         onClose={() => { if (!editUserSaving) setEditUserTarget(null); }}
+        dismissible={!editUserSaving}
         title="Editar datos de la cuenta"
         size="md"
       >
@@ -1199,11 +1217,12 @@ export default function ProfilesPage() {
       {/* ══ MODAL: Confirmar eliminación ══ */}
       <Modal
         open={!!deleteTarget}
-        onClose={() => setDeleteTarget(null)}
+        onClose={() => { if (!deleting) setDeleteTarget(null); }}
+        dismissible={!deleting}
         title="Eliminar cuenta"
         size="sm"
         footer={<>
-          <Button variant="secondary" onClick={() => setDeleteTarget(null)}>Cancelar</Button>
+          <Button variant="secondary" disabled={deleting} onClick={() => setDeleteTarget(null)}>Cancelar</Button>
           <Button variant="danger" onClick={confirmDelete} loading={deleting}>
             <Trash2 size={13} /> Eliminar
           </Button>
@@ -1228,7 +1247,8 @@ export default function ProfilesPage() {
       {/* ══ MODAL: Restablecer contraseña (Admin) ══ */}
       <Modal
         open={!!resetTarget}
-        onClose={() => { setResetTarget(null); setResetPwd(""); setResetTempResult(null); }}
+        onClose={() => { if (!resetting) { setResetTarget(null); setResetPwd(""); setResetTempResult(null); } }}
+        dismissible={!resetting}
         title="Restablecer contraseña"
         size="sm"
       >
@@ -1260,7 +1280,7 @@ export default function ProfilesPage() {
               onChange={e => setResetPwd(e.target.value)}
             />
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="secondary" onClick={() => setResetTarget(null)}>Cancelar</Button>
+              <Button type="button" variant="secondary" disabled={resetting} onClick={() => setResetTarget(null)}>Cancelar</Button>
               <Button type="submit" loading={resetting}>
                 <KeyRound size={14} /> Restablecer
               </Button>
@@ -1277,8 +1297,8 @@ export default function ProfilesPage() {
         size="md"
       >
         {viewClient && (() => {
-          const ced   = extractCedula(viewClient.descripcion);
-          const tel   = viewClient.descripcion?.match(/TELEFONO:\s*([^\s|]+)/)?.[1];
+          const ced   = viewClient.cedula || extractCedula(viewClient.descripcion);
+          const tel   = viewClient.telefono || extractPhone(viewClient.descripcion);
           const sus   = carrosByUser.get(viewClient.id_usuario) ?? [];
           const rn    = getRolName((viewClient.roles ?? []) as unknown[]);
           const tab   = TABS.find(t => t.key === rn);

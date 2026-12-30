@@ -21,7 +21,6 @@ import {
   ScanBarcode,
   Plus,
   CheckCircle2,
-  Globe,
   RefreshCw,
 } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
@@ -43,6 +42,7 @@ import {
   fmtDate,
   fmtMoney,
   escapeHtml,
+  localDay,
   toIsoStr,
 } from '../../lib/utils';
 import { imagenCarro } from '../../lib/fotos';
@@ -208,27 +208,38 @@ function WebDashboard() {
 
   const load = useCallback(async () => {
     setLoadError('');
+    const isStaff = isAdmin || isMecanico;
+    const carrosReq = isStaff
+      ? carrosApi.list()
+      : user?.id_usuario
+        ? carrosApi.byUser(user.id_usuario)
+        : Promise.resolve({ data: [] as Carro[] });
+    const registrosReq = isStaff
+      ? registrosApi.list()
+      : user?.id_usuario
+        ? registrosApi.byClient(user.id_usuario)
+        : Promise.resolve({ data: [] as RegistroDetalle[] });
     const promises = [
-      carrosApi.list(),
-      registrosApi.list(),
-      isAdmin || isMecanico ? productosApi.list() : Promise.resolve({ data: [] }),
-      isAdmin ? pagosEmpleadoApi.listAll() : Promise.resolve({ data: [] }),
-      isAdmin ? facturasApi.list() : Promise.resolve({ data: [] }),
+      carrosReq,
+      registrosReq,
+      isStaff ? productosApi.list() : Promise.resolve({ data: [] as Producto[] }),
+      isAdmin ? pagosEmpleadoApi.listAll() : Promise.resolve({ data: [] as PagoEmpleadoAPI[] }),
+      isAdmin ? facturasApi.list() : Promise.resolve({ data: [] as Factura[] }),
     ];
     const [m, r, p, g, f] = await Promise.allSettled(promises);
 
-    if (m.status === 'fulfilled') setCarros(m.value.data);
-    if (r.status === 'fulfilled') setRegistros(r.value.data);
-    if (p.status === 'fulfilled') setProductos(p.value.data);
-    if (g.status === 'fulfilled') setGastos(g.value.data);
-    if (f.status === 'fulfilled') setFacturas(f.value.data);
+    if (m.status === 'fulfilled') setCarros(m.value.data as Carro[]);
+    if (r.status === 'fulfilled') setRegistros(r.value.data as RegistroDetalle[]);
+    if (p.status === 'fulfilled') setProductos(p.value.data as Producto[]);
+    if (g.status === 'fulfilled') setGastos(g.value.data as PagoEmpleadoAPI[]);
+    if (f.status === 'fulfilled') setFacturas(f.value.data as Factura[]);
 
     if (m.status === 'rejected' && r.status === 'rejected') {
       setLoadError('No se pudo cargar el resumen del taller. Revisa tu conexión e intenta de nuevo.');
     }
 
     setLoading(false);
-  }, [isAdmin, isMecanico]);
+  }, [isAdmin, isMecanico, user?.id_usuario]);
 
   useEffect(() => {
     load();
@@ -236,17 +247,25 @@ function WebDashboard() {
 
   usePolling(load, { intervalMs: 25_000 });
 
+  const mesActual = localDay(new Date()).slice(0, 7);
+
+  const cobrosMes = useMemo(
+    () => cobrosDeOrdenes(registros).filter((r) => toIsoStr(r.fecha).startsWith(mesActual)),
+    [registros, mesActual],
+  );
+
   const ingresosTotal = useMemo(
     () =>
-      cobrosDeOrdenes(registros).reduce((s, r) => s + r.costo_total, 0) +
+      cobrosMes.reduce((s, r) => s + r.costo_total, 0) +
       facturas
         .filter(
           (f) =>
             f.origen_venta === 'INVENTARIO' &&
-            !registros.some((r) => r.id_factura === f.id_factura),
+            !registros.some((r) => r.id_factura === f.id_factura) &&
+            toIsoStr(f.fecha_emision || f.fecha).startsWith(mesActual),
         )
         .reduce((s, f) => s + (f.costo_total ?? 0), 0),
-    [registros, facturas],
+    [cobrosMes, registros, facturas, mesActual],
   );
 
   const productosBajos = useMemo(
@@ -275,7 +294,7 @@ function WebDashboard() {
     const days = Array.from({ length: 7 }, (_, i) => {
       const d = new Date();
       d.setDate(d.getDate() - (6 - i));
-      return d.toISOString().slice(0, 10);
+      return localDay(d);
     });
     return days.map((day) => ({
       day: day.slice(5),
@@ -287,7 +306,7 @@ function WebDashboard() {
     const days = Array.from({ length: 7 }, (_, i) => {
       const d = new Date();
       d.setDate(d.getDate() - (6 - i));
-      return d.toISOString().slice(0, 10);
+      return localDay(d);
     });
     return days.map((day) => {
       const dayRegs = cobrosDeOrdenes(registros).filter((r) => toIsoStr(r.fecha).startsWith(day));
@@ -317,7 +336,7 @@ function WebDashboard() {
     const hoy = new Date();
     const hace7 = new Date();
     hace7.setDate(hoy.getDate() - 6);
-    const inicioStr = hace7.toISOString().slice(0, 10);
+    const inicioStr = localDay(hace7);
     const enRango = (f: unknown) => toIsoStr(f) >= inicioStr;
 
     const regsWeek = registros.filter((r) => enRango(r.fecha));
@@ -432,7 +451,7 @@ function WebDashboard() {
               to="/portal"
               className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-lg text-sm font-semibold bg-[#C81E2B] !text-white hover:bg-[#A11520] transition-colors"
             >
-              <Globe size={16} /> Abrir mi portal
+              <Wrench size={16} /> Ver mis servicios
             </Link>
           }
         />
@@ -448,7 +467,7 @@ function WebDashboard() {
               icon={CheckCircle2}
               title="No tienes órdenes activas en este momento"
               description="Cuando ingreses tu vehículo al taller, aquí verás cada avance paso a paso junto con fotos y reportes."
-              actionLabel="Ver mi historial en el portal"
+              actionLabel="Ver mi historial de servicios"
               actionTo="/portal"
             />
           ) : (
@@ -842,12 +861,12 @@ function WebDashboard() {
         {isAdmin ? (
           <Link to="/pagos" className="metric-card block">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Ingresos cobrados</span>
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Ingresos cobrados este mes</span>
               <Car size={16} className="text-slate-500" aria-hidden="true" />
             </div>
             <p className="metric-num mt-2">{fmtMoney(ingresosTotal)}</p>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              {cobrosDeOrdenes(registros).length} cobros registrados
+              {cobrosMes.length} {cobrosMes.length === 1 ? 'cobro' : 'cobros'} este mes
             </p>
           </Link>
         ) : (

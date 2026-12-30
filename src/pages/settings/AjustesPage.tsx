@@ -4,7 +4,7 @@
    ───────────────────────────────────────────── */
 
 import { useState, useEffect } from 'react';
-import { Phone, Bell, BellOff, MessageCircle, Lock, Shield, Info, ChevronRight, Check, Save, ExternalLink, LogOut, HelpCircle, Eye, EyeOff, Sun, Moon } from 'lucide-react';
+import { Phone, Bell, BellOff, MessageCircle, Lock, Shield, ChevronRight, Check, Save, ExternalLink, LogOut, Eye, EyeOff, Sun, Moon } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../lib/theme';
 import { usuariosApi, authApi } from '../../lib/api';
@@ -30,6 +30,7 @@ import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import PasswordStrengthMeter from '../../components/ui/PasswordStrengthMeter';
+import { PageHeader } from '../../components/ui/WorkshopUI';
 
 const APP_VERSION = '1.0.0';
 
@@ -55,19 +56,23 @@ function Toggle({ on, onToggle, label }: { on: boolean; onToggle: () => void; la
         onToggle();
       }}
       aria-label={label}
-      className={`relative shrink-0 w-12 h-7 rounded-full transition-colors border ${
-        on
-          ? 'bg-[#C81E2B] border-[#C81E2B]'
-          : 'bg-slate-200 dark:bg-white/15 border-slate-300 dark:border-white/20'
-      }`}
+      className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] shrink-0"
       aria-checked={on}
       role="switch"
     >
       <span
-        className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-all ${
-          on ? 'left-6' : 'left-0.5'
+        className={`relative block w-12 h-7 rounded-full transition-colors border ${
+          on
+            ? 'bg-[#C81E2B] border-[#C81E2B]'
+            : 'bg-slate-200 dark:bg-white/15 border-slate-300 dark:border-white/20'
         }`}
-      />
+      >
+        <span
+          className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-all ${
+            on ? 'left-6' : 'left-0.5'
+          }`}
+        />
+      </span>
     </button>
   );
 }
@@ -304,18 +309,12 @@ export default function AjustesPage() {
     <div className="space-y-5 pb-10 max-w-lg mx-auto">
 
       {/* ─── Header ─── */}
-      <div className="pt-2">
-        <p className="text-[10px] tracking-[0.3em] uppercase font-semibold mb-1 text-slate-500 dark:text-slate-400">
-          Configuración
-        </p>
-        <h1 className="text-[1.7rem] font-black text-slate-900 dark:text-white">Ajustes</h1>
-      </div>
+      <PageHeader section="Cuenta" title="Ajustes" />
 
       {/* ─── Perfil ─── */}
       <div className="om-surface rounded-2xl p-5 flex items-center gap-4">
         <div
-          className="w-14 h-14 rounded-2xl flex items-center justify-center font-black text-lg shrink-0"
-          style={{ background: 'rgba(225,20,40,0.15)', border: '1.5px solid rgba(225,20,40,0.3)', color: '#E11428' }}
+          className="w-14 h-14 rounded-2xl flex items-center justify-center font-black text-lg shrink-0 bg-[#FDF2F2] dark:bg-[#C81E2B]/20 border border-[#F5C2C7] dark:border-[#C81E2B]/35 text-[#C81E2B] dark:text-red-300"
         >
           {(user?.nombre_completo ?? 'U').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase()}
         </div>
@@ -396,24 +395,6 @@ export default function AjustesPage() {
           label="Cambiar contraseña"
           sub="Actualiza tu contraseña de acceso"
           onClick={() => setPwOpen(true)}
-        />
-        <Row
-          icon={<HelpCircle size={18} />}
-          color="#B45309"
-          label="¿Olvidaste tu contraseña?"
-          sub="Recuperar acceso por correo electrónico"
-          onClick={() => navigate('/recuperar')}
-          last
-        />
-      </Section>
-
-      {/* ─── Acerca de ─── */}
-      <Section title="Acerca de">
-        <Row
-          icon={<Info size={18} />}
-          color="#64748B"
-          label="OpenMotors"
-          sub={`Versión ${APP_VERSION} · ${WORKSHOP_CONTACT.ciudadCompleta}`}
           last
         />
       </Section>
@@ -427,6 +408,11 @@ export default function AjustesPage() {
         <LogOut size={16} className="inline mr-2" />
         Cerrar sesión
       </button>
+
+      {/* ─── Pie discreto Acerca de ─── */}
+      <p className="text-center text-xs text-slate-500 dark:text-slate-400 pt-1">
+        OpenMotors · Versión {APP_VERSION} · {WORKSHOP_CONTACT.ciudadCompleta}
+      </p>
 
       {/* ══ MODAL EDITAR PERFIL ══ */}
       <Modal
@@ -569,6 +555,18 @@ export default function AjustesPage() {
             autoComplete="new-password"
             error={pwErrors.pw2}
           />
+          <div className="pt-1 text-right">
+            <button
+              type="button"
+              onClick={() => {
+                setPwOpen(false);
+                navigate('/recuperar');
+              }}
+              className="inline-flex items-center min-h-[44px] sm:min-h-[36px] text-xs font-semibold text-[#C81E2B] dark:text-red-400 hover:underline"
+            >
+              ¿Olvidaste tu contraseña?
+            </button>
+          </div>
         </div>
       </Modal>
 

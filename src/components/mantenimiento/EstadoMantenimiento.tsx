@@ -108,6 +108,7 @@ export function ModalRegistroAceite({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setErrorMsg(null);
     if (!Number.isFinite(kmNum) || kmNum < 0) {
       setErrorMsg('Ingresa un kilometraje válido (0 o mayor).');
@@ -146,7 +147,8 @@ export function ModalRegistroAceite({
   return (
     <Modal
       open={open}
-      onClose={() => !saving && onClose()}
+      onClose={() => { if (!saving) onClose(); }}
+      dismissible={!saving}
       title={`Registrar cambio de aceite${placa ? ` · ${placa}` : ''}`}
       size="md"
       footer={
@@ -311,15 +313,18 @@ export function ModalRegistroAceite({
 export function EstadoCarroLive({
   carro,
   compact = false,
+  canEdit,
   onUpdated,
 }: {
   carro: Carro;
   compact?: boolean;
+  canEdit?: boolean;
   onUpdated?: () => void;
 }) {
   const { isAdmin, isMecanico } = useAuth();
   const toast = useToast();
-  const canService = isAdmin || isMecanico;
+  const isStaff = isAdmin || isMecanico;
+  const canService = isStaff && (canEdit ?? true);
 
   const [estado, setEstado] = useState<EstadoAceiteAPI | null>(null);
   const [loading, setLoading] = useState(true);
@@ -559,7 +564,9 @@ export function EstadoCarroLive({
           <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
             {canService
               ? 'Registra el último cambio de aceite indicando el tipo de aceite y cada cuántos kilómetros corresponde el siguiente. Así el sistema alertará automáticamente al cliente.'
-              : 'Cuando realices tu próximo cambio de aceite en OpenMotors, aquí verás el aceite aplicado, cuántos kilómetros faltan y te avisaremos automáticamente cuando toque cambiarlo.'}
+              : isStaff
+                ? 'Aún no hay un cambio de aceite registrado para este vehículo. Para registrarlo o modificarlo necesitas una orden asignada.'
+                : 'Cuando realices tu próximo cambio de aceite en OpenMotors, aquí verás el aceite aplicado, cuántos kilómetros faltan y te avisaremos automáticamente cuando toque cambiarlo.'}
           </p>
         )}
 
@@ -587,6 +594,10 @@ export function EstadoCarroLive({
                   </button>
                 )}
               </>
+            ) : isStaff ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Solo puedes registrar o eliminar cambios de aceite en vehículos con una orden asignada.
+              </p>
             ) : (
               <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <p className="text-xs text-slate-600 dark:text-slate-400">

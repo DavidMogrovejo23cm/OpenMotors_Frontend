@@ -39,6 +39,40 @@ const TIPOS = VEHICLE_TYPES;
 /* Marcas comunes en Ecuador (datalist, no restringe texto libre) */
 const MARCAS_EC = ['Chevrolet', 'Toyota', 'Kia', 'Hyundai', 'Suzuki', 'Nissan', 'Ford', 'Renault', 'Mazda', 'Volkswagen', 'Honda'];
 
+function esPropietarioElegible(u: Usuario, isAdmin: boolean, currentUserId?: number): boolean {
+  if (isAdmin) return true;
+  if (currentUserId != null && u.id_usuario === currentUserId) return false;
+  const roles = (u.roles ?? []) as unknown[];
+  const activeRoleNames = roles
+    .filter((r) => {
+      if (typeof r === 'string') return true;
+      if (typeof r !== 'object' || r === null) return false;
+      const role = r as { estado?: number };
+      return role.estado === 1 || role.estado === undefined;
+    })
+    .map((r) => {
+      const raw = typeof r === 'string'
+        ? r
+        : ((r as { rol?: { nombre?: string }; nombre?: string }).rol?.nombre
+          ?? (r as { nombre?: string }).nombre ?? '');
+      return raw.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    })
+    .filter(Boolean);
+  if (activeRoleNames.includes('ADMIN') || activeRoleNames.includes('MECANICO')) return false;
+  return activeRoleNames.includes('CLIENTE');
+}
+
+function dataUrlToFile(dataUrl: string, filename = 'vehiculo.jpg'): File {
+  const [header, b64] = dataUrl.split(',');
+  const mime = header?.match(/data:([^;]+)/)?.[1] || 'image/jpeg';
+  const bin = atob(b64 ?? '');
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return new File([bytes], filename, { type: mime });
+}
+
 const schema = z.object({
   placa: z
     .string()
@@ -274,6 +308,7 @@ export default function CarrosPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Carro | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Carro | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
@@ -283,6 +318,7 @@ export default function CarrosPage() {
     resolver: zodResolver(schema) as Resolver<Form>,
   });
   const watchedKm = watch('kilometraje');
+  const watchedOwnerId = Number(watch('id_usuario') ?? 0);
   const kmRetrocede = Boolean(editTarget && Number(watchedKm) < Number(editTarget.kilometraje ?? 0));
 
   const fetchData = useCallback(async () => {
@@ -374,26 +410,51 @@ export default function CarrosPage() {
        se guarda en el carro correcta, sin importar re-renders o cambios de estado. */
     const carroIdEditada = editTarget?.id_vehiculo ?? null;
     try {
-      /* Foto comprimida en el dispositivo (instantáneo, sin servidor) */
-      let fotoBase64: string | null = null;
+      let fotoUrl: string | null = null;
       if (imageFile) {
-        try { fotoBase64 = await comprimirImagen(imageFile); } catch { /* se guarda sin foto */ }
+        let dataUrl: string;
+        try {
+          dataUrl = await comprimirImagen(imageFile);
+        } catch (compErr) {
+          toast.error(getErrorMsg(compErr) || 'No se pudo procesar la imagen seleccionada.', 'Foto');
+          return;
+        }
+        setUploadMsg('Subiendo imagen...');
+        try {
+          const archivoComprimido = dataUrlToFile(dataUrl, imageFile.name || 'vehiculo.jpg');
+          const form = new FormData();
+          form.append('archivo', archivoComprimido);
+          const res = await carrosApi.upload(form);
+          const payload = res?.data as { url?: string; detail?: string; error?: string; message?: string } | undefined;
+          if (!payload?.url || typeof payload.url !== 'string') {
+            throw new Error(
+              payload?.detail || payload?.error || payload?.message || 'No se pudo subir la foto del vehículo.',
+            );
+          }
+          fotoUrl = payload.url;
+        } catch (uploadErr) {
+          toast.error(getErrorMsg(uploadErr) || 'No se pudo subir la foto del vehículo.', 'Foto');
+          return;
+        }
       }
       if (carroIdEditada != null) {
-        /* data NUNCA incluye ruta_imagen_vehiculo (no está en el schema) →
-           editar km/marca/etc. jamás toca la foto de esta ni de otro carro. */
-        await carrosApi.update(carroIdEditada, data);
-        if (fotoBase64) {
-          try { await carrosApi.update(carroIdEditada, { ruta_imagen_vehiculo: fotoBase64 }); }
-          catch { toast.error('Datos guardados, pero la foto no se pudo actualizar.'); }
-        }
+        await carrosApi.update(carroIdEditada, {
+          ...data,
+          ...(fotoUrl ? { ruta_imagen_vehiculo: fotoUrl } : {}),
+        });
         toast.success('Vehículo y propietario actualizados correctamente');
       } else {
-        const { data: nueva } = await carrosApi.create(data);
+        const { data: nueva } = await carrosApi.create({
+          ...data,
+          ...(fotoUrl ? { ruta_imagen_vehiculo: fotoUrl } : {}),
+        });
         const creada = nueva as Carro;
-        if (fotoBase64 && creada?.id_vehiculo) {
-          try { await carrosApi.update(creada.id_vehiculo, { ruta_imagen_vehiculo: fotoBase64 }); }
-          catch { toast.error('Vehículo creado, pero la foto no se guardó.'); }
+        if (fotoUrl && creada?.id_vehiculo && !creada.ruta_imagen_vehiculo) {
+          try {
+            await carrosApi.update(creada.id_vehiculo, { ruta_imagen_vehiculo: fotoUrl });
+          } catch (updateErr) {
+            toast.error(`Vehículo creado, pero la foto no se guardó: ${getErrorMsg(updateErr)}`);
+          }
         }
         toast.success('Vehículo registrado y asociado al cliente');
       }
@@ -412,13 +473,15 @@ export default function CarrosPage() {
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
     try {
       await carrosApi.remove(deleteTarget.id_vehiculo);
       toast.success('Vehículo eliminado');
       setDeleteTarget(null);
       fetchData();
     } catch (err) { toast.error(getErrorMsg(err)); }
+    finally { setDeleting(false); }
   };
 
   const ownerName = (id: number) =>
@@ -556,7 +619,8 @@ export default function CarrosPage() {
       {/* ─── Modal crear/editar ─── */}
       <Modal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => { if (!saving) setModalOpen(false); }}
+        dismissible={!saving}
         title={editTarget ? 'Editar vehículo' : 'Registrar nuevo vehículo'}
         size="lg"
         footer={
@@ -567,7 +631,7 @@ export default function CarrosPage() {
                 {uploadMsg}
               </span>
             )}
-            <Button variant="secondary" onClick={() => setModalOpen(false)}>Cancelar</Button>
+            <Button variant="secondary" disabled={saving} onClick={() => setModalOpen(false)}>Cancelar</Button>
             <Button form="carro-form" type="submit" loading={saving}>
               {editTarget ? 'Guardar cambios' : 'Registrar vehículo'}
             </Button>
@@ -749,10 +813,12 @@ export default function CarrosPage() {
                   <option value="0">Seleccionar propietario</option>
                   {[...usuarios]
                     .filter(u => {
-                      if (u.activo === false && u.id_usuario !== editTarget?.id_usuario) return false;
+                      if (!esPropietarioElegible(u, isAdmin, me?.id_usuario)) return false;
+                      if (u.activo === false && u.id_usuario !== editTarget?.id_usuario && u.id_usuario !== watchedOwnerId) return false;
                       if (!ownerQuery.trim()) return true;
                       return (
                         u.id_usuario === editTarget?.id_usuario ||
+                        u.id_usuario === watchedOwnerId ||
                         matchesSearch(ownerQuery, [u.nombre_completo, u.correo, u.nombre_usuario, u.cedula, u.telefono])
                       );
                     })
@@ -789,13 +855,14 @@ export default function CarrosPage() {
       {/* ─── Modal confirmar eliminar ─── */}
       <Modal
         open={!!deleteTarget}
-        onClose={() => setDeleteTarget(null)}
+        onClose={() => { if (!deleting) setDeleteTarget(null); }}
+        dismissible={!deleting}
         title="Eliminar vehículo"
         size="sm"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setDeleteTarget(null)}>Cancelar</Button>
-            <Button variant="danger" onClick={confirmDelete}>Eliminar</Button>
+            <Button variant="secondary" disabled={deleting} onClick={() => setDeleteTarget(null)}>Cancelar</Button>
+            <Button variant="danger" loading={deleting} onClick={confirmDelete}>Eliminar</Button>
           </>
         }
       >

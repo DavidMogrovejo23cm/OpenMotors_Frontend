@@ -3,11 +3,11 @@
    Alertas operativas de aceite, stock y órdenes.
    ───────────────────────────────────────────── */
 
-import { useRef, useEffect } from 'react';
+import { useRef, useEffect, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Bell, X, CheckCheck, ChevronRight,
-  AlertTriangle, Package, Wrench, Info, CheckCircle,
+  AlertTriangle, Package, Wrench, Hammer, Info, CheckCircle,
 } from 'lucide-react';
 import type { Notification, NotifType } from '../../hooks/useNotifications';
 import { isNativeApp } from '../../lib/platform';
@@ -15,6 +15,7 @@ import { isNativeApp } from '../../lib/platform';
 const TYPE_CONFIG: Record<NotifType, { icon: typeof Bell; pillClass: string }> = {
   oil_alert:     { icon: Wrench,        pillClass: 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300' },
   low_stock:     { icon: Package,       pillClass: 'bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300' },
+  damaged_tool:  { icon: Hammer,        pillClass: 'bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300' },
   pending_order: { icon: AlertTriangle, pillClass: 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300' },
   carro_ready:   { icon: CheckCircle,   pillClass: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' },
   info:          { icon: Info,          pillClass: 'bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-300' },
@@ -98,6 +99,7 @@ function NotifRow({ n, onRead, onDismiss, onNavigate }: {
 export function NotificationPanel({
   open,
   onClose,
+  containerRef,
   notifications,
   unread,
   loading,
@@ -108,6 +110,7 @@ export function NotificationPanel({
 }: {
   open: boolean;
   onClose: () => void;
+  containerRef?: RefObject<HTMLDivElement | null>;
   notifications: Notification[];
   unread: number;
   loading: boolean;
@@ -125,7 +128,10 @@ export function NotificationPanel({
   useEffect(() => {
     if (!open) return;
     const h = (e: MouseEvent) => {
-      if (panelRef.current && !panelRef.current.contains(e.target as Node)) onClose();
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('[data-notif-bell]')) return;
+      if (containerRef?.current?.contains(target as Node)) return;
+      if (panelRef.current && !panelRef.current.contains(target as Node)) onClose();
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -136,7 +142,7 @@ export function NotificationPanel({
       document.removeEventListener('mousedown', h);
       document.removeEventListener('keydown', onKey);
     };
-  }, [open, onClose]);
+  }, [open, onClose, containerRef]);
 
   if (!open) return null;
 
@@ -236,6 +242,7 @@ export function NotificationBell({ onClick, unread }: { onClick: () => void; unr
   return (
     <button
       type="button"
+      data-notif-bell="true"
       onClick={onClick}
       className="relative flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/10 transition-colors"
       title="Notificaciones"

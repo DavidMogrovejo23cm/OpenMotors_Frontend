@@ -1,14 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const readSrc = (relPath) => readFileSync(resolve(__dirname, '..', relPath), 'utf8');
 
 import {
   esStockBajoMinimo,
   getStockDisponible,
+  isComprobanteEnviadoOEncolado,
   itemsVentaParaApi,
   labelMetodoPago,
   mergeVentaItems,
   METODOS_PAGO_VENTA,
+  parseCantidadEnteraPositiva,
   totalItemsVenta,
+  validarCantidadesVentaFormulario,
   validarFacturaProveedorIngreso,
   validarItemsVenta,
 } from '../src/lib/inventarioHelpers.ts';
@@ -90,7 +99,7 @@ test('itemsVentaParaApi y totalItemsVenta calculan subtotales exactos a 2 decima
 test('METODOS_PAGO_VENTA y labelMetodoPago cubren métodos esperados y sin clasificar', () => {
   assert.deepEqual(
     METODOS_PAGO_VENTA.map((m) => m.value),
-    ['EFECTIVO', 'TRANSFERENCIA', 'TARJETA', 'OTRO'],
+    ['EFECTIVO', 'TRANSFERENCIA', 'OTRO'],
   );
   assert.equal(labelMetodoPago('TRANSFERENCIA'), 'Transferencia');
   assert.equal(labelMetodoPago(null), 'Sin clasificar');
@@ -121,4 +130,82 @@ test('validarFacturaProveedorIngreso exige número >= 2 chars y comprobante cuan
     }),
     null,
   );
+});
+
+test('isComprobanteEnviadoOEncolado acepta tanto sent como queued del backend', () => {
+  assert.equal(isComprobanteEnviadoOEncolado({ sent: false, queued: true }), true);
+  assert.equal(isComprobanteEnviadoOEncolado({ sent: true, queued: false }), true);
+  assert.equal(isComprobanteEnviadoOEncolado({ sent: false, queued: false }), false);
+  assert.equal(isComprobanteEnviadoOEncolado(undefined), false);
+});
+
+test('EscaneoPage valida orden, limpia correo/teléfono al cambiar cliente, maneja 401 en CSV y evita orden #?', () => {
+  const src = readSrc('src/pages/inventory/EscaneoPage.tsx');
+  assert.equal(src.includes('orden #${orden || \'?\'}`'), false);
+  assert.match(src, /exportandoCsv/);
+  assert.match(src, /res\.status === 401[\s\S]*gm:unauthorized/);
+  assert.match(src, /setClienteCorreo\(''\)[\s\S]*setClienteTelefono\(''\)/);
+  assert.match(src, /useState\('0'\)/);
+});
+
+test('InventoryPage resetea paginación al cambiar stockView, protege modales apilados y valida venta puntual', () => {
+  const src = readSrc('src/pages/inventory/InventoryPage.tsx');
+  assert.match(src, /dismissible=\{!addStockOpen && !provModalOpen\}/);
+  assert.match(src, /dismissible=\{!provModalOpen\}/);
+  assert.match(src, /const \[deletingProduct, setDeletingProduct\]/);
+  assert.match(src, /const \[togglingIds,\s*setTogglingIds\]/);
+  assert.match(src, /const \[deletingCatId,\s*setDeletingCatId\]/);
+  const idxEnUso = src.indexOf('const enUso = productos.some');
+  const idxConfirmCat = src.indexOf("window.confirm('¿Eliminar esta categoría?')");
+  assert.ok(idxEnUso > 0 && idxConfirmCat > idxEnUso, 'enUso debe validarse antes de window.confirm');
+});
+
+test('HerramientasPage, ProveedoresPage y FacturaProveedorInput preservan legacy, anti-doble clic y error de cámara', () => {
+  const herr = readSrc('src/pages/herramientas/HerramientasPage.tsx');
+  assert.match(herr, /DISPONIBLE:\s*'OPERATIVA'/);
+  assert.match(herr, /MANTENIMIENTO:\s*'EN_MANTENIMIENTO'/);
+  assert.match(herr, /FUERA_SERVICIO:\s*'FUERA_SERVICIO'/);
+  assert.match(herr, /Limpiar filtros/);
+
+  const prov = readSrc('src/pages/proveedores/ProveedoresPage.tsx');
+  assert.match(prov, /const \[saving,\s*setSaving\]\s*=\s*useState\(false\)/);
+  assert.match(prov, /existingCodigos/);
+  assert.match(prov, /loadError/);
+  assert.match(prov, /const isSinCodigo = codigo === 'SIN-CODIGO'/);
+
+  const fac = readSrc('src/components/inventory/FacturaProveedorInput.tsx');
+  assert.match(fac, /catch \(camErr\)/);
+  assert.match(fac, /setUploadError\(/);
+  assert.match(fac, /mountedRef/);
+  assert.match(fac, /uploadTokenRef/);
+});
+
+test('validarCantidadesVentaFormulario rechaza 0, vacío, negativos y decimales en principal o extras sin descartarlos silenciosamente', () => {
+  assert.equal(parseCantidadEnteraPositiva('0'), null);
+  assert.equal(parseCantidadEnteraPositiva(''), null);
+  assert.equal(parseCantidadEnteraPositiva('-2'), null);
+  assert.equal(parseCantidadEnteraPositiva('1.5'), null);
+  assert.equal(parseCantidadEnteraPositiva('3'), 3);
+
+  assert.match(validarCantidadesVentaFormulario(prodA, '0', []) ?? '', /Cantidad inválida/i);
+  assert.match(validarCantidadesVentaFormulario(prodA, '', [{ producto: prodB, cantidad: 1 }]) ?? '', /Pastillas Freno/);
+  assert.match(validarCantidadesVentaFormulario(prodA, '1', [{ producto: prodB, cantidad: 0 }]) ?? '', /Filtro Aceite/);
+  assert.match(validarCantidadesVentaFormulario(prodA, '1', [{ producto: prodB, cantidad: -1 }]) ?? '', /Filtro Aceite/);
+  assert.equal(validarCantidadesVentaFormulario(prodA, '2', [{ producto: prodB, cantidad: 1 }]), null);
+});
+
+test('InventoryPage y EscaneoPage cumplen contratos de foto en error, cabecera sin duplicado y sincronización de offset', () => {
+  const inv = readSrc('src/pages/inventory/InventoryPage.tsx');
+  assert.match(inv, /validarCantidadesVentaFormulario\(sellTarget, sellQty, sellExtras\)/);
+  assert.match(inv, /validarCantidadesVentaFormulario\(vnTarget, vnQty, vnExtras\)/);
+  assert.doesNotMatch(inv, /finally\s*\{\s*setSaving\(false\);\s*setImageFile\(null\)/);
+  assert.equal(
+    (inv.match(/openHistorialFacturas\(\)/g) ?? []).length,
+    1,
+    'Historial de facturas no debe duplicarse en cabecera',
+  );
+
+  const esc = readSrc('src/pages/inventory/EscaneoPage.tsx');
+  assert.doesNotMatch(esc, /await load\(0\);\s*setOffset\(0\);/);
+  assert.match(esc, /if \(offset !== 0\) setOffset\(0\);\s*else await load\(0\);/);
 });

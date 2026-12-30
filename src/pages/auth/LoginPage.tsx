@@ -40,7 +40,7 @@ const Ring = ({ color = '#E11428', size = 18 }: { color?: string; size?: number 
 
 /* ═══════════════════════════════════════════════════════════ */
 export default function LoginPage() {
-  const { login, loading, user, token } = useAuth();
+  const { login, loading, user, token, isAdmin, isMecanico, isCliente } = useAuth();
   const navigate     = useNavigate();
   const toast        = useToast();
   const [params]     = useSearchParams();
@@ -48,8 +48,11 @@ export default function LoginPage() {
 
   /* Navegación reactiva — se dispara cuando hay sesión válida en el contexto */
   useEffect(() => {
-    if (user && token) navigate('/dashboard', { replace: true });
-  }, [user, token, navigate]);
+    if (user && token) {
+      const target = !isAdmin && !isMecanico && isCliente ? '/portal' : '/dashboard';
+      navigate(target, { replace: true });
+    }
+  }, [user, token, isAdmin, isMecanico, isCliente, navigate]);
 
   /* Verificación email y aviso de expiración por inactividad */
   useEffect(() => {

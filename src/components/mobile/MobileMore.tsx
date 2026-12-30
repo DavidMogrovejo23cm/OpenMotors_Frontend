@@ -6,10 +6,11 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { KeyRound, LogOut, Moon, Sun, X } from 'lucide-react';
+import { KeyRound, LogOut, MessageCircle, Moon, Sun, X } from 'lucide-react';
 import { initials } from '../../lib/utils';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../lib/theme';
+import { whatsappCitaLink } from '../../lib/constants';
 import { buildNavGroups } from '../layout/navConfig';
 import { lockBackgroundScroll, unlockBackgroundScroll } from '../ui/Modal';
 
@@ -92,11 +93,26 @@ export default function MobileMore({
 
   if (!open) return null;
 
-  const groups = buildNavGroups({
+  const esClientePuro = !isAdmin && !isMecanico;
+  const rawGroups = buildNavGroups({
     isAdmin,
     isMecanico,
     permisos: user?.permisos,
   });
+
+  const groups = esClientePuro
+    ? rawGroups
+        .map((group) => ({
+          ...group,
+          items: group.items.filter((item) => item.to !== '/portal' && item.to !== '/mi-carro'),
+        }))
+        .filter((group) => group.items.length > 0)
+    : rawGroups;
+
+  const clientItems = esClientePuro ? groups.flatMap((group) => group.items) : [];
+  const whatsappUrl = whatsappCitaLink(
+    `Hola! Soy ${nombre || 'cliente'} y quiero agendar o consultar sobre mi vehículo en OpenMotors.`,
+  );
 
   const go = (to: string) => {
     onClose();
@@ -136,13 +152,13 @@ export default function MobileMore({
 
       {/* Grupos de módulos */}
       <div className="m-more-scroll space-y-5 overflow-x-hidden">
-        {groups.map((group) => (
-          <section key={group.id} className="space-y-2 min-w-0">
+        {esClientePuro ? (
+          <section className="space-y-2 min-w-0">
             <h2 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-1">
-              {group.title}
+              Atención y cuenta
             </h2>
             <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-2 sm:gap-2.5">
-              {group.items.map((item) => {
+              {clientItems.map((item) => {
                 const Icon = item.icon;
                 const active = item.end
                   ? loc.pathname === item.to
@@ -174,9 +190,66 @@ export default function MobileMore({
                   </button>
                 );
               })}
+
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={onClose}
+                className="flex items-center gap-2 sm:gap-2.5 p-2.5 sm:p-3 rounded-xl border text-left min-h-[52px] min-w-0 w-full transition-colors bg-white dark:bg-[#161B24] border-slate-200 dark:border-white/10 text-slate-800 dark:text-slate-100"
+              >
+                <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                  <MessageCircle size={18} aria-hidden="true" />
+                </div>
+                <span className="text-[13px] font-semibold leading-tight min-w-0 break-words">
+                  Agendar / WhatsApp
+                </span>
+              </a>
             </div>
           </section>
-        ))}
+        ) : (
+          groups.map((group) => (
+            <section key={group.id} className="space-y-2 min-w-0">
+              <h2 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-1">
+                {group.title}
+              </h2>
+              <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-2 sm:gap-2.5">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const active = item.end
+                    ? loc.pathname === item.to
+                    : loc.pathname === item.to || loc.pathname.startsWith(item.to + '/');
+                  return (
+                    <button
+                      key={item.to}
+                      type="button"
+                      onClick={() => go(item.to)}
+                      aria-current={active ? 'page' : undefined}
+                      className={`flex items-center gap-2 sm:gap-2.5 p-2.5 sm:p-3 rounded-xl border text-left min-h-[52px] min-w-0 w-full transition-colors ${
+                        active
+                          ? 'bg-[#FDF2F2] border-[#C81E2B] text-[#A11520] dark:bg-[#C81E2B]/20 dark:border-[#E12D39] dark:text-red-300'
+                          : 'bg-white dark:bg-[#161B24] border-slate-200 dark:border-white/10 text-slate-800 dark:text-slate-100'
+                      }`}
+                    >
+                      <div
+                        className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                          active
+                            ? 'bg-[#C81E2B] text-white'
+                            : 'bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        <Icon size={18} aria-hidden="true" />
+                      </div>
+                      <span className="text-[13px] font-semibold leading-tight min-w-0 break-words">
+                        {item.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ))
+        )}
 
         {/* Preferencias rápidas y salida */}
         <section className="space-y-2 pt-2 border-t border-slate-200 dark:border-white/10">

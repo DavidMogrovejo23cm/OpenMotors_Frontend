@@ -16,6 +16,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import {
   detalleKind, cleanDescripcion, splitTotales,
 } from '../../lib/detalles';
+import { isComprobanteEnviadoOEncolado } from '../../lib/inventarioHelpers';
+import { validarCorreo } from '../../lib/validaciones';
 import type { Factura, RegistroDetalle } from '../../types';
 
 interface DetalleFila {
@@ -38,7 +40,8 @@ const genNumero = ordenNumero;
 
 export default function InvoicePage() {
   const { id }   = useParams<{ id: string }>();
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, isMecanico } = useAuth();
+  const isStaff = isAdmin || isMecanico;
   const toast = useToast();
 
   const [reg,       setReg]       = useState<RegistroDetalle | null>(null);
@@ -50,15 +53,24 @@ export default function InvoicePage() {
 
   useEffect(() => {
     if (!id) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    setReg(null);
+    setDetalles([]);
+    setResendEmail('');
+    setResending(false);
+
     async function load() {
       try {
-        const isDirectSale = id.startsWith('f_');
-        const realId = isDirectSale ? id.replace('f_', '') : id;
+        const isDirectSale = id!.startsWith('f_');
+        const realId = isDirectSale ? id!.replace('f_', '') : id!;
 
         if (isDirectSale) {
           // VENTA DIRECTA (Sin registro)
           try {
             const facReq = await facturasApi.get(Number(realId));
+            if (cancelled) return;
             const factura = facReq.data as Factura;
             
             // Creamos un "pseudo-registro" para que la UI no se rompa
@@ -88,8 +100,10 @@ export default function InvoicePage() {
             });
             
             const { data } = await detallesFacturaApi.byFactura(factura.id_factura);
+            if (cancelled) return;
             setDetalles((data as DetalleFila[]) ?? []);
           } catch (err) {
+            if (cancelled) return;
             const status = (err as { response?: { status?: number } })?.response?.status;
             if (status === 401) {
               localStorage.removeItem('gm_token');
@@ -102,25 +116,32 @@ export default function InvoicePage() {
         } else {
           // NOTA DE SERVICIO (Con registro)
           const det = await registrosApi.get(Number(realId));
+          if (cancelled) return;
           const found = det.data as RegistroDetalle;
           if (!found?.id_registro) { setError('Registro no encontrado'); setLoading(false); return; }
           setReg(found);
           if (found.detalles?.length) {
             setDetalles(found.detalles as DetalleFila[]);
-          } else {
+          } else if (found.id_factura) {
             try {
               const { data } = await detallesFacturaApi.byFactura(found.id_factura);
+              if (cancelled) return;
               setDetalles((data as DetalleFila[]) ?? []);
-            } catch { setDetalles([]); }
+            } catch {
+              if (!cancelled) setDetalles([]);
+            }
+          } else {
+            setDetalles([]);
           }
         }
       } catch {
-        setError('Error al cargar el comprobante');
+        if (!cancelled) setError('Error al cargar el comprobante');
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
-    load();
+    void load();
+    return () => { cancelled = true; };
   }, [id]);
 
   if (loading) return (
@@ -141,7 +162,10 @@ export default function InvoicePage() {
     </div>
   );
 
-  const numComp  = genNumero(reg.id_registro);
+  const isDirectSale = Boolean(id?.startsWith('f_'));
+  const numComp  = isDirectSale && reg.id_factura
+    ? `FAC-${String(reg.id_factura).padStart(6, '0')}`
+    : genNumero(reg.id_registro);
   const cedula   = reg.cliente_cedula || extractCedula('');
   const telefono = reg.cliente_telefono || extractPhone('');
   const correoCliente = reg.cliente_correo || '';
@@ -149,12 +173,10 @@ export default function InvoicePage() {
   const estInfo  = ESTADO_LABEL[reg.estado] ?? ESTADO_LABEL[0];
   const mecanico = reg.nombre_encargado ?? 'Técnico OpenMotors';
 
-  /* Quién despachó / cobró el pedido: el encargado del registro;
-     si no existe, el usuario que emite el comprobante; en último caso, el cliente. */
-  const despachadoPor = reg.nombre_encargado
-    ?? user?.nombre_completo
-    ?? reg.nombre_cliente
-    ?? 'OpenMotors';
+  /* Quién despachó / cobró el pedido: para clientes sólo se muestra el responsable o taller. */
+  const despachadoPor = isStaff
+    ? (reg.nombre_encargado ?? user?.nombre_completo ?? reg.nombre_cliente ?? 'OpenMotors')
+    : (reg.nombre_encargado || WORKSHOP_CONTACT.nombre);
   /* Desde qué cuenta se realizó el comprobante (usuario autenticado). */
   const cuentaEmisora = user?.correo
     ?? (user?.nombre_usuario ? `@${user.nombre_usuario}` : null)
@@ -167,7 +189,13 @@ export default function InvoicePage() {
   const hayDetalles = detalles.length > 0;
   // La liquidación del servidor ya incluye los descuentos de la nota de venta.
   const subtotalFactura = reg.costo_total ?? totalDetalles;
-  const descuentoFactura = hayDetalles ? Math.round((subtotalFactura - totalMano - totalRep) * 100) / 100 : totalDesc;
+  const diffDescuento = Math.round((subtotalFactura - totalMano - totalRep) * 100) / 100;
+  const descuentoFactura =
+    totalDesc < 0
+      ? totalDesc
+      : hayDetalles && diffDescuento < 0
+        ? diffDescuento
+        : 0;
   const saldoFactura = reg.saldo_pendiente ?? Math.max(0, Math.round((subtotalFactura - (reg.monto_pagado ?? 0)) * 100) / 100);
 
   return (
@@ -193,18 +221,30 @@ export default function InvoicePage() {
                 disabled={resending}
                 onClick={async () => {
                   const destino = (resendEmail || correoCliente || '').trim();
-                  if (!destino || !destino.includes('@')) {
-                    toast.error('Escribe un correo válido para enviar el comprobante');
+                  const errCorreo = validarCorreo(destino, true);
+                  if (errCorreo) {
+                    toast.error(errCorreo);
                     return;
                   }
                   setResending(true);
                   try {
+                    const fechaFormateada = reg.fecha
+                      ? fmtDate(reg.fecha)
+                      : new Date().toLocaleDateString('es-EC', { day: '2-digit', month: 'long', year: 'numeric' });
                     const res = (await productosApi.enviarComprobante({
                       correo: destino,
                       nombreCliente: reg.nombre_cliente || 'Consumidor final',
+                      fecha: fechaFormateada,
                       idFactura: reg.id_factura || null,
                       referencia: reg.id_factura ? `FAC-${String(reg.id_factura).padStart(5, '0')}` : undefined,
                       total: subtotalFactura,
+                      cliente: {
+                        nombre: reg.nombre_cliente || 'Consumidor final',
+                        cedula: cedula || '',
+                        telefono: telefono || '',
+                        correo: destino,
+                        direccion: direccionCliente || '',
+                      },
                       items: detalles.map(d => ({
                         idProducto: d.idProducto ?? 0,
                         cantidad: d.cantidad ?? 1,
@@ -212,9 +252,16 @@ export default function InvoicePage() {
                         pvp: d.precioUnitario ?? 0,
                         subtotal: d.subtotal ?? 0,
                       })),
-                    })).data as { sent?: boolean; mensaje?: string };
-                    if (res.sent) toast.success(`Comprobante enviado a ${destino}`);
-                    else toast.warning(res.mensaje || 'No se pudo enviar el correo; la venta sigue guardada.');
+                    })).data as { sent?: boolean; queued?: boolean; mensaje?: string };
+                    if (isComprobanteEnviadoOEncolado(res)) {
+                      toast.success(
+                        res.queued
+                          ? `Comprobante programado para envío a ${destino}`
+                          : `Comprobante enviado a ${destino}`,
+                      );
+                    } else {
+                      toast.warning(res.mensaje || 'No se pudo enviar el correo; la venta sigue guardada.');
+                    }
                   } catch (err) {
                     toast.error(getErrorMsg(err));
                   } finally {
@@ -271,7 +318,7 @@ export default function InvoicePage() {
                 borderRadius: 12, padding: '10px 18px', boxShadow: '0 4px 12px rgba(220,38,38,0.05)'
               }}>
                 <p style={{ color: '#DC2626', fontSize: 9, fontWeight: 900, letterSpacing: '0.2em', textTransform: 'uppercase' }}>
-                  Nota de Servicio
+                  {isDirectSale ? 'Comprobante de Venta' : 'Nota de Servicio'}
                 </p>
                 <p className="font-black" style={{ color: '#7F1D1D', fontSize: 22, letterSpacing: '-0.5px', marginTop: 2 }}>
                   {numComp}
@@ -450,7 +497,7 @@ export default function InvoicePage() {
                       <td className="px-3 py-3 text-sm text-gray-500 font-mono text-center">{d.cantidad ?? 1}</td>
                       <td className="px-3 py-3">
                         <p className="text-sm font-bold text-gray-800">{cleanDescripcion(d.descripcion) || "Detalle"}</p>
-                        {isDesc && <p className="text-[10px] text-emerald-500 mt-0.5 font-semibold">Descuento histórico</p>}
+                        {isDesc && <p className="text-[10px] text-emerald-500 mt-0.5 font-semibold">Descuento aplicado</p>}
                       </td>
                       <td className="px-3 py-3 text-sm text-gray-500 text-right">{fmtMoney(Number(d.precioUnitario ?? 0))}</td>
                       <td className={`px-3 py-3 text-sm font-black text-right ${isDesc ? "text-emerald-700" : "text-gray-800"}`}>{fmtMoney(Number(d.subtotal ?? 0))}</td>
@@ -482,9 +529,11 @@ export default function InvoicePage() {
                 <p className="text-xs text-gray-400 mt-0.5">
                   Despachado por: <span className="font-semibold text-gray-600">{despachadoPor}</span>
                 </p>
-                <p className="text-xs text-gray-400">
-                  Cuenta: <span className="font-mono text-gray-600">{cuentaEmisora}</span>
-                </p>
+                {isStaff && (
+                  <p className="text-xs text-gray-400">
+                    Cuenta: <span className="font-mono text-gray-600">{cuentaEmisora}</span>
+                  </p>
+                )}
               </div>
             </div>
             
@@ -511,7 +560,7 @@ export default function InvoicePage() {
                     </span>
                     <span className="font-black text-amber-800 text-sm">{fmtMoney(totalRep)}</span>
                   </div>
-                  {descuentoFactura !== 0 && (
+                  {descuentoFactura < 0 && (
                     <div className="flex justify-between items-center py-2 px-3 rounded-lg"
                          style={{ background: '#ECFDF5', border: '1px solid #BBF7D0' }}>
                       <span className="text-xs text-emerald-700 font-semibold flex items-center gap-2">
@@ -567,7 +616,7 @@ export default function InvoicePage() {
         </div>
 
         {/* ── Garantía ── */}
-        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between"
+        <div className="px-6 py-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3"
              style={{ background: 'linear-gradient(90deg,#F0FDF4,#ECFDF5)' }}>
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
@@ -576,12 +625,12 @@ export default function InvoicePage() {
             </div>
             <div>
               <p className="text-[11px] font-black text-emerald-800 uppercase tracking-wider">Garantía de servicio</p>
-              <p className="text-[10px] text-emerald-600 mt-0.5">30 días en mano de obra · 90 días en repuestos instalados</p>
+              <p className="text-[10px] text-emerald-700 mt-0.5">30 días en mano de obra · 90 días en repuestos instalados</p>
             </div>
           </div>
-          <div className="text-right">
-            <p className="text-[9px] font-bold text-emerald-600 uppercase tracking-wider">Presenta este comprobante</p>
-            <p className="text-[9px] text-emerald-500">para hacer válida tu garantía</p>
+          <div className="text-left sm:text-right">
+            <p className="text-[9px] font-bold text-emerald-700 uppercase tracking-wider">Presenta este comprobante</p>
+            <p className="text-[9px] text-emerald-700">para hacer válida tu garantía</p>
           </div>
         </div>
 
@@ -589,14 +638,15 @@ export default function InvoicePage() {
         <div style={{ background: '#0C0C10' }} className="flex flex-wrap items-center justify-between gap-2 px-6 py-3.5">
           <div className="flex items-center gap-3">
             <CheckCircle size={12} style={{ color: '#10B981' }} />
-            <p style={{ color: 'rgba(255,255,255,0.45)', fontSize: 10 }}>
+            <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: 10 }}>
               {WORKSHOP_CONTACT.horario} · {WORKSHOP_CONTACT.web}
             </p>
           </div>
           <div className="flex items-center gap-4">
             <a href={whatsappCitaLink('Hola, quiero agendar una cita en OpenMotors')}
                target="_blank" rel="noopener noreferrer"
-               style={{ color: '#047857', fontSize: 12, fontWeight: 700, display:'flex', alignItems:'center', gap:4 }}>
+               className="inline-flex items-center gap-1.5 min-h-[44px] px-2 font-bold text-xs"
+               style={{ color: '#34D399' }}>
               <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
               </svg>

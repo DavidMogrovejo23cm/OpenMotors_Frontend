@@ -9,7 +9,7 @@ export default function NotFoundPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const homePath = !isAuthenticated ? '/login' : isCliente ? '/portal' : '/dashboard';
-  const homeLabel = !isAuthenticated ? 'Ir a iniciar sesión' : isCliente ? 'Volver al portal' : 'Volver al inicio';
+  const homeLabel = !isAuthenticated ? 'Ir a iniciar sesión' : 'Volver al inicio';
 
   const handleBack = () => {
     if (hasRouterHistory()) navigate(-1);

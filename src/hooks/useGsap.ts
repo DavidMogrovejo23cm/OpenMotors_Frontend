@@ -280,9 +280,9 @@ export function usePageEntrance() {
 
       const tl = gsap.timeline({ defaults: { ease: 'power3.out' } });
       const d = isNativeApp ? 0.5 : 1;
-      if (headers.length)  tl.fromTo(headers,  { y: -18, opacity: 0 }, { y: 0, opacity: 1, duration: 0.55 * d, stagger: 0.05 * d, overwrite: 'auto' });
+      if (headers.length)  tl.fromTo(headers,  { y: -18, opacity: 0 }, { y: 0, opacity: 1, duration: 0.55 * d, stagger: 0.05 * d, clearProps: 'transform', overwrite: 'auto' });
       if (cards.length)    tl.fromTo(cards,    { y: 36, opacity: 0, scale: 0.97 }, { y: 0, opacity: 1, scale: 1, stagger: 0.07 * d, duration: 0.6 * d, clearProps: 'transform', overwrite: 'auto' }, '-=0.3');
-      if (sections.length) tl.fromTo(sections, { y: 24, opacity: 0 }, { y: 0, opacity: 1, stagger: 0.08 * d, duration: 0.55 * d, overwrite: 'auto' }, '-=0.35');
+      if (sections.length) tl.fromTo(sections, { y: 24, opacity: 0 }, { y: 0, opacity: 1, stagger: 0.08 * d, duration: 0.55 * d, clearProps: 'transform', overwrite: 'auto' }, '-=0.35');
       if (rows.length)     tl.fromTo(rows,     { x: -12, opacity: 0 }, { x: 0, opacity: 1, stagger: 0.04 * d, duration: 0.4 * d, overwrite: 'auto' }, '-=0.3');
     }, pageRef);
     return () => ctx.revert();

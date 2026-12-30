@@ -8,9 +8,31 @@ import { useEffect, useState, useMemo } from 'react';
 import { Star, Gift, Trophy, Zap, Award, Users, Fuel } from 'lucide-react';
 import { registrosApi, carrosApi, usuariosApi, combustibleApi } from '../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
+import { useTheme } from '../../lib/theme';
 import type { RegistroDetalle, Carro, Usuario } from '../../types';
 import { fmtDate, fmtMoney, toIsoStr } from '../../lib/utils';
 import { puntosCanjeadosEnRegistros } from '../../lib/puntos';
+
+function esUsuarioCliente(u: Usuario): boolean {
+  const roles = (u.roles ?? []) as unknown[];
+  const activeNames = roles
+    .filter((r) => {
+      if (typeof r === 'string') return true;
+      if (typeof r !== 'object' || r === null) return false;
+      const role = r as { estado?: number };
+      return role.estado === 1 || role.estado === undefined;
+    })
+    .map((r) => {
+      const raw = typeof r === 'string'
+        ? r
+        : ((r as { rol?: { nombre?: string }; nombre?: string }).rol?.nombre
+          ?? (r as { nombre?: string }).nombre ?? '');
+      return raw.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    })
+    .filter(Boolean);
+  if (activeNames.includes('ADMIN') || activeNames.includes('MECANICO')) return false;
+  return activeNames.length === 0 || activeNames.includes('CLIENTE');
+}
 
 /* ── Tabla de puntos por cilindraje ── */
 const POINTS_TABLE: { max: number; pts: number; label: string; color: string }[] = [
@@ -72,6 +94,8 @@ interface UserPoints {
 
 export default function PuntosPage() {
   const { user, isAdmin, isMecanico } = useAuth();
+  const [theme] = useTheme();
+  const isDark = theme === 'dark';
   const [data,    setData]    = useState<UserPoints[]>([]);
   const [loading, setLoading] = useState(true);
   const [selUser, setSelUser] = useState<number | null>(null);
@@ -79,8 +103,12 @@ export default function PuntosPage() {
 
   useEffect(() => {
     async function load() {
+      const isStaff = isAdmin || isMecanico;
       const [rr, mr, ur, cr] = await Promise.allSettled([
-        registrosApi.list(), carrosApi.list(), usuariosApi.list(), combustibleApi.list(),
+        registrosApi.list(),
+        carrosApi.list(),
+        isStaff ? usuariosApi.list() : Promise.resolve({ data: user ? [user] : [] as Usuario[] }),
+        combustibleApi.list(),
       ]);
       const records: RegistroDetalle[] = rr.status === 'fulfilled' ? rr.value.data : [];
       const carros:   Carro[]            = mr.status === 'fulfilled' ? mr.value.data : [];
@@ -89,8 +117,12 @@ export default function PuntosPage() {
 
       const carroMap = new Map(carros.map(m => [m.placa, m]));
 
-      /* Calcular puntos por usuario cliente */
-      const clienteUsers = (isAdmin || isMecanico) ? users : users.filter(u => u.id_usuario === user?.id_usuario);
+      /* Calcular puntos por usuario cliente:
+         - Staff: solo clientes reales (excluye ADMIN/MECANICO)
+         - Cliente: solo el usuario autenticado sin llamar usuariosApi.list() */
+      const clienteUsers = isStaff
+        ? users.filter(esUsuarioCliente)
+        : (user ? [user] : []);
 
       const userPoints: UserPoints[] = clienteUsers.map(u => {
         const userCarros = carros.filter(m => m.id_usuario === u.id_usuario);
@@ -140,11 +172,11 @@ export default function PuntosPage() {
   }, [user, isAdmin, isMecanico]);
 
   const selected = useMemo(() => data.find(d => d.usuario.id_usuario === selUser) ?? data[0], [data, selUser]);
-  const disponibles = (selected?.totales ?? 0) - (selected?.canjeados ?? 0);
+  const disponibles = Math.max(0, (selected?.totales ?? 0) - (selected?.canjeados ?? 0));
   const nivel       = getLevel(disponibles);
   const next        = nextLevel(disponibles);
   const lvlPct      = next ? Math.round(((disponibles - nivel.min) / (next.min - nivel.min)) * 100) : 100;
-  const cashback    = Math.floor(disponibles / 100) * 5;
+  const cashback    = Math.max(0, Math.floor(disponibles / 100) * 5);
 
   if (loading) return (
     <div className="space-y-4">
@@ -175,10 +207,11 @@ export default function PuntosPage() {
       {/* ── Selector de usuario (solo admin/mec) ── */}
       {(isAdmin || isMecanico) && data.length > 1 && (
         <div className="flex items-center gap-3 flex-wrap">
-          <span className="text-[11px] dark:text-white/35 text-slate-900/35 font-bold uppercase tracking-wider">Cliente:</span>
+          <span className="text-[11px] dark:text-white/35 text-slate-600 font-bold uppercase tracking-wider">Cliente:</span>
           {data.map(d => (
             <button
               key={d.usuario.id_usuario}
+              type="button"
               onClick={() => setSelUser(d.usuario.id_usuario)}
               className={`filter-chip ${selUser === d.usuario.id_usuario ? 'active' : ''}`}
             >
@@ -194,8 +227,10 @@ export default function PuntosPage() {
           <div
             className="gm-card-d rounded-3xl p-7 relative overflow-hidden"
             style={{
-              background: `linear-gradient(135deg, #17171E 0%, ${nivel.color}12 60%, #111115 100%)`,
-              borderColor: `${nivel.color}30`,
+              background: isDark
+                ? `linear-gradient(135deg, #17171E 0%, ${nivel.color}14 60%, #111115 100%)`
+                : `linear-gradient(135deg, #FFFFFF 0%, ${nivel.color}14 60%, #F8FAFC 100%)`,
+              borderColor: isDark ? `${nivel.color}30` : `${nivel.color}40`,
             }}
           >
             {/* Glow decorativo */}
@@ -213,19 +248,19 @@ export default function PuntosPage() {
               </div>
               {/* Puntos */}
               <div className="flex-1">
-                <p className="text-[11px] dark:text-white/30 text-slate-900/30 font-bold uppercase tracking-widest mb-1">
+                <p className="text-[11px] dark:text-white/50 text-slate-600 font-bold uppercase tracking-widest mb-1">
                   {selected.usuario.nombre_completo}
                 </p>
                 <div className="flex items-baseline gap-3">
                   <p className="text-5xl font-black dark:text-white text-slate-900">{disponibles}</p>
-                  <p className="text-xl dark:text-white/40 text-slate-900/40 font-bold">pts</p>
+                  <p className="text-xl dark:text-white/50 text-slate-500 font-bold">pts</p>
                 </div>
                 <p className="font-black text-lg mt-0.5" style={{ color: nivel.color }}>
                   Nivel {nivel.label}
                 </p>
                 {next && (
                   <div className="mt-3 max-w-xs">
-                    <div className="flex justify-between text-[11px] dark:text-white/35 text-slate-900/35 mb-1">
+                    <div className="flex justify-between text-[11px] dark:text-white/55 text-slate-600 mb-1">
                       <span>Hacia {next.label}</span>
                       <span>{next.min - disponibles} pts más</span>
                     </div>
@@ -239,30 +274,29 @@ export default function PuntosPage() {
                 )}
               </div>
               {/* Cashback */}
-              <div className="shrink-0 text-center px-6 py-4 rounded-2xl"
-                   style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.2)' }}>
-                <Gift size={20} className="mx-auto mb-1 text-emerald-400" />
-                <p className="text-3xl font-black text-emerald-400">{fmtMoney(cashback)}</p>
-                <p className="text-[11px] dark:text-white/35 text-slate-900/35 mt-0.5">Cashback disponible</p>
-                <p className="text-[10px] text-emerald-400/50 mt-1">{Math.floor(disponibles / 100) * 100} pts listos</p>
+              <div className="shrink-0 text-center px-6 py-4 rounded-2xl bg-emerald-50/90 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/25">
+                <Gift size={20} className="mx-auto mb-1 text-emerald-700 dark:text-emerald-400" />
+                <p className="text-3xl font-black text-emerald-700 dark:text-emerald-400">{fmtMoney(cashback)}</p>
+                <p className="text-[11px] text-slate-600 dark:text-white/55 mt-0.5">Cashback disponible</p>
+                <p className="text-[10px] text-emerald-700/80 dark:text-emerald-400/70 mt-1">{Math.floor(disponibles / 100) * 100} pts listos</p>
               </div>
             </div>
           </div>
 
           {/* ── Tabs ── */}
           <div className="tab-nav">
-            <button className={`tab-btn ${tab === 'resumen'  ? 'active' : ''}`} onClick={() => setTab('resumen')}>
+            <button type="button" className={`tab-btn ${tab === 'resumen'  ? 'active' : ''}`} onClick={() => setTab('resumen')}>
               Resumen
             </button>
-            <button className={`tab-btn ${tab === 'historia' ? 'active' : ''}`} onClick={() => setTab('historia')}>
+            <button type="button" className={`tab-btn ${tab === 'historia' ? 'active' : ''}`} onClick={() => setTab('historia')}>
               Historial
             </button>
             {(isAdmin || isMecanico) && (
-              <button className={`tab-btn ${tab === 'ranking' ? 'active' : ''}`} onClick={() => setTab('ranking')}>
+              <button type="button" className={`tab-btn ${tab === 'ranking' ? 'active' : ''}`} onClick={() => setTab('ranking')}>
                 Ranking
               </button>
             )}
-            <button className={`tab-btn ${tab === 'reglas'   ? 'active' : ''}`} onClick={() => setTab('reglas')}>
+            <button type="button" className={`tab-btn ${tab === 'reglas'   ? 'active' : ''}`} onClick={() => setTab('reglas')}>
               Reglas
             </button>
           </div>
@@ -494,13 +528,12 @@ export default function PuntosPage() {
                     { pts: 1000, val: 55, desc: 'Kit de mantenimiento completo' },
                   ].map(c => (
                     <div key={c.pts}
-                         className="flex items-center justify-between px-4 py-3 rounded-xl"
-                         style={{ background: 'rgba(255,255,255,0.025)', border: '1px solid rgba(255,255,255,0.06)' }}>
+                         className="flex items-center justify-between px-4 py-3 rounded-xl bg-slate-50 dark:bg-white/[0.025] border border-slate-200/80 dark:border-white/[0.06]">
                       <div>
-                        <p className="text-[13px] dark:text-white/75 text-slate-900/75 font-semibold">{c.pts} pts</p>
-                        <p className="text-[11px] dark:text-white/30 text-slate-900/30">{c.desc}</p>
+                        <p className="text-[13px] dark:text-white/80 text-slate-900 font-semibold">{c.pts} pts</p>
+                        <p className="text-[11px] dark:text-white/40 text-slate-600">{c.desc}</p>
                       </div>
-                      <span className="text-emerald-400 font-black text-lg">= ${c.val}</span>
+                      <span className="text-emerald-700 dark:text-emerald-400 font-black text-lg">= ${c.val}</span>
                     </div>
                   ))}
                 </div>

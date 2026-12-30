@@ -56,6 +56,29 @@ const ESTADO_CFG = {
   3: { label: 'Malo',    color: '#E11428', bg: 'rgba(225,20,40,0.10)',   border: 'rgba(225,20,40,0.22)'  },
 } as const;
 
+function esPropietarioElegible(u: Usuario, isAdmin: boolean, currentUserId?: number): boolean {
+  if (isAdmin) return true;
+  if (currentUserId != null && u.id_usuario === currentUserId) return false;
+  const roles = (u.roles ?? []) as unknown[];
+  const activeRoleNames = roles
+    .filter((r) => {
+      if (typeof r === 'string') return true;
+      if (typeof r !== 'object' || r === null) return false;
+      const role = r as { estado?: number };
+      return role.estado === 1 || role.estado === undefined;
+    })
+    .map((r) => {
+      const raw = typeof r === 'string'
+        ? r
+        : ((r as { rol?: { nombre?: string }; nombre?: string }).rol?.nombre
+          ?? (r as { nombre?: string }).nombre ?? '');
+      return raw.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    })
+    .filter(Boolean);
+  if (activeRoleNames.includes('ADMIN') || activeRoleNames.includes('MECANICO')) return false;
+  return activeRoleNames.includes('CLIENTE');
+}
+
 /* ── Sub-componente: card de un diagnóstico ── */
 function DiagCard({ d, usuarios }: { d: DiagnosticoCarro; usuarios: Usuario[] }) {
   const [open, setOpen] = useState(false);
@@ -150,6 +173,7 @@ export default function CarroPerfilPage() {
   const navigate                   = useNavigate();
   const location                   = useLocation();
   const { isAdmin, isMecanico, isCliente, user: me } = useAuth();
+  const isStaff                    = isAdmin || isMecanico;
   const prevTarget                 = getPreviousNavTarget(location.pathname, location.search, isCliente);
   const prevTitle                  = getRouteTitle(prevTarget);
   const handleBack                 = () => navigate(consumeNavBack(location.pathname, location.search, isCliente));
@@ -172,12 +196,12 @@ export default function CarroPerfilPage() {
   const [ownerQuery, setOwnerQuery] = useState('');
   const [editForm, setEditForm] = useState({
     placa: '',
-    anio: new Date().getFullYear(),
+    anio: String(new Date().getFullYear()),
     marca: '',
     modelo: '',
     nombre_vehiculo: '',
     tipo_vehiculo: 'Sedán',
-    kilometraje: 0,
+    kilometraje: '0',
     color: '',
     vin: '',
     id_usuario: 0,
@@ -190,12 +214,12 @@ export default function CarroPerfilPage() {
     setOwnerQuery('');
     setEditForm({
       placa: carro.placa ?? '',
-      anio: carro.anio ?? new Date().getFullYear(),
+      anio: String(carro.anio ?? new Date().getFullYear()),
       marca: carro.marca ?? '',
       modelo: carro.modelo ?? '',
       nombre_vehiculo: carro.nombre_vehiculo ?? '',
       tipo_vehiculo: carro.tipo_vehiculo ?? 'Sedán',
-      kilometraje: carro.kilometraje ?? 0,
+      kilometraje: String(carro.kilometraje ?? 0),
       color: carro.color ?? '',
       vin: carro.vin ?? '',
       id_usuario: carro.id_usuario ?? 0,
@@ -213,15 +237,17 @@ export default function CarroPerfilPage() {
     const errPlaca = validarPlacaVehiculo(editForm.placa);
     if (errPlaca) errs.placa = errPlaca;
     const maxAnio = new Date().getFullYear() + 1;
-    if (!Number.isInteger(Number(editForm.anio)) || Number(editForm.anio) < 1950 || Number(editForm.anio) > maxAnio) {
+    const anioNum = editForm.anio.trim() === '' ? NaN : Number(editForm.anio);
+    if (!Number.isInteger(anioNum) || anioNum < 1950 || anioNum > maxAnio) {
       errs.anio = `El año debe estar entre 1950 y ${maxAnio}`;
     }
     if (editForm.marca.trim().length < 2) errs.marca = 'La marca debe tener al menos 2 caracteres';
     if (!editForm.modelo.trim()) errs.modelo = 'El modelo es obligatorio';
     if (!editForm.tipo_vehiculo) errs.tipo_vehiculo = 'Selecciona el tipo de vehículo';
-    if (Number(editForm.kilometraje) < 0 || !Number.isFinite(Number(editForm.kilometraje))) {
-      errs.kilometraje = 'El kilometraje no puede ser negativo';
-    } else if (Number(editForm.kilometraje) < (carro.kilometraje ?? 0) && !editForm.confirmar_retroceso_km) {
+    const kmNum = editForm.kilometraje.trim() === '' ? NaN : Number(editForm.kilometraje);
+    if (!Number.isFinite(kmNum) || !Number.isInteger(kmNum) || kmNum < 0) {
+      errs.kilometraje = 'Ingresa un kilometraje válido (entero >= 0)';
+    } else if (kmNum < (carro.kilometraje ?? 0) && !editForm.confirmar_retroceso_km) {
       errs.kilometraje = `Es menor al actual (${carro.kilometraje} km). Marca la confirmación abajo.`;
     }
     if (!editForm.id_usuario || editForm.id_usuario <= 0) {
@@ -242,12 +268,12 @@ export default function CarroPerfilPage() {
     try {
       const { data } = await carrosApi.update(carro.id_vehiculo, {
         placa: editForm.placa.trim().toUpperCase(),
-        anio: Number(editForm.anio),
+        anio: anioNum,
         marca: editForm.marca.trim(),
         modelo: editForm.modelo.trim(),
         nombre_vehiculo: editForm.nombre_vehiculo.trim() || undefined,
         tipo_vehiculo: editForm.tipo_vehiculo,
-        kilometraje: Number(editForm.kilometraje),
+        kilometraje: kmNum,
         color: editForm.color.trim() || undefined,
         vin: editForm.vin.trim() || undefined,
         id_usuario: Number(editForm.id_usuario),
@@ -276,12 +302,18 @@ export default function CarroPerfilPage() {
 
   useEffect(() => {
     if (!id) return;
+    let cancelled = false;
     const carroId = parseInt(id);
+    setLoading(true);
+    setLoadDx(true);
+    setError('');
+    setServicios([]);
 
     Promise.allSettled([
       carrosApi.get(carroId),
-      usuariosApi.list(),
+      isStaff ? usuariosApi.list() : Promise.resolve({ data: [] as Usuario[] }),
     ]).then(([m, u]) => {
+      if (cancelled) return;
       if (m.status === 'rejected') { setError('Vehículo no encontrado'); setLoading(false); return; }
       const carroData = m.value.data as Carro;
       setCarro(carroData);
@@ -294,35 +326,43 @@ export default function CarroPerfilPage() {
       if (u.status === 'fulfilled') {
         const usrs = u.value.data as Usuario[];
         setUsuarios(usrs);
-        setOwner(usrs.find(usr => usr.id_usuario === carroData.id_usuario) ?? null);
+        setOwner(
+          usrs.find(usr => usr.id_usuario === carroData.id_usuario) ??
+          (!isStaff && me && carroData.id_usuario === me.id_usuario ? me : null),
+        );
       }
       setLoading(false);
     });
 
     diagnosticosApi.byCarro(carroId)
-      .then(({ data }) => setHistorial((data as DiagnosticoCarro[]).sort((a, b) => {
-        return new Date(b.fecha ?? 0).getTime() - new Date(a.fecha ?? 0).getTime();
-      })))
-      .catch(() => setHistorial([]))
-      .finally(() => setLoadDx(false));
+      .then(({ data }) => {
+        if (cancelled) return;
+        setHistorial((data as DiagnosticoCarro[]).sort((a, b) => {
+          return new Date(b.fecha ?? 0).getTime() - new Date(a.fecha ?? 0).getTime();
+        }));
+      })
+      .catch(() => { if (!cancelled) setHistorial([]); })
+      .finally(() => { if (!cancelled) setLoadDx(false); });
+
+    return () => { cancelled = true; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  /* Historial de servicios (órdenes) de este carro — por placa */
+  /* Historial de servicios (órdenes) de este carro — por vehículo / placa */
   const cargarServicios = useCallback(async () => {
-    if (!carro?.placa) return;
+    if (!carro?.id_vehiculo || !isStaff) return;
     try {
       const { data } = await registrosApi.list();
       setServicios((data as RegistroDetalle[])
-        .filter(r => r.placa === carro.placa)
+        .filter(r => (r.id_vehiculo != null ? r.id_vehiculo === carro.id_vehiculo : r.placa === carro.placa))
         .sort((a, b) => toIsoStr(b.fecha).localeCompare(toIsoStr(a.fecha))));
     } catch { /* silencioso */ }
-  }, [carro?.placa]);
+  }, [carro?.id_vehiculo, carro?.placa, isStaff]);
 
   useEffect(() => { cargarServicios(); }, [cargarServicios]);
 
   /* Refresco en tiempo real del historial de servicios */
-  usePolling(cargarServicios, { intervalMs: 30_000 });
+  usePolling(cargarServicios, { intervalMs: 30_000, enabled: isStaff });
 
   /* ── Loading ── */
   if (loading) {
@@ -523,6 +563,7 @@ export default function CarroPerfilPage() {
         </div>
         <EstadoCarroLive
           carro={carro}
+          canEdit={isAdmin || (isMecanico && servicios.length > 0)}
           onUpdated={() => {
             carrosApi.get(carro.id_vehiculo).then(({ data }) => setCarro(data as Carro)).catch(() => {});
           }}
@@ -592,7 +633,7 @@ export default function CarroPerfilPage() {
                   </p>
                 </div>
                 <div className="flex items-center gap-3 shrink-0">
-                  <OrderStatusBadge estado={r.estado} />
+                  <OrderStatusBadge estado={r.estado} forClient={!isAdmin && !isMecanico} />
                   <span className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
                     {fmtMoney(r.costo_total ?? 0)}
                   </span>
@@ -669,6 +710,7 @@ export default function CarroPerfilPage() {
       <Modal
         open={editOpen}
         onClose={() => { if (!editSaving) setEditOpen(false); }}
+        dismissible={!editSaving}
         title="Editar vehículo y propietario"
         size="lg"
         footer={
@@ -695,8 +737,8 @@ export default function CarroPerfilPage() {
             <Input
               label="Año *"
               type="number"
-              value={String(editForm.anio)}
-              onChange={(e) => { setEditForm(f => ({ ...f, anio: Number(e.target.value) })); setEditErrors(p => ({ ...p, anio: '' })); }}
+              value={editForm.anio}
+              onChange={(e) => { setEditForm(f => ({ ...f, anio: e.target.value })); setEditErrors(p => ({ ...p, anio: '' })); }}
               error={editErrors.anio}
               required
             />
@@ -736,8 +778,8 @@ export default function CarroPerfilPage() {
               label="Kilometraje *"
               type="number"
               min={0}
-              value={String(editForm.kilometraje)}
-              onChange={(e) => { setEditForm(f => ({ ...f, kilometraje: Number(e.target.value) })); setEditErrors(p => ({ ...p, kilometraje: '' })); }}
+              value={editForm.kilometraje}
+              onChange={(e) => { setEditForm(f => ({ ...f, kilometraje: e.target.value })); setEditErrors(p => ({ ...p, kilometraje: '' })); }}
               error={editErrors.kilometraje}
             />
             <Input
@@ -761,7 +803,7 @@ export default function CarroPerfilPage() {
             />
           </div>
 
-          {Number(editForm.kilometraje) < (carro.kilometraje ?? 0) && (
+          {editForm.kilometraje.trim() !== '' && Number.isFinite(Number(editForm.kilometraje)) && Number(editForm.kilometraje) < (carro.kilometraje ?? 0) && (
             <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 space-y-2">
               <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
                 <input
@@ -811,10 +853,12 @@ export default function CarroPerfilPage() {
               <option value={0}>Seleccionar propietario</option>
               {[...usuarios]
                 .filter(u => {
-                  if (u.activo === false && u.id_usuario !== carro.id_usuario) return false;
+                  if (!esPropietarioElegible(u, isAdmin, me?.id_usuario)) return false;
+                  if (u.activo === false && u.id_usuario !== carro.id_usuario && u.id_usuario !== editForm.id_usuario) return false;
                   if (!ownerQuery.trim()) return true;
                   return (
                     u.id_usuario === carro.id_usuario ||
+                    u.id_usuario === editForm.id_usuario ||
                     matchesSearch(ownerQuery, [u.nombre_completo, u.correo, u.nombre_usuario, u.cedula, u.telefono])
                   );
                 })

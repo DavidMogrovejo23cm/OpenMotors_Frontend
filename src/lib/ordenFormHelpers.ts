@@ -34,6 +34,17 @@ export interface HorasValidationResult {
   error?: string;
 }
 
+/**
+ * Calcula el total de un presupuesto en borrador alineado con el backend:
+ * max(0, subtotalItems - descuento). El costo de diagnóstico no se suma al
+ * presupuesto aprobado (solo aplica si el cliente rechaza con cobro de diagnóstico).
+ */
+export function calcularTotalPresupuestoBorrador(subtotalItems: number, descuento: number): number {
+  const sub = Number.isFinite(subtotalItems) ? subtotalItems : 0;
+  const desc = Number.isFinite(descuento) ? Math.max(0, descuento) : 0;
+  return Math.max(0, Math.round((sub - desc) * 100) / 100);
+}
+
 /** Valida un campo opcional de horas estimadas sin convertir 0 ni negativos en null silenciosamente. */
 export function parseHorasEstimadas(raw: string | undefined | null): HorasValidationResult {
   const texto = (raw ?? '').trim().replace(',', '.');
@@ -385,6 +396,7 @@ export function construirResumenCierreOrden(flow: Flujo): ResumenCierreOrden {
   const approvedBudget = Boolean(
     activeBudget && ['APROBADO_TOTAL', 'APROBADO_PARCIAL'].includes(activeBudget.estado),
   );
+  const rejectedBudget = activeBudget?.estado === 'RECHAZADO';
 
   const repuestosItems: ResumenCierreOrden['repuestos']['items'] = [];
   const consumidosPorProd = new Map<number, number>();
@@ -516,7 +528,7 @@ export function construirResumenCierreOrden(flow: Flujo): ResumenCierreOrden {
   };
 
   const bloqueosCalidad: BloqueoCalidadOrden[] = [];
-  if (!approvedBudget) {
+  if (!approvedBudget && !rejectedBudget) {
     bloqueosCalidad.push({
       codigo: 'PRESUPUESTO',
       mensaje: 'Falta aprobar el presupuesto en la pestaña Presupuesto.',
@@ -524,7 +536,7 @@ export function construirResumenCierreOrden(flow: Flujo): ResumenCierreOrden {
       actionLabel: 'Ir a Presupuesto',
     });
   }
-  if (avances.total === 0) {
+  if (!rejectedBudget && avances.total === 0) {
     bloqueosCalidad.push({
       codigo: 'BITACORA',
       mensaje: 'Falta registrar al menos un avance del trabajo en la pestaña Trabajo.',

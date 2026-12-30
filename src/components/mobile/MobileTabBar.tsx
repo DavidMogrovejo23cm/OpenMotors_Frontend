@@ -38,8 +38,8 @@ export default function MobileTabBar({ onMore }: { onMore: () => void }) {
 
   const tabs: Tab[] = esClientePuro
     ? [
-        { label: 'Inicio', icon: Home, to: '/portal' },
-        { label: 'Mis vehículos', icon: Car, to: '/mi-carro' },
+        { label: 'Inicio', icon: Home, to: '/portal', end: true },
+        { label: 'Vehículos', icon: Car, to: '/mi-carro' },
         { label: 'Más', icon: LayoutGrid, more: true },
       ]
     : tabsInternos.slice(0, 5);

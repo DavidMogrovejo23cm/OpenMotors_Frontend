@@ -48,7 +48,7 @@ export function buildOrderStatusMessage(order: OrderWhatsappInfo): string {
   } else if (order.estado === 2 && saldo <= 0) {
     partes.push('Tu vehículo ya está listo para ser retirado.');
   }
-  partes.push('Puedes revisar el detalle completo ingresando con tu usuario al portal de OpenMotors.');
+  partes.push('Puedes revisar el detalle completo ingresando con tu usuario en OpenMotors.');
   return partes.join(' ');
 }
 

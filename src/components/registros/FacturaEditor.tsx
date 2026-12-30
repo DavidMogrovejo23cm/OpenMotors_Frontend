@@ -317,11 +317,13 @@ export default function FacturaEditor({
         {/* Categoría (solo repuesto manual) */}
         {i.kind === 'repuesto' && !esInv && (
           <select
+            aria-label="Categoría del repuesto"
             value={i.categoria}
             disabled={readOnly}
             onChange={e => patch(i.uid, { categoria: e.target.value })}
             className="gm-select-d w-full min-h-[44px] mb-2"
           >
+            {i.categoria === '' && <option value="">Sin categoría</option>}
             {CATEGORIAS_REPUESTO.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}
           </select>
         )}

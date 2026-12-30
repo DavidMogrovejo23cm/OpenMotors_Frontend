@@ -234,11 +234,27 @@ export default function AlertasPage() {
       {/* Lista paginada */}
       <div className="space-y-3">
         {pag.items.length === 0 ? (
-          <div className="om-surface py-14 text-center">
-            <CheckCircle2 size={30} className="mx-auto mb-2 text-emerald-500/50" />
+          <div className="om-surface py-14 text-center space-y-3">
+            <CheckCircle2 size={30} className="mx-auto text-emerald-500/50" />
             <p className="text-sm font-semibold text-slate-600 dark:text-slate-400">
               No hay vehículos en esta categoría
             </p>
+            {(search.trim() !== '' || filter !== 'all') && (
+              <div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setSearch('');
+                    setFilter('all');
+                    setPage(1);
+                  }}
+                >
+                  Limpiar filtros
+                </Button>
+              </div>
+            )}
           </div>
         ) : (
           pag.items.map((a) => {

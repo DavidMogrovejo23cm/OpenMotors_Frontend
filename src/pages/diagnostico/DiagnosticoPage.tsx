@@ -22,6 +22,7 @@ import { usePolling } from '../../hooks/usePolling';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../components/ui/Toast';
 import { getErrorMsg } from '../../lib/utils';
+import { matchesSearch } from '../../lib/search';
 import { Foto } from '../../components/taller/Evidencia';
 import { MantenimientoPredictivoSimple } from '../../components/taller/MantenimientoPredictivoSimple';
 import Button from '../../components/ui/Button';
@@ -200,14 +201,7 @@ export default function DiagnosticoPage() {
   usePolling(load, { intervalMs: 30_000 });
 
   const carrosFiltradas = carros
-    .filter(m => {
-      const q = busqueda.toLowerCase();
-      return (
-        m.placa.toLowerCase().includes(q) ||
-        m.marca.toLowerCase().includes(q) ||
-        m.modelo.toLowerCase().includes(q)
-      );
-    })
+    .filter(m => matchesSearch(busqueda, [m.placa, m.marca, m.modelo]))
     .slice(0, 8);
 
   const agregarSugerencia = (texto: string) => {
@@ -240,7 +234,7 @@ export default function DiagnosticoPage() {
       return;
     }
     const km = Number(kmIngreso);
-    if (!Number.isInteger(km) || km < 0) {
+    if (kmIngreso.trim() === '' || !Number.isInteger(km) || km < 0) {
       toast.error('Ingresa un kilometraje válido');
       return;
     }

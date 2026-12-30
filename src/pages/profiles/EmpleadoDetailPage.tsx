@@ -387,7 +387,6 @@ function TabPagos({ idEmpleado }: { idEmpleado: number }) {
               >
                 <option value="EFECTIVO">Efectivo</option>
                 <option value="TRANSFERENCIA">Transferencia</option>
-                <option value="TARJETA">Tarjeta</option>
                 <option value="OTRO">Otro</option>
               </select>
             </div>

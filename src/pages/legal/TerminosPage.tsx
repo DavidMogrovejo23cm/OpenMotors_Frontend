@@ -109,10 +109,22 @@ export default function TerminosPage() {
         padding: '20px 24px',
         position: 'sticky', top: 0, zIndex: 10,
       }}>
-        <div style={{ maxWidth: 800, margin: '0 auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ maxWidth: 800, margin: '0 auto', display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 8 }}>
+          <button
+            type="button"
+            onClick={handleBack}
+            style={{
+              justifySelf: 'start',
+              display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, paddingInline: 4,
+              color: 'rgba(255,255,255,0.75)', background: 'transparent', border: 'none',
+              cursor: 'pointer', fontSize: 13, fontWeight: 600,
+            }}
+          >
+            <ArrowLeft size={14} /> Volver
+          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, justifySelf: 'center' }}>
             <div style={{
-              width: 36, height: 36, borderRadius: 9,
+              width: 34, height: 34, borderRadius: 9,
               background: 'linear-gradient(135deg, #E11428, #8B0010)',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
             }}>
@@ -125,17 +137,7 @@ export default function TerminosPage() {
               <p style={{ color: 'rgba(255,255,255,0.3)', fontSize: 10, margin: 0 }}>Sistema de gestión</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={handleBack}
-            style={{
-              display: 'flex', alignItems: 'center', gap: 6,
-              color: 'rgba(255,255,255,0.75)', background: 'transparent', border: 'none',
-              cursor: 'pointer', fontSize: 13, fontWeight: 600,
-            }}
-          >
-            <ArrowLeft size={14} /> Volver
-          </button>
+          <span aria-hidden="true" />
         </div>
       </div>
 

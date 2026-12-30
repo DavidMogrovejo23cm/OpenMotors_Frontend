@@ -6,20 +6,21 @@
 
 import { useState } from 'react';
 import {
-  BookOpen, Droplet, Wind, Zap, Link2, Circle, Disc,
-  ClipboardCheck, Gauge, Bell, CheckCircle, Settings, type LucideIcon,
+  BookOpen, Droplet, ClipboardCheck, Gauge, Bell, CheckCircle, Settings, type LucideIcon,
 } from 'lucide-react';
-import { INTERVALOS, RANGOS_CC, TIPO_LABEL } from '../../lib/mantenimiento';
+import { INTERVALOS, RANGOS_CC, TIPO_ACEITE, TIPO_LABEL } from '../../lib/mantenimiento';
 import { useTheme } from '../../lib/theme';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 
 const ICON_BY_TIPO: Record<string, LucideIcon> = {
-  ACEITE: Droplet, FILTRO_AIRE: Wind, BUJIA: Zap, CADENA: Link2,
-  LLANTA_TRASERA: Circle, FRENOS: Disc, REVISION_GENERAL: ClipboardCheck,
+  [TIPO_ACEITE]: Droplet,
+  ACEITE: Droplet,
 };
 
-const TIPOS_ORDEN = ['ACEITE', 'FILTRO_AIRE', 'BUJIA', 'CADENA', 'LLANTA_TRASERA', 'FRENOS', 'REVISION_GENERAL'];
+const TIPOS_ORDEN = Array.from(
+  new Set(INTERVALOS.flatMap(grupo => grupo.params.map(p => p.tipo))),
+);
 
 export default function MetodologiaPage() {
   const [theme] = useTheme();
@@ -54,6 +55,7 @@ export default function MetodologiaPage() {
           </div>
           {(isAdmin || isMecanico) && (
             <button
+              type="button"
               onClick={() => navigate('/ajustes/intervalos')}
               style={{
                 display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px',
@@ -132,6 +134,7 @@ export default function MetodologiaPage() {
           {RANGOS_CC.map((r, i) => (
             <button
               key={r.label}
+              type="button"
               onClick={() => setRangoSel(i)}
               style={{
                 fontSize: 12, fontWeight: 700, padding: '8px 14px', borderRadius: 10, cursor: 'pointer',
@@ -153,11 +156,11 @@ export default function MetodologiaPage() {
             <span style={{ fontSize: 14, fontWeight: 800, color: intervalosSel.rango.color }}>
               {intervalosSel.rango.label}
             </span>
-            <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.4)' }}>
+            <span style={{ fontSize: 12, color: isDark ? 'rgba(255,255,255,0.5)' : 'rgba(21,21,27,0.55)' }}>
               {intervalosSel.rango.ccMax ? `${intervalosSel.rango.ccMin}-${intervalosSel.rango.ccMax} cc` : `${intervalosSel.rango.ccMin} cc o más`}
             </span>
           </div>
-          <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.45)', margin: 0 }}>
+          <p style={{ fontSize: 12, color: isDark ? 'rgba(255,255,255,0.55)' : 'rgba(21,21,27,0.6)', margin: 0 }}>
             Ejemplos: {intervalosSel.rango.ejemplos}
           </p>
         </div>
@@ -216,7 +219,7 @@ export default function MetodologiaPage() {
                   <tr key={tipo}>
                     <td style={{ padding: '10px 12px', borderBottom: isDark ? '1px solid rgba(255,255,255,0.04)' : '1px solid #F0F1F3' }}>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: isDark ? '#EBEBEB' : '#15151B', fontWeight: 600 }}>
-                        <Icon size={14} color={isDark ? 'rgba(255,255,255,0.4)' : 'rgba(21,21,27,0.4)'} /> {TIPO_LABEL[tipo]}
+                        <Icon size={14} color={isDark ? 'rgba(255,255,255,0.4)' : 'rgba(21,21,27,0.4)'} /> {TIPO_LABEL[tipo] ?? tipo}
                       </span>
                     </td>
                     {INTERVALOS.map(({ rango, params }) => {

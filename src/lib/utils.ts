@@ -41,6 +41,46 @@ export function fmtDate(iso: unknown): string {
   });
 }
 
+/** Formatea fecha ISO con hora ("23 dic 2026 · 10:25") cuando el registro trae marca de tiempo. */
+export function fmtDateTime(iso: unknown): string {
+  const base = fmtDate(iso);
+  if (base === '—' || typeof iso !== 'string') return base;
+  const trimmed = iso.trim();
+  if (!/[T ]\d{2}:\d{2}/.test(trimmed)) return base;
+  const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+  if (!hasTz) return `${base} · ${trimmed.slice(11, 16)}`;
+  const parsed = new Date(trimmed.replace(' ', 'T'));
+  if (Number.isNaN(parsed.getTime())) return base;
+  const hh = String(parsed.getHours()).padStart(2, '0');
+  const mm = String(parsed.getMinutes()).padStart(2, '0');
+  return `${base} · ${hh}:${mm}`;
+}
+
+/** Convierte una fecha (ISO con o sin hora) a milisegundos locales para ordenar movimientos cronológicamente. */
+export function movimientoTimestampMs(fecha: unknown): number {
+  const day = toIsoStr(fecha);
+  if (!day) return 0;
+  if (typeof fecha === 'string') {
+    const trimmed = fecha.trim();
+    if (/[T ]\d{2}:\d{2}/.test(trimmed)) {
+      const ms = Date.parse(trimmed.replace(' ', 'T'));
+      if (!Number.isNaN(ms)) return ms;
+    }
+  }
+  const fallback = Date.parse(`${day}T00:00:00`);
+  return Number.isNaN(fallback) ? 0 : fallback;
+}
+
+/** Ordena movimientos del más reciente al más antiguo según ocurrieron. */
+export function compararMovimientosCronologicoDesc(
+  a: { fecha: unknown; id?: number; ordenTie?: number },
+  b: { fecha: unknown; id?: number; ordenTie?: number },
+): number {
+  const diff = movimientoTimestampMs(b.fecha) - movimientoTimestampMs(a.fecha);
+  if (diff !== 0) return diff;
+  return (b.ordenTie ?? b.id ?? 0) - (a.ordenTie ?? a.id ?? 0);
+}
+
 /** Formatea número como moneda */
 export function fmtMoney(n: number): string {
   return new Intl.NumberFormat('es-EC', {
@@ -89,7 +129,20 @@ export function canAccessModulo(
   if (isAdmin) return true;
   if (!isMecanico) return false;
   if (mod === 'proveedores') return permisos?.includes('inventario_entradas') ?? false;
-  return ['carros', 'registros', 'diagnostico', 'alertas', 'inventario', 'clientes'].includes(mod);
+  if (mod === 'escaneo') {
+    return Boolean(
+      permisos?.includes('inventario_entradas') || permisos?.includes('inventario_consumos'),
+    );
+  }
+  return [
+    'carros',
+    'registros',
+    'diagnostico',
+    'alertas',
+    'inventario',
+    'clientes',
+    'contabilidad',
+  ].includes(mod);
 }
 
 /** Extrae teléfono del campo descripcion (formato: "CEDULA: xxx | TELEFONO: xxx") */
@@ -147,11 +200,55 @@ const FIREBASE_MSGS: Record<string, string> = {
   'auth/invalid-credential': 'Credenciales inválidas. Intenta de nuevo.',
 };
 
+function extractBackendErrorMessage(data: unknown): string | null {
+  if (!data) return null;
+  if (typeof data === 'string') {
+    const clean = data.trim();
+    return clean || null;
+  }
+  if (typeof data === 'object') {
+    const d = data as {
+      mensaje?: unknown;
+      error?: unknown;
+      message?: unknown;
+      detail?: unknown;
+    };
+    for (const candidate of [d.mensaje, d.error, d.message]) {
+      if (typeof candidate === 'string' && candidate.trim()) {
+        return candidate.trim();
+      }
+    }
+    if (typeof d.detail === 'string' && d.detail.trim()) {
+      return d.detail.trim();
+    }
+    if (Array.isArray(d.detail)) {
+      const msgs = d.detail
+        .map((item) => {
+          if (typeof item === 'string') return item.trim();
+          if (item && typeof item === 'object') {
+            const obj = item as { msg?: unknown; loc?: unknown };
+            const msg = typeof obj.msg === 'string' ? obj.msg.trim() : '';
+            if (!msg) return '';
+            if (Array.isArray(obj.loc) && obj.loc.length > 0) {
+              const field = String(obj.loc[obj.loc.length - 1] ?? '').trim();
+              if (field && field !== 'body') return `${field}: ${msg}`;
+            }
+            return msg;
+          }
+          return '';
+        })
+        .filter(Boolean);
+      if (msgs.length > 0) return msgs.join(' · ');
+    }
+  }
+  return null;
+}
+
 /** Extrae mensaje de error de Axios o Firebase */
 export function getErrorMsg(err: unknown): string {
   if (typeof err === 'object' && err !== null) {
     const e = err as {
-      response?: { status?: number; data?: { message?: string } };
+      response?: { status?: number; data?: unknown };
       message?: string;
       code?: string;
     };
@@ -161,11 +258,24 @@ export function getErrorMsg(err: unknown): string {
       return FIREBASE_MSGS[e.code] ?? e.message ?? `Error Google: ${e.code}`;
     }
 
-    /* Sin respuesta HTTP → problema de red o CORS */
+    /* Sin respuesta HTTP → problema de red, timeout, CORS o Error interno */
     if (!e.response) {
-      return e.message?.includes('verificado')
-        ? e.message
-        : '';
+      const rawMsg = typeof e.message === 'string' ? e.message.trim() : '';
+      const code = typeof e.code === 'string' ? e.code : '';
+      const isAxiosNetOrTimeout =
+        code === 'ERR_NETWORK' ||
+        code === 'ECONNABORTED' ||
+        code === 'ETIMEDOUT' ||
+        code === 'ERR_CANCELED' ||
+        /^network\s*error$/i.test(rawMsg) ||
+        /^timeout of \d+ms exceeded$/i.test(rawMsg) ||
+        /^failed to fetch$/i.test(rawMsg) ||
+        /^load failed$/i.test(rawMsg) ||
+        /^networkerror/i.test(rawMsg);
+      if (rawMsg && !isAxiosNetOrTimeout) {
+        return rawMsg;
+      }
+      return 'No se pudo conectar con el servidor. Verifica tu conexión e intenta de nuevo.';
     }
 
     const status = e.response.status;
@@ -176,22 +286,14 @@ export function getErrorMsg(err: unknown): string {
     if (status === 401) {
       return 'Correo o contraseña incorrectos.';
     }
-    if (status === 409 || status === 400) {
-      const data = e.response?.data as { message?: string; mensaje?: string; error?: string } | string | undefined;
-      const backendMsg =
-        typeof data === 'string'
-          ? data
-          : data?.mensaje || data?.error || data?.message;
+    if (status === 409 || status === 400 || status === 422) {
+      const backendMsg = extractBackendErrorMessage(e.response?.data);
       if (backendMsg) return backendMsg;
       if (status === 409) return 'Este correo o usuario ya está registrado. Inicia sesión o recupera tu contraseña.';
       return 'Datos de formulario incompletos o incorrectos.';
     }
     if (status === 403) {
-      const data = e.response?.data as { message?: string; mensaje?: string; error?: string; detail?: string } | string | undefined;
-      const backendMsg =
-        typeof data === 'string'
-          ? data
-          : data?.mensaje || data?.error || data?.detail || data?.message;
+      const backendMsg = extractBackendErrorMessage(e.response?.data);
       return backendMsg || 'No tienes permiso para realizar esta acción.';
     }
     if (status === 404) {
@@ -201,10 +303,9 @@ export function getErrorMsg(err: unknown): string {
       return 'Error interno del servidor. Por favor intenta más tarde.';
     }
 
-    const d = e.response?.data as { message?: string; mensaje?: string; error?: string } | undefined;
-    return d?.mensaje ?? d?.message ?? d?.error ?? e.message ?? 'Error inesperado';
+    return extractBackendErrorMessage(e.response?.data) ?? (e.message?.trim() || 'Error inesperado');
   }
-  if (typeof err === 'string') return err;
+  if (typeof err === 'string' && err.trim()) return err;
   return 'Error inesperado';
 }
 
@@ -215,17 +316,40 @@ export function nivelDiagnostico(estado: string | number): 1 | 2 | 3 {
 }
 
 
+export function normalizeMetodoPago(metodo?: string | null): 'EFECTIVO' | 'TRANSFERENCIA' | 'TARJETA' | 'OTRO' | 'SIN_ESPECIFICAR' {
+  const clean = (metodo ?? '').trim().toUpperCase();
+  if (clean === 'EFECTIVO' || clean === 'TRANSFERENCIA' || clean === 'TARJETA' || clean === 'OTRO') {
+    return clean;
+  }
+  return 'SIN_ESPECIFICAR';
+}
+
+export function formatMetodoPago(metodo?: string | null): string {
+  switch (normalizeMetodoPago(metodo)) {
+    case 'EFECTIVO':
+      return 'Efectivo';
+    case 'TRANSFERENCIA':
+      return 'Transferencia';
+    case 'TARJETA':
+      return 'Tarjeta';
+    case 'OTRO':
+      return 'Otro';
+    default:
+      return 'Sin especificar';
+  }
+}
+
 /** Movimientos cobrados por fecha de pago, incluyendo abonos. */
 export function cobrosDeOrdenes(registros: import('../types').RegistroDetalle[]) {
   return registros.flatMap(r => {
     if (r.pagos?.length) {
-      const cobros = r.pagos.map(p => ({ ...r, fecha: p.fecha, costo_total: p.monto, monto_pagado: p.monto }));
+      const cobros = r.pagos.map(p => ({ ...r, fecha: p.fecha, costo_total: p.monto, monto_pagado: p.monto, metodo_pago: p.metodo, id_pago_orden: p.id_pago }));
       const historico = Math.round(((r.monto_pagado ?? 0) - r.pagos.reduce((s, p) => s + p.monto, 0)) * 100) / 100;
-      if (historico > 0) cobros.push({ ...r, fecha: r.fecha, costo_total: historico, monto_pagado: historico });
+      if (historico > 0) cobros.push({ ...r, fecha: r.fecha, costo_total: historico, monto_pagado: historico, metodo_pago: undefined, id_pago_orden: undefined });
       return cobros;
     }
     // Importes históricos conservados por la migración, sin inventar movimientos.
-    if ((r.monto_pagado ?? 0) > 0) return [{ ...r, fecha: r.fecha_facturado ?? r.fecha, costo_total: r.monto_pagado!, monto_pagado: r.monto_pagado }];
+    if ((r.monto_pagado ?? 0) > 0) return [{ ...r, fecha: r.fecha_facturado ?? r.fecha, costo_total: r.monto_pagado!, monto_pagado: r.monto_pagado, metodo_pago: undefined, id_pago_orden: undefined }];
     return [];
   });
 }

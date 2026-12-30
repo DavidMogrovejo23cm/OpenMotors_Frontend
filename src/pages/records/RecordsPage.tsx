@@ -17,13 +17,13 @@ import {
   UserPlus, Zap, AlertTriangle, CreditCard, MapPin,
   Download, MessageCircle, Calendar, Car, User, Trash2,
 } from 'lucide-react';
-import { registrosApi, usuariosApi, carrosApi, tiposApi, alertasApi, productosApi, type ReporteTrabajosResp, type EstadoAceiteAPI } from '../../lib/api';
+import { registrosApi, usuariosApi, carrosApi, tiposApi, alertasApi, productosApi, esRutaArchivoPrivado, obtenerUrlArchivoFirmado, type ReporteTrabajosResp, type EstadoAceiteAPI } from '../../lib/api';
 import { buildOrderWhatsappUrl } from '../../lib/whatsapp';
 import { useToast } from '../../components/ui/Toast';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../lib/theme';
 import {
-  fmtDate, fmtMoney, getErrorMsg, ESTADO_REGISTRO, extractPhone, extractCedula, toIsoStr, escapeHtml,
+  fmtDate, fmtMoney, getErrorMsg, ESTADO_REGISTRO, extractPhone, extractCedula, localDay, toIsoStr, escapeHtml,
 } from '../../lib/utils';
 import {
   evaluarContrasenaFuerte,
@@ -51,7 +51,6 @@ import {
   PageHeader,
   StateBlock,
   OrderStatusBadge,
-  OrderProgressBar,
   ORDER_STATES,
   getOrderStateMeta,
 } from '../../components/ui/WorkshopUI';
@@ -66,7 +65,7 @@ const VARIANT_MAP: Record<number, BadgeVar> = {
 const isoDateOffset = (days = 0) => {
   const date = new Date();
   date.setDate(date.getDate() + days);
-  return date.toISOString().slice(0, 10);
+  return localDay(date);
 };
 
 function SkeletonRow() {
@@ -142,7 +141,8 @@ function SearchDropdown<T>({
               key={i}
               type="button"
               className="w-full min-h-[44px] text-left px-4 py-2.5 hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors border-b border-slate-200 dark:border-white/[0.06] last:border-0"
-              onMouseDown={() => { onSelect(item); setQ(''); setOpen(false); }}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => { onSelect(item); setQ(''); setOpen(false); }}
             >
               <p className="text-sm font-medium dark:text-white/85 text-slate-900/85">{getLabel(item)}</p>
               {getSubLabel && <p className="text-xs dark:text-white/45 text-slate-600">{getSubLabel(item)}</p>}
@@ -199,7 +199,7 @@ export default function RecordsPage() {
   const [repInicio, setRepInicio] = useState(() => {
     const d = new Date();
     d.setDate(1);
-    return d.toISOString().slice(0, 10);
+    return localDay(d);
   });
   const [repFin, setRepFin] = useState(isoDateOffset());
   const [repEstado, setRepEstado] = useState<string>('');
@@ -207,6 +207,7 @@ export default function RecordsPage() {
   const [repTipo, setRepTipo] = useState<string>('');
   const [repData, setRepData] = useState<ReporteTrabajosResp | null>(null);
   const [repLoading, setRepLoading] = useState(false);
+  const [repError, setRepError] = useState('');
 
   /* ─── Búsqueda por placa + creación rápida ─── */
   const [plateQuery,    setPlateQuery]    = useState('');
@@ -340,6 +341,7 @@ export default function RecordsPage() {
     const estParam = searchParams.get('estado');
     if (estParam !== null && ['0', '1', '2', '3'].includes(estParam)) {
       setEstadoFlt(Number(estParam));
+      setPage(1);
     }
     if (nueva === '1' && isAdmin) {
       setNewOrderOpen(true);
@@ -482,8 +484,13 @@ export default function RecordsPage() {
   };
 
   const createOrder = async () => {
-    if (!nCarro || !nKm || !me) {
+    if (!nCarro || nKm.trim() === '' || !me) {
       toast.error('Selecciona un vehículo (por placa) e ingresa el kilometraje');
+      return;
+    }
+    const kmNum = Number(nKm);
+    if (!Number.isInteger(kmNum) || kmNum < 0) {
+      toast.error('Ingresa un kilometraje válido (número entero mayor o igual a 0)');
       return;
     }
     if (!nFecha || (nFechaEntrega && nFechaEntrega < nFecha)) {
@@ -517,7 +524,7 @@ export default function RecordsPage() {
         fecha:        nFecha,
         fechaEntregaEstimada: nFechaEntrega || null,
         observaciones: obsFinal,
-        kilometraje: parseInt(nKm, 10),
+        kilometraje: kmNum,
         detalles: [{
           cantidad:        1,
           idProducto:      null,
@@ -539,66 +546,90 @@ export default function RecordsPage() {
   const printOrder = async (r: RegistroDetalle) => {
     if (printingId !== null) return;            // evitar doble clic
     setPrintingId(r.id_registro);
-    const w = window.open('', '_blank', 'width=900,height=760');
-    if (!w) { toast.error('Activa las ventanas emergentes para imprimir'); setPrintingId(null); return; }
-
-    // Datos del cliente
-    const cli  = usuarios.find(u => u.id_usuario === r.id_cliente)
-      ?? usuarios.find(u => u.nombre_completo === r.nombre_cliente);
-    const mec  = usuarios.find(u => u.nombre_completo === r.nombre_encargado);
-    const ciCli = r.cliente_cedula || cli?.cedula || (cli ? extractCedula(cli.descripcion) : null);
-    const telCli = r.cliente_telefono || cli?.telefono || (cli ? extractPhone(cli.descripcion) : null);
-    const correoCli = r.cliente_correo || cli?.correo || null;
-    const direccionCli = r.cliente_direccion || cli?.direccion || cli?.ciudad || null;
-
-    // Cargar detalles para desglose mano/repuesto solo cuando existe factura asociada
-    let detalles: Array<{descripcion:string|null;subtotal:number;idProducto?:number|null;cantidad?:number}> = [];
-    if (r.id_factura != null) {
-      try { const res = await registrosApi.detalles(r.id_factura); detalles = (res.data as typeof detalles) ?? []; } catch { /* sin desglose */ }
-    }
-
-    let manoRows = '', repRows = '', descRows = '', manoTotal = 0, repTotal = 0, descTotal = 0;
-    for (const d of detalles) {
-      const sub = Number(d.subtotal ?? 0);
-      const desc = escapeHtml(cleanDescripcion(d.descripcion) || 'Detalle');
-      const cant = Number(d.cantidad ?? 1);
-      const kind = detalleKind(d);
-      if (kind === 'descuento') {
-        descTotal += sub;
-        descRows += `<tr><td>${desc}</td><td class="num">${cant}</td><td class="num">${fmtMoney(sub/cant)}</td><td class="num"><b>${fmtMoney(sub)}</b></td></tr>`;
-      } else if (kind === 'repuesto') {
-        repTotal += sub;
-        repRows += `<tr><td>${desc}</td><td class="num">${cant}</td><td class="num">${fmtMoney(sub/cant)}</td><td class="num"><b>${fmtMoney(sub)}</b></td></tr>`;
-      } else {
-        manoTotal += sub;
-        manoRows += `<tr><td>${desc}</td><td class="num">${cant}</td><td class="num">${fmtMoney(sub/cant)}</td><td class="num"><b>${fmtMoney(sub)}</b></td></tr>`;
-      }
-    }
-    const totalImpreso = detalles.length > 0
-      ? manoTotal + repTotal + descTotal
-      : Number(r.costo_total ?? 0);
-
-    // Convertir logo a base64 data-URL para que funcione en APK (donde origin = https://localhost
-    // y el print window es un WebView separado sin acceso al servidor Capacitor local).
-    let logoUrl = `${window.location.origin}/brand/open-motor-logo.png`;
+    let deferredClear = false;
     try {
-      const logoResp = await fetch(`${window.location.origin}/brand/open-motor-logo.png`);
-      if (logoResp.ok) {
-        const blob = await logoResp.blob();
-        logoUrl = await new Promise<string>((res, rej) => {
-          const fr = new FileReader();
-          fr.onload  = () => res(fr.result as string);
-          fr.onerror = rej;
-          fr.readAsDataURL(blob);
-        });
+      const w = window.open('', '_blank', 'width=900,height=760');
+      if (!w) {
+        toast.error('Activa las ventanas emergentes para imprimir');
+        return;
       }
-    } catch { /* keep URL fallback */ }
-    const estLabel = ESTADO_REGISTRO[r.estado]?.label ?? '—';
-    const hasDesglose = manoRows || repRows || descRows;
 
-    w.document.write(`<!DOCTYPE html><html lang="es"><head>
+      // Datos del cliente
+      const cli  = usuarios.find(u => u.id_usuario === r.id_cliente)
+        ?? usuarios.find(u => u.nombre_completo === r.nombre_cliente);
+      const mec  = usuarios.find(u => u.nombre_completo === r.nombre_encargado);
+      const ciCli = r.cliente_cedula || cli?.cedula || (cli ? extractCedula(cli.descripcion) : null);
+      const telCli = r.cliente_telefono || cli?.telefono || (cli ? extractPhone(cli.descripcion) : null);
+      const correoCli = r.cliente_correo || cli?.correo || null;
+      const direccionCli = r.cliente_direccion || cli?.direccion || cli?.ciudad || null;
+
+      // Cargar detalles para desglose mano/repuesto solo cuando existe factura asociada
+      let detalles: Array<{descripcion:string|null;subtotal:number;idProducto?:number|null;cantidad?:number}> = [];
+      if (r.id_factura != null) {
+        try { const res = await registrosApi.detalles(r.id_factura); detalles = (res.data as typeof detalles) ?? []; } catch { /* sin desglose */ }
+      }
+
+      let manoRows = '', repRows = '', descRows = '', manoTotal = 0, repTotal = 0, descTotal = 0;
+      for (const d of detalles) {
+        const sub = Number(d.subtotal ?? 0);
+        const desc = escapeHtml(cleanDescripcion(d.descripcion) || 'Detalle');
+        const cant = Number(d.cantidad ?? 1);
+        const kind = detalleKind(d);
+        if (kind === 'descuento') {
+          descTotal += sub;
+          descRows += `<tr><td>${desc}</td><td class="num">${cant}</td><td class="num">${fmtMoney(sub/cant)}</td><td class="num"><b>${fmtMoney(sub)}</b></td></tr>`;
+        } else if (kind === 'repuesto') {
+          repTotal += sub;
+          repRows += `<tr><td>${desc}</td><td class="num">${cant}</td><td class="num">${fmtMoney(sub/cant)}</td><td class="num"><b>${fmtMoney(sub)}</b></td></tr>`;
+        } else {
+          manoTotal += sub;
+          manoRows += `<tr><td>${desc}</td><td class="num">${cant}</td><td class="num">${fmtMoney(sub/cant)}</td><td class="num"><b>${fmtMoney(sub)}</b></td></tr>`;
+        }
+      }
+      const totalImpreso = detalles.length > 0
+        ? manoTotal + repTotal + descTotal
+        : Number(r.costo_total ?? 0);
+
+      // Convertir logo a base64 data-URL para que funcione en APK (donde origin = https://localhost
+      // y el print window es un WebView separado sin acceso al servidor Capacitor local).
+      let logoUrl = `${window.location.origin}/brand/open-motor-logo.png`;
+      try {
+        const logoResp = await fetch(`${window.location.origin}/brand/open-motor-logo.png`);
+        if (logoResp.ok) {
+          const blob = await logoResp.blob();
+          logoUrl = await new Promise<string>((res, rej) => {
+            const fr = new FileReader();
+            fr.onload  = () => res(fr.result as string);
+            fr.onerror = rej;
+            fr.readAsDataURL(blob);
+          });
+        }
+      } catch { /* keep URL fallback */ }
+
+      let carroFotoUrl = '';
+      if (
+        r.ruta_imagen_vehiculo &&
+        r.ruta_imagen_vehiculo !== 'Desconocido' &&
+        r.ruta_imagen_vehiculo.trim() !== ''
+      ) {
+        try {
+          const { url } = await obtenerUrlArchivoFirmado(r.ruta_imagen_vehiculo);
+          if (url && !esRutaArchivoPrivado(url)) {
+            carroFotoUrl = url;
+          }
+        } catch {
+          carroFotoUrl = '';
+        }
+      }
+
+      if (w.closed) return;
+
+      const estLabel = ESTADO_REGISTRO[r.estado]?.label ?? '—';
+      const hasDesglose = manoRows || repRows || descRows;
+
+      w.document.write(`<!DOCTYPE html><html lang="es"><head>
       <meta charset="UTF-8">
-      <title>OpenMotors — Nota de Venta #${r.id_registro}</title>
+      <title>OpenMotors — Nota de Venta #${escapeHtml(r.id_registro)}</title>
       <link rel="preconnect" href="https://fonts.googleapis.com">
       <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
       <style>
@@ -692,7 +723,7 @@ export default function RecordsPage() {
       <!-- HEADER -->
       <div class="header">
         <div class="logo-wrap">
-          <img src="${logoUrl}" alt="OpenMotors">
+          <img src="${escapeHtml(logoUrl)}" alt="OpenMotors">
           <div class="brand-text">
             <div class="brand-name">Open <em>Motors</em></div>
             <div class="brand-sub">Cuenca · Ecuador · Est. 2022</div>
@@ -700,27 +731,27 @@ export default function RecordsPage() {
         </div>
         <div class="nota-badge">
           <div class="nota-label">Nota de Venta</div>
-          <div class="nota-num">#${r.id_registro}</div>
-          <div class="nota-date">${fmtDate(r.fecha)}</div>
+          <div class="nota-num">#${escapeHtml(r.id_registro)}</div>
+          <div class="nota-date">${escapeHtml(fmtDate(r.fecha))}</div>
         </div>
       </div>
 
       <!-- FOTO CARRO + PLACA -->
-      ${r.ruta_imagen_vehiculo ? `
+      ${carroFotoUrl ? `
       <div style="position:relative;border-radius:14px;overflow:hidden;height:140px;margin:14px 0;border:1px solid #EEF1F5">
-        <img src="${r.ruta_imagen_vehiculo}" alt="${r.placa}" style="width:100%;height:100%;object-fit:cover;display:block" onerror="this.parentElement.style.display='none'">
+        <img src="${escapeHtml(carroFotoUrl)}" alt="${escapeHtml(r.placa ?? 'Vehículo')}" style="width:100%;height:100%;object-fit:cover;display:block" onerror="this.parentElement.style.display='none'">
         <div style="position:absolute;inset:0;background:linear-gradient(to right,rgba(12,12,16,0.85) 0%,rgba(12,12,16,0.3) 60%,transparent 100%)"></div>
         <div style="position:absolute;inset:0;padding:16px 20px;display:flex;flex-direction:column;justify-content:flex-end">
-          <span style="font-family:'Courier New',monospace;font-size:20px;font-weight:900;letter-spacing:3px;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,0.5)">${r.placa ?? '—'}</span>
-          <span style="font-size:13px;font-weight:700;color:rgba(255,255,255,0.75);margin-top:3px">${r.marca_vehiculo ?? ''} ${r.modelo_vehiculo ?? ''} · ${r.tipo_servicio ?? 'Servicio'}</span>
+          <span style="font-family:'Courier New',monospace;font-size:20px;font-weight:900;letter-spacing:3px;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,0.5)">${escapeHtml(r.placa ?? '—')}</span>
+          <span style="font-size:13px;font-weight:700;color:rgba(255,255,255,0.75);margin-top:3px">${escapeHtml(r.marca_vehiculo ?? '')} ${escapeHtml(r.modelo_vehiculo ?? '')} · ${escapeHtml(r.tipo_servicio ?? 'Servicio')}</span>
         </div>
-        <span style="position:absolute;top:14px;right:14px;font-size:10px;font-weight:800;padding:4px 10px;border-radius:99px;background:rgba(12,12,16,0.6);color:rgba(255,255,255,0.75);letter-spacing:.1em;text-transform:uppercase;backdrop-filter:blur(4px)">${estLabel}</span>
+        <span style="position:absolute;top:14px;right:14px;font-size:10px;font-weight:800;padding:4px 10px;border-radius:99px;background:rgba(12,12,16,0.6);color:rgba(255,255,255,0.75);letter-spacing:.1em;text-transform:uppercase;backdrop-filter:blur(4px)">${escapeHtml(estLabel)}</span>
       </div>
       ` : `
       <div class="estado-bar">
-        <span style="font-size:12px;font-weight:700;color:#64748B">${r.tipo_servicio ?? 'Servicio de taller'}</span>
-        <span class="plate">${r.placa ?? '—'}</span>
-        <span class="estado-chip">${estLabel}</span>
+        <span style="font-size:12px;font-weight:700;color:#64748B">${escapeHtml(r.tipo_servicio ?? 'Servicio de taller')}</span>
+        <span class="plate">${escapeHtml(r.placa ?? '—')}</span>
+        <span class="estado-chip">${escapeHtml(estLabel)}</span>
       </div>`}
 
       <!-- DATOS CLIENTE -->
@@ -732,7 +763,7 @@ export default function RecordsPage() {
         ${telCli ? `<div class="info-field"><label>Teléfono</label><span>${escapeHtml(telCli)}</span></div>` : ''}
         ${correoCli ? `<div class="info-field full"><label>Correo</label><span style="font-size:12px;word-break:break-word">${escapeHtml(correoCli)}</span></div>` : ''}
         ${direccionCli ? `<div class="info-field full"><label>Dirección</label><span style="font-size:12px;line-height:1.5">${escapeHtml(direccionCli)}</span></div>` : ''}
-        ${r.kilometraje ? `<div class="info-field"><label>Kilometraje</label><span>${r.kilometraje.toLocaleString('es-EC')} km</span></div>` : ''}
+        ${r.kilometraje ? `<div class="info-field"><label>Kilometraje</label><span>${escapeHtml(r.kilometraje.toLocaleString('es-EC'))} km</span></div>` : ''}
         <div class="info-field"><label>Fecha de ingreso</label><span>${escapeHtml(fmtDate(r.fecha))}</span></div>
         ${r.fecha_entrega_estimada ? `<div class="info-field"><label>Entrega estimada</label><span>${escapeHtml(fmtDate(r.fecha_entrega_estimada))}</span></div>` : ''}
         ${r.fecha_completado ? `<div class="info-field"><label>Finalizada</label><span>${escapeHtml(fmtDate(r.fecha_completado))}</span></div>` : ''}
@@ -749,7 +780,7 @@ export default function RecordsPage() {
       <div class="sec-header mo">
         <div class="sec-icon mo"></div>
         <span class="sec-label mo">Mano de obra</span>
-        <span class="sec-sub mo">${fmtMoney(manoTotal)}</span>
+        <span class="sec-sub mo">${escapeHtml(fmtMoney(manoTotal))}</span>
       </div>
       <table><thead><tr><th>Descripción</th><th class="num">Cant.</th><th class="num">P. Unit.</th><th class="num">Subtotal</th></tr></thead>
       <tbody>${manoRows.replace(/<tr>/g,'<tr class="mo-row">')}</tbody></table>` : ''}
@@ -757,7 +788,7 @@ export default function RecordsPage() {
       <div class="sec-header rep">
         <div class="sec-icon rep"></div>
         <span class="sec-label rep">Repuestos</span>
-        <span class="sec-sub rep">${fmtMoney(repTotal)}</span>
+        <span class="sec-sub rep">${escapeHtml(fmtMoney(repTotal))}</span>
       </div>
       <table><thead><tr><th>Descripción</th><th class="num">Cant.</th><th class="num">P. Unit.</th><th class="num">Subtotal</th></tr></thead>
       <tbody>${repRows.replace(/<tr>/g,'<tr class="rep-row">')}</tbody></table>` : ''}
@@ -765,47 +796,61 @@ export default function RecordsPage() {
       <div class="sec-header desc">
         <div class="sec-icon desc"></div>
         <span class="sec-label desc">Descuento histórico</span>
-        <span class="sec-sub desc">${fmtMoney(descTotal)}</span>
+        <span class="sec-sub desc">${escapeHtml(fmtMoney(descTotal))}</span>
       </div>
       <table><thead><tr><th>Descripción</th><th class="num">Cant.</th><th class="num">Valor</th><th class="num">Subtotal</th></tr></thead>
       <tbody>${descRows.replace(/<tr>/g,'<tr class="desc-row">')}</tbody></table>` : ''}
       <div class="totals-wrap">
-        ${manoRows ? `<div class="total-box mo"><div class="tlabel">Mano de obra</div><div class="tval">${fmtMoney(manoTotal)}</div></div>` : '<div></div>'}
-        ${repRows  ? `<div class="total-box rep"><div class="tlabel">Repuestos</div><div class="tval">${fmtMoney(repTotal)}</div></div>` : '<div></div>'}
-        <div class="total-box grand"><div class="tlabel">Total del servicio</div><div class="tval">${fmtMoney(totalImpreso)}</div></div>
+        ${manoRows ? `<div class="total-box mo"><div class="tlabel">Mano de obra</div><div class="tval">${escapeHtml(fmtMoney(manoTotal))}</div></div>` : '<div></div>'}
+        ${repRows  ? `<div class="total-box rep"><div class="tlabel">Repuestos</div><div class="tval">${escapeHtml(fmtMoney(repTotal))}</div></div>` : '<div></div>'}
+        <div class="total-box grand"><div class="tlabel">Total del servicio</div><div class="tval">${escapeHtml(fmtMoney(totalImpreso))}</div></div>
       </div>
       ` : `
       <div style="margin-top:16px;background:linear-gradient(135deg,#E11428,#B91C1C);border-radius:14px;padding:18px 24px;display:flex;justify-content:space-between;align-items:center;color:#fff">
         <span style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;opacity:.85">Total del servicio</span>
-        <span style="font-size:32px;font-weight:900;letter-spacing:-1px">${fmtMoney(totalImpreso)}</span>
+        <span style="font-size:32px;font-weight:900;letter-spacing:-1px">${escapeHtml(fmtMoney(totalImpreso))}</span>
       </div>`}
 
       <!-- MECÁNICO -->
       ${r.nombre_encargado ? `
       <div class="mec-bar">
-        <div class="mec-avatar">${(r.nombre_encargado ?? 'M').charAt(0).toUpperCase()}</div>
+        <div class="mec-avatar">${escapeHtml((r.nombre_encargado ?? 'M').charAt(0).toUpperCase())}</div>
         <div class="mec-info">
           <div class="mec-role">Técnico responsable</div>
-          <div class="mec-name">${r.nombre_encargado}</div>
-          ${mec?.correo ? `<div class="mec-email">${mec.correo}</div>` : ''}
+          <div class="mec-name">${escapeHtml(r.nombre_encargado)}</div>
+          ${mec?.correo ? `<div class="mec-email">${escapeHtml(mec.correo)}</div>` : ''}
         </div>
       </div>` : ''}
 
       <!-- GRACIAS -->
       <div class="thanks">
-        <div class="thanks-main">Gracias por su confianza, estimado/a ${r.nombre_cliente?.split(' ')[0] ?? 'cliente'}.</div>
-        <div class="thanks-sub">OpenMotors · ${WORKSHOP_CONTACT.direccion} · ${WORKSHOP_CONTACT.telefono} · ${WORKSHOP_CONTACT.horario}</div>
+        <div class="thanks-main">Gracias por su confianza, estimado/a ${escapeHtml(r.nombre_cliente?.split(' ')[0] ?? 'cliente')}.</div>
+        <div class="thanks-sub">OpenMotors · ${escapeHtml(WORKSHOP_CONTACT.direccion)} · ${escapeHtml(WORKSHOP_CONTACT.telefono)} · ${escapeHtml(WORKSHOP_CONTACT.horario)}</div>
       </div>
 
       <div class="foot">
-        <span>OpenMotors S.A.S. · ${WORKSHOP_CONTACT.web}</span>
-        <span>${WORKSHOP_CONTACT.email}</span>
+        <span>OpenMotors S.A.S. · ${escapeHtml(WORKSHOP_CONTACT.web)}</span>
+        <span>${escapeHtml(WORKSHOP_CONTACT.email)}</span>
         <span>© ${new Date().getFullYear()}</span>
       </div>
     </body></html>`);
-    w.document.close();
-    w.focus();
-    setTimeout(() => { w.print(); setPrintingId(null); }, 600);
+      w.document.close();
+      if (!w.closed) w.focus();
+      deferredClear = true;
+      setTimeout(() => {
+        try {
+          if (!w.closed) w.print();
+        } finally {
+          setPrintingId(null);
+        }
+      }, 600);
+    } catch (err) {
+      toast.error(getErrorMsg(err) || 'No se pudo generar la nota de venta');
+    } finally {
+      if (!deferredClear) {
+        setPrintingId(null);
+      }
+    }
   };
 
   /* ─── Historial cliente ─── */
@@ -861,9 +906,10 @@ export default function RecordsPage() {
 
   const consultarReporte = useCallback(async () => {
     if (repInicio && repFin && repInicio > repFin) {
-      toast.error('La fecha de inicio no puede ser mayor a la fecha final');
+      setRepError('La fecha "Desde" no puede ser mayor a "Hasta".');
       return;
     }
+    setRepError('');
     setRepLoading(true);
     try {
       const { data } = await registrosApi.reporteTrabajos({
@@ -875,11 +921,19 @@ export default function RecordsPage() {
       });
       setRepData(data);
     } catch (err) {
-      toast.error(getErrorMsg(err) || 'Error al generar reporte de trabajos');
+      const msg = getErrorMsg(err) || 'Error al generar reporte de trabajos';
+      setRepError(msg);
+      toast.error(msg);
     } finally {
       setRepLoading(false);
     }
   }, [repInicio, repFin, repEstado, repMecanico, repTipo, toast]);
+
+  useEffect(() => {
+    if (vista === 'reporte' && isAdmin) {
+      void consultarReporte();
+    }
+  }, [vista, isAdmin, consultarReporte]);
 
   const exportarReporteExcel = async () => {
     if (!repData || !repData.items.length) {
@@ -916,36 +970,61 @@ export default function RecordsPage() {
 
   const dateRange = (() => {
     const hoy = new Date();
-    const hoyStr = hoy.toISOString().slice(0, 10);
-    const mesStr = hoy.toISOString().slice(0, 7);
+    const hoyStr = localDay(hoy);
+    const mesStr = hoyStr.slice(0, 7);
     const d = hoy.getDay();
     const mon = new Date(hoy);
     mon.setDate(hoy.getDate() - (d === 0 ? 6 : d - 1));
-    return { hoy: hoyStr, mes: mesStr, semana: mon.toISOString().slice(0, 10) };
+    return { hoy: hoyStr, mes: mesStr, semana: localDay(mon) };
   })();
 
-  /* ─── Filtro ─── */
-  const filtered = registros.filter((r) => {
-    const matchText = matchesSearch(search, [
-      r.nombre_cliente,
-      r.placa,
-      r.tipo_servicio,
-      r.marca_vehiculo,
-      r.modelo_vehiculo,
-      r.nombre_encargado,
-      r.cliente_cedula,
-      r.id_registro,
-      `ORD-${String(r.id_registro).padStart(6, '0')}`,
-    ]);
-    const matchEstado = estadoFlt === -1 || r.estado === estadoFlt;
-    const fecha = toIsoStr(r.fecha);
-    const matchDate =
-      dateFlt === 'todo' ? true :
-      dateFlt === 'hoy' ? fecha === dateRange.hoy :
-      dateFlt === 'semana' ? fecha >= dateRange.semana :
-      dateFlt === 'mes' ? fecha.startsWith(dateRange.mes) : true;
-    return matchText && matchEstado && matchDate;
-  });
+  const aplicarPeriodoReporte = (preset: 'hoy' | 'semana' | 'mes' | 'todo') => {
+    const hoy = new Date();
+    const hoyStr = localDay(hoy);
+    if (preset === 'hoy') {
+      setRepInicio(hoyStr);
+      setRepFin(hoyStr);
+    } else if (preset === 'semana') {
+      setRepInicio(dateRange.semana);
+      setRepFin(hoyStr);
+    } else if (preset === 'mes') {
+      const first = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
+      setRepInicio(localDay(first));
+      setRepFin(hoyStr);
+    } else {
+      setRepInicio('');
+      setRepFin('');
+    }
+  };
+
+  /* ─── Filtro + orden por estado (Pendiente → En proceso → Finalizada → Entregada al final) ─── */
+  const filtered = registros
+    .filter((r) => {
+      const matchText = matchesSearch(search, [
+        r.nombre_cliente,
+        r.placa,
+        r.tipo_servicio,
+        r.marca_vehiculo,
+        r.modelo_vehiculo,
+        r.nombre_encargado,
+        r.cliente_cedula,
+        r.id_registro,
+        `ORD-${String(r.id_registro).padStart(6, '0')}`,
+      ]);
+      const matchEstado = estadoFlt === -1 || r.estado === estadoFlt;
+      const fecha = toIsoStr(r.fecha);
+      const matchDate =
+        dateFlt === 'todo' ? true :
+        dateFlt === 'hoy' ? fecha === dateRange.hoy :
+        dateFlt === 'semana' ? fecha >= dateRange.semana :
+        dateFlt === 'mes' ? fecha.startsWith(dateRange.mes) : true;
+      return matchText && matchEstado && matchDate;
+    })
+    .sort((a, b) =>
+      a.estado - b.estado ||
+      toIsoStr(b.fecha).localeCompare(toIsoStr(a.fecha)) ||
+      b.id_registro - a.id_registro,
+    );
   const paginated = paginateItems(filtered, page, pageSize);
 
   /* ─── Conteos ─── */
@@ -960,7 +1039,7 @@ export default function RecordsPage() {
 
   /* Carros que coinciden con la placa buscada */
   const plateMatches = plateQuery.trim().length >= 2
-    ? todasCarros.filter(m => m.placa.toLowerCase().includes(plateQuery.trim().toLowerCase())).slice(0, 6)
+    ? todasCarros.filter(m => matchesSearch(plateQuery, [m.placa])).slice(0, 6)
     : [];
 
   /* Recomendación de cambio de aceite (solo si está vencido o próximo) */
@@ -980,7 +1059,7 @@ export default function RecordsPage() {
   /* Resumen por estado servido desde ORDER_STATES */
 
   return (
-    <div ref={pageRef} className="space-y-6 pb-8">
+    <div ref={pageRef} className="space-y-5 sm:space-y-6 pb-8 [&>header_p.max-w-2xl]:hidden sm:[&>header_p.max-w-2xl]:block">
 
       {/* ─── Cabecera ─── */}
       <PageHeader
@@ -990,49 +1069,97 @@ export default function RecordsPage() {
         meta={<Badge variant="default">{registros.length} total</Badge>}
         actions={
           isAdmin ? (
-            <>
-              <div className="tab-nav">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
+              <div className="tab-nav w-full sm:w-auto grid grid-cols-2 sm:inline-flex">
                 <button
                   type="button"
                   onClick={() => setVista('ordenes')}
-                  className={`tab-btn ${vista === 'ordenes' ? 'active' : ''}`}
+                  className={`tab-btn min-h-[44px] sm:min-h-[38px] text-xs ${vista === 'ordenes' ? 'active' : ''}`}
                 >
                   Órdenes
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setVista('reporte');
-                    if (!repData) void consultarReporte();
-                  }}
-                  className={`tab-btn ${vista === 'reporte' ? 'active' : ''}`}
+                  onClick={() => setVista('reporte')}
+                  className={`tab-btn min-h-[44px] sm:min-h-[38px] text-xs ${vista === 'reporte' ? 'active' : ''}`}
                 >
                   Reporte por período
                 </button>
               </div>
-              <Button icon={<Plus size={16} />} onClick={() => setNewOrderOpen(true)}>
+              <Button
+                icon={<Plus size={16} />}
+                onClick={() => setNewOrderOpen(true)}
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px]"
+              >
                 Crear orden
               </Button>
-            </>
+            </div>
           ) : undefined
         }
       />
 
       {vista === 'reporte' && isAdmin ? (
-        <div className="space-y-5">
-          <div className="gm-card-d rounded-2xl p-5 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="space-y-4 sm:space-y-5">
+          <div className="om-surface p-4 sm:p-5 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Período rápido
+              </span>
+              <div className="grid grid-cols-4 sm:inline-flex gap-1.5 w-full sm:w-auto">
+                {([
+                  { key: 'hoy', label: 'Hoy' },
+                  { key: 'semana', label: 'Semana' },
+                  { key: 'mes', label: 'Mes' },
+                  { key: 'todo', label: 'Todo' },
+                ] as const).map((p) => {
+                  const hoyStr = dateRange.hoy;
+                  const mesIni = localDay(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+                  const activo =
+                    (p.key === 'hoy' && repInicio === hoyStr && repFin === hoyStr) ||
+                    (p.key === 'semana' && repInicio === dateRange.semana && repFin === hoyStr) ||
+                    (p.key === 'mes' && repInicio === mesIni && repFin === hoyStr) ||
+                    (p.key === 'todo' && !repInicio && !repFin);
+                  return (
+                    <button
+                      key={p.key}
+                      type="button"
+                      onClick={() => aplicarPeriodoReporte(p.key)}
+                      aria-pressed={activo}
+                      className={`min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                        activo
+                          ? 'bg-[#C81E2B] border-[#C81E2B] text-white'
+                          : 'bg-slate-50 dark:bg-white/[0.04] border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08]'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3">
               <label className="text-xs font-semibold block">
-                <span className="flex items-center gap-1 mb-1 opacity-70"><Calendar size={12} /> Desde</span>
-                <input type="date" className="gm-input-d w-full" value={repInicio} onChange={e => setRepInicio(e.target.value)} />
+                <span className="flex items-center gap-1 mb-1 text-slate-600 dark:text-slate-300"><Calendar size={12} /> Desde</span>
+                <input
+                  type="date"
+                  className="gm-input-d w-full min-h-[44px] sm:min-h-[38px]"
+                  value={repInicio}
+                  onChange={e => setRepInicio(e.target.value)}
+                />
               </label>
               <label className="text-xs font-semibold block">
-                <span className="flex items-center gap-1 mb-1 opacity-70"><Calendar size={12} /> Hasta</span>
-                <input type="date" className="gm-input-d w-full" value={repFin} onChange={e => setRepFin(e.target.value)} />
+                <span className="flex items-center gap-1 mb-1 text-slate-600 dark:text-slate-300"><Calendar size={12} /> Hasta</span>
+                <input
+                  type="date"
+                  className="gm-input-d w-full min-h-[44px] sm:min-h-[38px]"
+                  value={repFin}
+                  onChange={e => setRepFin(e.target.value)}
+                />
               </label>
               <label className="text-xs font-semibold block">
-                <span className="block mb-1 opacity-70">Estado</span>
-                <select className="gm-select-d w-full" value={repEstado} onChange={e => setRepEstado(e.target.value)}>
+                <span className="block mb-1 text-slate-600 dark:text-slate-300">Estado</span>
+                <select className="gm-select-d w-full min-h-[44px] sm:min-h-[38px]" value={repEstado} onChange={e => setRepEstado(e.target.value)}>
                   <option value="">Todos</option>
                   <option value="0">Pendiente</option>
                   <option value="1">En proceso</option>
@@ -1041,17 +1168,19 @@ export default function RecordsPage() {
                 </select>
               </label>
               <label className="text-xs font-semibold block">
-                <span className="block mb-1 opacity-70">Mecánico</span>
-                <select className="gm-select-d w-full" value={repMecanico} onChange={e => setRepMecanico(e.target.value)}>
+                <span className="block mb-1 text-slate-600 dark:text-slate-300">Responsable</span>
+                <select className="gm-select-d w-full min-h-[44px] sm:min-h-[38px]" value={repMecanico} onChange={e => setRepMecanico(e.target.value)}>
                   <option value="">Todos</option>
-                  {usuarios.filter(u => u.roles?.some(ro => ro.estado === 1 && ro.rol?.nombre === 'MECANICO')).map(m => (
-                    <option key={m.id_usuario} value={m.id_usuario}>{m.nombre_completo}</option>
-                  ))}
+                  {usuarios
+                    .filter(u => u.activo !== false && u.roles?.some(ro => ro.estado === 1 && (ro.rol?.nombre === 'MECANICO' || ro.rol?.nombre === 'ADMIN')))
+                    .map(m => (
+                      <option key={m.id_usuario} value={m.id_usuario}>{m.nombre_completo}</option>
+                    ))}
                 </select>
               </label>
-              <label className="text-xs font-semibold block">
-                <span className="block mb-1 opacity-70">Servicio</span>
-                <select className="gm-select-d w-full" value={repTipo} onChange={e => setRepTipo(e.target.value)}>
+              <label className="text-xs font-semibold block col-span-2 lg:col-span-1">
+                <span className="block mb-1 text-slate-600 dark:text-slate-300">Servicio</span>
+                <select className="gm-select-d w-full min-h-[44px] sm:min-h-[38px]" value={repTipo} onChange={e => setRepTipo(e.target.value)}>
                   <option value="">Todos</option>
                   {tipos.map(t => (
                     <option key={t.id_tipo} value={t.id_tipo}>{t.nombre}</option>
@@ -1059,41 +1188,76 @@ export default function RecordsPage() {
                 </select>
               </label>
             </div>
-            <div className="flex flex-wrap gap-2 justify-end">
-              <Button variant="secondary" onClick={exportarReporteExcel} disabled={!repData?.items.length} icon={<Download size={14} />}>
+
+            {repError && (
+              <p role="alert" className="text-xs font-semibold text-[#C81E2B] dark:text-red-400">
+                {repError}
+              </p>
+            )}
+
+            <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
+              <Button
+                variant="secondary"
+                className="min-h-[44px] sm:min-h-[38px]"
+                onClick={exportarReporteExcel}
+                disabled={!repData?.items.length}
+                icon={<Download size={14} />}
+              >
                 Exportar Excel
               </Button>
-              <Button onClick={consultarReporte} loading={repLoading}>
-                Consultar reporte
+              <Button
+                className="min-h-[44px] sm:min-h-[38px]"
+                onClick={consultarReporte}
+                loading={repLoading}
+              >
+                Actualizar reporte
               </Button>
             </div>
           </div>
 
-          {repData && (
+          {repLoading && !repData ? (
+            <StateBlock kind="loading" title="Generando reporte de órdenes…" />
+          ) : repData && (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Órdenes</p><p className="text-xl font-black">{repData.resumen.total_ordenes}</p></div>
-                <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Facturado</p><p className="text-xl font-black text-blue-400">{fmtMoney(repData.resumen.total_facturado)}</p></div>
-                <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Cobrado</p><p className="text-xl font-black text-emerald-400">{fmtMoney(repData.resumen.total_cobrado)}</p></div>
-                <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Pendiente</p><p className="text-xl font-black text-amber-400">{fmtMoney(repData.resumen.total_pendiente)}</p></div>
-                <div className="gm-card-d rounded-xl p-4"><p className="text-xs opacity-60">Horas taller</p><p className="text-xl font-black text-purple-400">{repData.resumen.horas_trabajadas_totales} h</p></div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
+                <div className="om-surface p-3.5 sm:p-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Órdenes</p>
+                  <p className="text-xl font-black text-slate-900 dark:text-white tabular-nums mt-1">{repData.resumen.total_ordenes}</p>
+                </div>
+                <div className="om-surface p-3.5 sm:p-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Facturado</p>
+                  <p className="text-xl font-black text-blue-700 dark:text-blue-400 tabular-nums mt-1">{fmtMoney(repData.resumen.total_facturado)}</p>
+                </div>
+                <div className="om-surface p-3.5 sm:p-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Cobrado</p>
+                  <p className="text-xl font-black text-emerald-700 dark:text-emerald-400 tabular-nums mt-1">{fmtMoney(repData.resumen.total_cobrado)}</p>
+                </div>
+                <div className="om-surface p-3.5 sm:p-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Deuda</p>
+                  <p className="text-xl font-black text-amber-700 dark:text-amber-400 tabular-nums mt-1">{fmtMoney(repData.resumen.total_pendiente)}</p>
+                </div>
+                <div className="om-surface col-span-2 sm:col-span-1 p-3.5 sm:p-4 flex sm:block items-center justify-between">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Horas taller</p>
+                  <p className="text-xl font-black text-purple-700 dark:text-purple-400 tabular-nums sm:mt-1">{repData.resumen.horas_trabajadas_totales} h</p>
+                </div>
               </div>
 
               {/* Vista móvil en tarjetas */}
               <div className="space-y-3 md:hidden">
                 {repData.items.length === 0 ? (
-                  <div className="gm-card-d rounded-2xl p-6 text-center text-sm opacity-60">
-                    No hay trabajos registrados en este período y filtros.
-                  </div>
+                  <StateBlock
+                    kind="empty"
+                    icon={Calendar}
+                    title="Sin trabajos en este período"
+                    description="Prueba ampliando las fechas o cambiando los filtros seleccionados."
+                  />
                 ) : (
                   repData.items.map(it => (
-                    <article key={it.id_registro} className="om-surface p-4 space-y-2.5">
+                    <Link key={it.id_registro} to={`/ordenes/${it.id_registro}`} className="om-surface p-4 block space-y-2.5 hover:border-[#C81E2B]/40 transition-colors">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2 min-w-0">
-                          <Link to={`/ordenes/${it.id_registro}`} className="font-bold text-sm text-gm-red hover:underline">
-                            #{it.id_registro}
-                          </Link>
                           <span className="plate-tag">{it.placa}</span>
+                          <span className="text-xs font-bold text-slate-600 dark:text-slate-300">#{it.id_registro}</span>
                           <span className="text-xs text-slate-500 dark:text-slate-400">{fmtDate(it.fecha)}</span>
                         </div>
                         <OrderStatusBadge estado={it.estado} />
@@ -1105,12 +1269,12 @@ export default function RecordsPage() {
                         </p>
                       </div>
                       <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/80 dark:border-white/10 text-xs">
-                        <span className="text-slate-500 dark:text-slate-400 tabular-nums">{it.horas_trabajadas} h</span>
+                        <span className="text-slate-500 dark:text-slate-400 tabular-nums">{it.horas_trabajadas} h trabajadas</span>
                         <strong className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
                           {fmtMoney(it.costo_total)}
                         </strong>
                       </div>
-                    </article>
+                    </Link>
                   ))
                 )}
               </div>
@@ -1152,7 +1316,7 @@ export default function RecordsPage() {
         <>
 
       {/* ─── Resumen y filtro por los 4 estados reales ─── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" role="group" aria-label="Filtrar por estado">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3" role="group" aria-label="Filtrar por estado">
         {ORDER_STATES.map((st) => {
           const Icon = st.icon;
           const isActive = estadoFlt === st.value;
@@ -1161,38 +1325,41 @@ export default function RecordsPage() {
             <button
               key={st.value}
               type="button"
-              onClick={() => setEstadoFlt(isActive ? -1 : st.value)}
+              onClick={() => {
+                setEstadoFlt(isActive ? -1 : st.value);
+                setPage(1);
+              }}
               aria-pressed={isActive}
-              className={`om-surface p-4 text-left transition-colors ${
+              className={`om-surface p-3 sm:p-4 text-left transition-colors ${
                 isActive
                   ? '!border-[#C81E2B] bg-[#FDF2F2]/60 dark:bg-[#C81E2B]/15'
                   : 'hover:border-slate-300 dark:hover:border-white/20'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  <Icon size={15} className={isActive ? 'text-[#C81E2B] dark:text-red-400' : 'text-slate-500'} aria-hidden="true" />
-                  {st.label}
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 truncate">
+                  <Icon size={15} className={isActive ? 'text-[#C81E2B] dark:text-red-400 shrink-0' : 'text-slate-500 shrink-0'} aria-hidden="true" />
+                  <span className="truncate">{st.label}</span>
                 </span>
                 {isActive && (
-                  <span className="text-[11px] font-bold text-[#C81E2B] dark:text-red-400">Filtro activo</span>
+                  <span className="text-[10px] font-bold text-[#C81E2B] dark:text-red-400 shrink-0">Activo</span>
                 )}
               </div>
-              <p className="text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums mt-2">{totalSt}</p>
-              <p className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">{st.nextStep}</p>
+              <p className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums mt-1.5 sm:mt-2">{totalSt}</p>
+              <p className="hidden sm:block text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">{st.nextStep}</p>
             </button>
           );
         })}
       </div>
 
       {/* ─── Búsqueda + filtros claros ─── */}
-      <div className="om-surface p-3.5 flex flex-wrap gap-3 items-center justify-between">
-        <div className="flex flex-wrap gap-2.5 items-center flex-1 min-w-0">
+      <div className="om-surface p-3.5 space-y-2.5 sm:space-y-0 sm:flex sm:flex-wrap sm:gap-3 sm:items-center sm:justify-between">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2.5 sm:items-center flex-1 min-w-0">
           <div className="search-d w-full sm:flex-1 sm:max-w-md">
             <Search size={15} />
             <input
               className="gm-input-d w-full"
-              placeholder="Buscar cliente, placa, servicio, cédula o #orden..."
+              placeholder="Buscar cliente, placa, servicio o #orden..."
               value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             />
@@ -1203,7 +1370,7 @@ export default function RecordsPage() {
             )}
           </div>
 
-          <div className="tab-nav">
+          <div className="tab-nav w-full sm:w-auto grid grid-cols-4 sm:inline-flex">
             {([
               { key: 'hoy',    label: 'Hoy'    },
               { key: 'semana', label: 'Semana' },
@@ -1213,8 +1380,11 @@ export default function RecordsPage() {
               <button
                 key={key}
                 type="button"
-                onClick={() => setDateFlt(key)}
-                className={`tab-btn !px-3 text-xs ${dateFlt === key ? 'active' : ''}`}
+                onClick={() => {
+                  setDateFlt(key);
+                  setPage(1);
+                }}
+                className={`tab-btn min-h-[40px] sm:min-h-[36px] !px-2 sm:!px-3 text-xs ${dateFlt === key ? 'active' : ''}`}
               >
                 {label}
               </button>
@@ -1224,17 +1394,21 @@ export default function RecordsPage() {
           {estadoFlt !== -1 && (
             <button
               type="button"
-              onClick={() => setEstadoFlt(-1)}
-              className="filter-chip active"
+              onClick={() => {
+                setEstadoFlt(-1);
+                setPage(1);
+              }}
+              className="filter-chip active self-start"
             >
               Estado: {getOrderStateMeta(estadoFlt).label} <X size={13} />
             </button>
           )}
         </div>
 
-        <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
-          {filtered.length} {filtered.length === 1 ? 'orden' : 'órdenes'}
-        </span>
+        <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums pt-0.5 sm:pt-0">
+          <span className="sm:hidden">Ordenadas por estado</span>
+          <span>{filtered.length} {filtered.length === 1 ? 'orden' : 'órdenes'}</span>
+        </div>
       </div>
 
       {/* ─── Vista móvil en tarjetas (sin tablas anchas) ─── */}
@@ -1258,6 +1432,7 @@ export default function RecordsPage() {
                     setSearch('');
                     setEstadoFlt(-1);
                     setDateFlt('todo');
+                    setPage(1);
                   }
                 : isAdmin
                   ? () => setNewOrderOpen(true)
@@ -1267,69 +1442,130 @@ export default function RecordsPage() {
         ) : (
           paginated.items.map((r) => {
             const meta = getOrderStateMeta(r.estado);
+            const nextEst = r.estado < 3 ? r.estado + 1 : null;
             const canPrint = r.estado >= 2;
             const cli = usuarios.find((u) => u.nombre_completo === r.nombre_cliente);
             const tel = r.cliente_telefono || cli?.telefono || (cli ? extractPhone(cli.descripcion) : null);
             const wa = buildOrderWhatsappUrl(r, tel);
+            const entregada = r.estado === 3;
+            const pagoTexto =
+              r.costo_total > 0
+                ? r.estado_pago === 'PAGADO'
+                  ? 'Pagado'
+                  : r.estado_pago === 'PARCIAL'
+                    ? 'Abono'
+                    : 'Pendiente'
+                : null;
 
             return (
-              <article key={r.id_registro} className="om-surface p-4 space-y-3">
+              <article
+                key={r.id_registro}
+                className={`om-surface p-3.5 space-y-2.5 transition-opacity ${
+                  entregada ? 'opacity-85 bg-slate-50/70 dark:bg-white/[0.015]' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="plate-tag">{r.placa}</span>
+                    <span className="text-xs font-bold text-slate-500 dark:text-slate-400">#{r.id_registro}</span>
+                  </div>
+                  <OrderStatusBadge estado={r.estado} />
+                </div>
+
                 <div className="flex items-start gap-3">
                   {r.ruta_imagen_vehiculo ? (
                     <ArchivoPrivadoImg
                       src={r.ruta_imagen_vehiculo}
                       alt={`${r.marca_vehiculo} ${r.modelo_vehiculo}`}
-                      className="w-12 h-12 rounded-lg object-cover border border-slate-200 dark:border-white/10 shrink-0"
+                      className="w-11 h-11 rounded-lg object-cover border border-slate-200 dark:border-white/10 shrink-0"
                       fallback={(
-                        <div className="w-12 h-12 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 shrink-0">
-                          <Car size={18} aria-hidden="true" />
+                        <div className="w-11 h-11 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 shrink-0">
+                          <Car size={17} aria-hidden="true" />
                         </div>
                       )}
                     />
                   ) : (
-                    <div className="w-12 h-12 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 shrink-0">
-                      <Car size={18} aria-hidden="true" />
+                    <div className="w-11 h-11 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 flex items-center justify-center text-slate-500 shrink-0">
+                      <Car size={17} aria-hidden="true" />
                     </div>
                   )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-2">
-                        <span className="plate-tag">{r.placa}</span>
-                        <span className="text-xs text-slate-500">#{r.id_registro}</span>
-                      </div>
-                      <OrderStatusBadge estado={r.estado} />
-                    </div>
-                    <p className="font-bold text-sm text-slate-900 dark:text-white mt-1 truncate">
-                      {r.marca_vehiculo} {r.modelo_vehiculo} · {r.nombre_cliente}
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <p className="font-bold text-sm text-slate-900 dark:text-white leading-snug truncate">
+                      {r.marca_vehiculo} {r.modelo_vehiculo}
                     </p>
-                    <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
+                    <p className="text-xs font-medium text-slate-700 dark:text-slate-200 truncate">
+                      {r.nombre_cliente}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                       {r.tipo_servicio || 'Servicio general'}
-                      {r.nombre_encargado ? ` · Resp: ${r.nombre_encargado}` : ''}
+                      {r.nombre_encargado ? ` · ${r.nombre_encargado}` : ''}
                     </p>
                   </div>
                 </div>
 
-                <OrderProgressBar estado={r.estado} />
-
-                <p className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-white/[0.03] px-3 py-2 rounded-lg border border-slate-200/80 dark:border-white/10">
-                  <span className="text-slate-500 dark:text-slate-400">Siguiente paso: </span>
-                  <strong className="font-semibold">{meta.nextStep}</strong>
-                </p>
-
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 pt-1">
-                  <span>Ingreso: {fmtDate(r.fecha)}</span>
-                  <strong className="text-sm text-slate-900 dark:text-white tabular-nums">
-                    {fmtMoney(r.costo_total ?? 0)}
-                  </strong>
+                <div className="space-y-1.5 pt-0.5">
+                  <div className="grid grid-cols-4 gap-1" aria-hidden="true">
+                    {[0, 1, 2, 3].map((step) => (
+                      <span
+                        key={step}
+                        className={`h-1.5 rounded-full transition-colors ${
+                          step <= r.estado
+                            ? entregada
+                              ? 'bg-purple-500 dark:bg-purple-400'
+                              : 'bg-[#C81E2B]'
+                            : 'bg-slate-200 dark:bg-white/10'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <p className="text-[11.5px] text-slate-600 dark:text-slate-400 truncate">
+                    <span className="font-medium">Siguiente:</span> {meta.nextStep}
+                  </p>
                 </div>
 
-                <div className="flex items-center gap-2 pt-1">
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/80 dark:border-white/10 text-xs">
+                  <span className="text-slate-500 dark:text-slate-400">
+                    Ingreso: {fmtDate(r.fecha)}
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {pagoTexto && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          r.estado_pago === 'PAGADO'
+                            ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
+                            : r.estado_pago === 'PARCIAL'
+                              ? 'bg-blue-500/12 text-blue-700 dark:text-blue-300'
+                              : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                        }`}
+                      >
+                        {pagoTexto}
+                      </span>
+                    )}
+                    <strong className="text-sm text-slate-900 dark:text-white tabular-nums">
+                      {fmtMoney(r.costo_total ?? 0)}
+                    </strong>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
                   <Link
                     to={`/ordenes/${r.id_registro}`}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg bg-[#C81E2B] !text-white text-xs font-semibold hover:bg-[#A11520]"
+                    className="flex-1 min-w-[130px] inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg bg-[#C81E2B] !text-white text-xs font-semibold hover:bg-[#A11520]"
                   >
                     Abrir orden <ChevronRight size={14} />
                   </Link>
+                  {r.nombre_cliente && (
+                    <button
+                      type="button"
+                      onClick={() => openHistory(r.nombre_cliente!)}
+                      className="inline-flex items-center justify-center gap-1 min-h-[44px] px-2.5 rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-700 dark:text-slate-200 text-xs font-semibold"
+                      title="Ver historial del cliente"
+                      aria-label={`Ver historial del cliente ${r.nombre_cliente}`}
+                    >
+                      <History size={15} />
+                      <span>Historial</span>
+                    </button>
+                  )}
                   {wa && (
                     <a
                       href={wa}
@@ -1364,6 +1600,35 @@ export default function RecordsPage() {
                     </button>
                   )}
                 </div>
+
+                {!r.flujo_integrado && ((nextEst !== null && (isAdmin || nextEst !== 3)) || (isAdmin && r.estado >= 1)) && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-slate-200/70 dark:border-white/10">
+                    {nextEst !== null && (isAdmin || nextEst !== 3) && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        className="flex-1 min-h-[44px]"
+                        loading={updating === r.id_registro}
+                        onClick={() => cambiarEstado(r.id_registro, nextEst)}
+                        iconRight={<ChevronRight size={13} />}
+                      >
+                        Pasar a {ESTADO_REGISTRO[nextEst]?.label}
+                      </Button>
+                    )}
+                    {isAdmin && r.estado >= 1 && (
+                      <button
+                        type="button"
+                        onClick={() => abrirFactura(r, false)}
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-[#1C2330] text-slate-700 dark:text-slate-200 text-xs font-semibold"
+                        title="Mano de obra y repuestos"
+                        aria-label="Editar mano de obra y repuestos"
+                      >
+                        <Package size={15} /> Comprobante
+                      </button>
+                    )}
+                  </div>
+                )}
               </article>
             );
           })
@@ -1404,6 +1669,7 @@ export default function RecordsPage() {
                                   setSearch('');
                                   setEstadoFlt(-1);
                                   setDateFlt('todo');
+                                  setPage(1);
                                 }
                               : isAdmin
                                 ? () => setNewOrderOpen(true)

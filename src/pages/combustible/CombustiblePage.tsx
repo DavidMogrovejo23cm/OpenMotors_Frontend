@@ -9,7 +9,7 @@ import { useEffect, useState, useMemo, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Fuel, Plus, Trash2, TrendingDown, DollarSign, Gauge,
-  AlertTriangle, TrendingUp, Activity, Wrench, Search, Users, Mail, Star,
+  AlertTriangle, TrendingUp, Activity, Wrench, Search, Users, Mail, Star, X,
 } from 'lucide-react';
 import {
   ResponsiveContainer, AreaChart, Area, PieChart, Pie, Cell,
@@ -23,6 +23,7 @@ import { useToast } from '../../components/ui/Toast';
 import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import { getErrorMsg, fmtDate, fmtMoney } from '../../lib/utils';
+import { matchesSearch } from '../../lib/search';
 import type { Carro, CargaCombustible, Usuario } from '../../types';
 
 /* ── Tipos de combustible Ecuador (precios controlados 2026) ── */
@@ -32,6 +33,7 @@ const COMBUSTIBLES = [
   { tipo: 'eco',    label: 'Eco / EcoPaís',   precio: 2.72, color: '#10B981' },
   { tipo: 'diesel', label: 'Diésel',           precio: 1.03, color: '#6B7280' },
 ];
+const COMBUSTIBLES_EDITABLES = COMBUSTIBLES.filter(c => c.tipo === 'extra' || c.tipo === 'super');
 
 function precioXTipo(tipo: string) {
   return COMBUSTIBLES.find(c => c.tipo === tipo)?.precio ?? 2.72;
@@ -74,6 +76,7 @@ export default function CombustiblePage() {
   const [selCarro, setSelCarro] = useState<number | null>(null);
   const [month,   setMonth]   = useState(() => new Date().toISOString().slice(0, 7));
   const [precios, setPrecios] = useState<Record<string, number>>(() => Object.fromEntries(COMBUSTIBLES.map(c => [c.tipo, c.precio])));
+  const [preciosDraft, setPreciosDraft] = useState<Record<string, string>>({});
   const [editPrecios, setEditPrecios] = useState(false);
   const [savingPrecio, setSavingPrecio] = useState<string | null>(null);
   /* Admin: buscador global (usuario, correo, placa) y vista de todos los registros */
@@ -131,17 +134,9 @@ export default function CombustiblePage() {
 
   /* Todos los registros enriquecidos con dueño (admin) — con buscador */
   const adminRows = useMemo(() => {
-    const q = adminSearch.toLowerCase().trim();
     return logs
       .map(l => ({ ...l, owner: ownerByCarro.get(l.id_vehiculo) ?? { nombre: '—', correo: '—' } }))
-      .filter(r => {
-        if (!q) return true;
-        return (
-          r.owner.nombre.toLowerCase().includes(q) ||
-          r.owner.correo.toLowerCase().includes(q) ||
-          (r.placa ?? '').toLowerCase().includes(q)
-        );
-      })
+      .filter(r => matchesSearch(adminSearch, [r.owner.nombre, r.owner.correo, r.placa]))
       .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
   }, [logs, ownerByCarro, adminSearch]);
 
@@ -183,17 +178,38 @@ export default function CombustiblePage() {
   };
 
   const addLog = async () => {
+    if (saving) return;
     if (!form.id_vehiculo || !form.fecha || !form.litros) {
       toast.error('Completa: carro, fecha y galones cargados');
       return;
     }
     const carro = carros.find(m => m.id_vehiculo === Number(form.id_vehiculo));
-    const galones   = Number(form.litros);
-    const costoFinal = form.costo_total
+    const galones = Number(form.litros);
+    if (!Number.isFinite(galones) || galones <= 0) {
+      toast.error('Ingresa una cantidad de galones mayor a 0');
+      return;
+    }
+    const costoFinal = form.costo_total.trim() !== ''
       ? Number(form.costo_total)
       : galones * (precios[form.tipo_combustible] ?? precioXTipo(form.tipo_combustible));
-    const kmActual   = form.km_actual   ? Number(form.km_actual)   : undefined;
-    const kmAnterior = form.km_anterior ? Number(form.km_anterior) : 0;
+    if (!Number.isFinite(costoFinal) || costoFinal < 0) {
+      toast.error('Ingresa un costo total válido (0 o mayor)');
+      return;
+    }
+    const kmAnteriorRaw = form.km_anterior.trim() !== ''
+      ? Number(form.km_anterior)
+      : (carro?.kilometraje ?? 0);
+    const kmAnterior = Number.isFinite(kmAnteriorRaw) && kmAnteriorRaw >= 0 ? Math.round(kmAnteriorRaw) : 0;
+    const kmActualIngresado = form.km_actual.trim() !== '' ? Math.round(Number(form.km_actual)) : undefined;
+    if (kmActualIngresado !== undefined && (!Number.isFinite(kmActualIngresado) || kmActualIngresado < 0)) {
+      toast.error('Ingresa un kilometraje actual válido');
+      return;
+    }
+    if (kmActualIngresado !== undefined && kmActualIngresado < kmAnterior) {
+      toast.error('El kilometraje actual no puede ser menor al anterior');
+      return;
+    }
+    const kmActualPayload = kmActualIngresado ?? kmAnterior;
 
     setSaving(true);
     try {
@@ -203,21 +219,21 @@ export default function CombustiblePage() {
         fecha:            form.fecha,
         litros:           galones,
         costo_total:      costoFinal,
-        km_actual:        kmActual ?? 0,
+        km_actual:        kmActualPayload,
         km_anterior:      kmAnterior,
         notas:            `[${form.tipo_combustible.toUpperCase()}] ${form.notas || ''}`.trim(),
       });
 
-      /* Actualizar km del carro si se ingresó km_actual.
+      /* Actualizar km del carro solo si el usuario ingresó un km_actual superior al registrado.
          Enviamos SOLO el kilometraje (update parcial en el backend) para nunca
          arrastrar datos viejos ni la foto — el backend conserva el resto. */
-      if (carro && kmActual && kmActual > 0) {
-        await carrosApi.update(carro.id_vehiculo, { kilometraje: kmActual }).catch(() => {});
+      if (carro && kmActualIngresado !== undefined && kmActualIngresado > 0 && kmActualIngresado > (carro.kilometraje ?? 0)) {
+        await carrosApi.update(carro.id_vehiculo, { kilometraje: kmActualIngresado }).catch(() => {});
         /* Actualizar lista local de carros con el nuevo km */
-        setCarros(prev => prev.map(m => m.id_vehiculo === carro.id_vehiculo ? { ...m, kilometraje: kmActual } : m));
+        setCarros(prev => prev.map(m => m.id_vehiculo === carro.id_vehiculo ? { ...m, kilometraje: kmActualIngresado } : m));
       }
 
-      const kmRec = kmActual && kmAnterior ? kmActual - kmAnterior : null;
+      const kmRec = kmActualIngresado !== undefined && kmActualIngresado > kmAnterior ? kmActualIngresado - kmAnterior : null;
       const rend  = kmRec && galones > 0 ? (kmRec / galones).toFixed(1) : null;
       // Verificar si es la primera carga del día para este usuario
       const today = new Date().toISOString().slice(0, 10);
@@ -310,17 +326,24 @@ export default function CombustiblePage() {
   };
 
   const guardarPrecio = async (tipo: string) => {
-    const precio = Number(precios[tipo] ?? 0);
-    if (!precio || precio <= 0) { toast.error('Precio invalido'); return; }
+    const rawVal = preciosDraft[tipo] ?? String(precios[tipo] ?? '');
+    const precio = Number(rawVal);
+    if (!Number.isFinite(precio) || precio <= 0) { toast.error('Precio inválido'); return; }
     setSavingPrecio(tipo);
     try {
       await combustibleApi.updatePrecio(tipo, precio);
       // Actualizar también el estado local para que el display se refresque de inmediato
       setPrecios(prev => ({ ...prev, [tipo]: precio }));
+      setPreciosDraft(prev => ({ ...prev, [tipo]: String(precio) }));
       // Refrescar desde backend para asegurar sincronía con todos los usuarios
       try {
         const r = await combustibleApi.precios();
-        setPrecios(prev => ({ ...prev, ...(r.data as Record<string, number>) }));
+        const fresh = r.data as Record<string, number>;
+        setPrecios(prev => ({ ...prev, ...fresh }));
+        setPreciosDraft(prev => ({
+          ...prev,
+          ...Object.fromEntries(Object.entries(fresh).map(([k, v]) => [k, String(v)])),
+        }));
       } catch { /* continúa con el valor local ya actualizado */ }
       toast.success(`Precio de ${tipo} actualizado: $${precio.toFixed(2)}/gal · visible en toda la app`);
     } catch (err) {
@@ -357,11 +380,23 @@ export default function CombustiblePage() {
               </span>
             ))}
           </div>
-          {canManage && (
+          {isAdmin && (
             <div className="mt-3">
               <button
                 type="button"
-                onClick={() => setEditPrecios(v => !v)}
+                onClick={() => {
+                  setEditPrecios(prev => {
+                    const next = !prev;
+                    if (next) {
+                      setPreciosDraft(
+                        Object.fromEntries(
+                          COMBUSTIBLES_EDITABLES.map(c => [c.tipo, String(precios[c.tipo] ?? c.precio)])
+                        )
+                      );
+                    }
+                    return next;
+                  });
+                }}
                 className="text-[11px] font-black uppercase tracking-wider px-3 py-1.5 rounded-lg"
                 style={{ background: 'rgba(225,20,40,0.12)', color: '#E11428', border: '1px solid rgba(225,20,40,0.25)' }}
               >
@@ -374,12 +409,12 @@ export default function CombustiblePage() {
                     <div>
                       <p className="text-xs font-bold text-gm-red">Aviso importante</p>
                       <p className="text-[11px] dark:text-white/60 text-slate-900/60 mt-0.5">
-                        Al modificar estos precios, el cálculo de costo se actualizará automáticamente para todos los usuarios y en toda la app.
+                        Al modificar los precios de Extra o Super, el cálculo de costo se actualizará automáticamente para todos los usuarios y en toda la app.
                       </p>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                    {COMBUSTIBLES.map(c => (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {COMBUSTIBLES_EDITABLES.map(c => (
                       <div key={c.tipo} className="flex flex-col gap-1.5">
                         <label className="text-[10px] font-bold dark:text-white/70 text-slate-900/70 uppercase tracking-wider pl-1">
                           {c.label}
@@ -390,11 +425,12 @@ export default function CombustiblePage() {
                             type="number"
                             step="0.01"
                             min="0.01"
-                            value={precios[c.tipo] ?? c.precio}
-                            onChange={e => setPrecios(prev => ({ ...prev, [c.tipo]: Number(e.target.value) }))}
+                            value={preciosDraft[c.tipo] ?? String(precios[c.tipo] ?? c.precio)}
+                            onChange={e => setPreciosDraft(prev => ({ ...prev, [c.tipo]: e.target.value }))}
                             aria-label={`Precio ${c.label}`}
                           />
                           <button
+                            type="button"
                             className="px-2 rounded-lg text-xs font-bold transition-all hover:scale-105 active:scale-95"
                             style={{ background: c.color, color: '#fff' }}
                             disabled={savingPrecio === c.tipo}
@@ -412,8 +448,9 @@ export default function CombustiblePage() {
           )}
         </div>
         <button
+          type="button"
           onClick={abrirModal}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm dark:text-white text-slate-900"
+          className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm text-white"
           style={{ background: '#E11428', boxShadow: '0 0 20px rgba(225,20,40,0.35)' }}
         >
           <Plus size={16} /> Registrar carga
@@ -427,7 +464,7 @@ export default function CombustiblePage() {
           value={selCarro ?? ''}
           onChange={e => setSelCarro(e.target.value ? Number(e.target.value) : null)}
         >
-          <option value="">Todas los carros</option>
+          <option value="">Todos los carros</option>
           {carros.map(m => (
             <option key={m.id_vehiculo} value={m.id_vehiculo}>
               {m.placa} — {m.marca} {m.modelo}
@@ -458,6 +495,15 @@ export default function CombustiblePage() {
                 value={adminSearch}
                 onChange={e => setAdminSearch(e.target.value)}
               />
+              {adminSearch && (
+                <button
+                  type="button"
+                  onClick={() => setAdminSearch('')}
+                  aria-label="Limpiar búsqueda"
+                >
+                  <X size={14} />
+                </button>
+              )}
             </div>
           </div>
           {adminRows.length === 0 ? (
@@ -507,11 +553,11 @@ export default function CombustiblePage() {
                             </span>
                           ) : <span className="dark:text-white/30 text-slate-900/30 text-[11px]">—</span>}
                         </td>
-                        <td className="text-right text-blue-400 font-bold">{r.litros.toFixed(1)}</td>
-                        <td className="text-right text-emerald-400 font-bold">{fmtMoney(r.costo_total)}</td>
-                        <td className="text-right text-yellow-400 font-bold">{rend !== '—' ? `${rend} km/gal` : '—'}</td>
+                        <td className="text-right text-blue-700 dark:text-blue-400 font-bold">{r.litros.toFixed(1)}</td>
+                        <td className="text-right text-emerald-700 dark:text-emerald-400 font-bold">{fmtMoney(r.costo_total)}</td>
+                        <td className="text-right text-amber-700 dark:text-yellow-400 font-bold">{rend !== '—' ? `${rend} km/gal` : '—'}</td>
                         <td>
-                          <button onClick={() => removeLog(r.id)} className="icon-btn danger ml-auto block">
+                          <button type="button" onClick={() => removeLog(r.id)} className="icon-btn danger ml-auto block" aria-label="Eliminar carga">
                             <Trash2 size={12} />
                           </button>
                         </td>
@@ -556,16 +602,16 @@ export default function CombustiblePage() {
             <Star size={20} color="#F59E0B" />
           </div>
           <div className="flex-1">
-            <p className="text-[13px] font-black" style={{ color: '#F59E0B' }}>
+            <p className="text-[13px] font-black text-amber-800 dark:text-amber-400">
               {puntosGasolina} puntos acumulados por combustible
             </p>
-            <p className="text-[12px] mt-0.5" style={{ color: 'rgba(245,158,11,0.6)' }}>
+            <p className="text-[12px] mt-0.5 text-amber-900/80 dark:text-amber-300/80">
               2 pts por cada día que registras combustible · {Math.floor(puntosGasolina / 100) > 0 ? `${Math.floor(puntosGasolina / 100)} descuento(s) de $5 disponibles` : `${100 - puntosGasolina} pts más para tu primer descuento de $5`}
             </p>
           </div>
           <div className="text-right shrink-0">
-            <p className="text-2xl font-black" style={{ color: '#F59E0B' }}>{puntosGasolina}</p>
-            <p className="text-[10px] font-bold uppercase tracking-widest" style={{ color: 'rgba(245,158,11,0.5)' }}>pts</p>
+            <p className="text-2xl font-black text-amber-800 dark:text-amber-400">{puntosGasolina}</p>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-amber-800/75 dark:text-amber-400/70">pts</p>
           </div>
         </div>
       )}
@@ -712,7 +758,7 @@ export default function CombustiblePage() {
           <div className="py-16 text-center">
             <Fuel size={32} className="mx-auto mb-3 dark:text-white/10 text-slate-900/10" />
             <p className="dark:text-white/30 text-slate-900/30 text-sm font-semibold">Sin registros para este período</p>
-            <button onClick={abrirModal}
+            <button type="button" onClick={abrirModal}
               className="mt-4 text-gm-red text-sm font-bold hover:text-gm-red-lt transition-colors">
               Agregar primera carga →
             </button>
@@ -751,13 +797,13 @@ export default function CombustiblePage() {
                           </span>
                         ) : <span className="dark:text-white/30 text-slate-900/30 text-[11px]">—</span>}
                       </td>
-                      <td className="text-right text-blue-400 font-bold">{l.litros.toFixed(1)} gal</td>
-                      <td className="text-right text-emerald-400 font-bold">{fmtMoney(l.costo_total)}</td>
-                      <td className="text-right dark:text-white/40 text-slate-900/40">{l.km_anterior ? l.km_anterior.toLocaleString() : '—'}</td>
-                      <td className="text-right dark:text-white/75 text-slate-900/75 font-bold">{l.km_actual > 0 ? l.km_actual.toLocaleString() : '—'}</td>
-                      <td className="text-right text-yellow-400 font-bold">{rend !== '—' ? `${rend} km/gal` : '—'}</td>
+                      <td className="text-right text-blue-700 dark:text-blue-400 font-bold">{l.litros.toFixed(1)} gal</td>
+                      <td className="text-right text-emerald-700 dark:text-emerald-400 font-bold">{fmtMoney(l.costo_total)}</td>
+                      <td className="text-right dark:text-white/40 text-slate-600">{l.km_anterior ? l.km_anterior.toLocaleString() : '—'}</td>
+                      <td className="text-right dark:text-white/75 text-slate-900 font-bold">{l.km_actual > 0 ? l.km_actual.toLocaleString() : '—'}</td>
+                      <td className="text-right text-amber-700 dark:text-yellow-400 font-bold">{rend !== '—' ? `${rend} km/gal` : '—'}</td>
                       <td>
-                        <button onClick={() => removeLog(l.id)} className="icon-btn danger ml-auto block">
+                        <button type="button" onClick={() => removeLog(l.id)} className="icon-btn danger ml-auto block" aria-label="Eliminar carga">
                           <Trash2 size={12} />
                         </button>
                       </td>
@@ -773,13 +819,14 @@ export default function CombustiblePage() {
       {/* ── Modal Registrar carga ── */}
       <Modal
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={() => { if (!saving) setOpen(false); }}
+        dismissible={!saving}
         title="Registrar carga"
         description="Nuevo registro de combustible"
         size="lg"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setOpen(false)}>
+            <Button variant="secondary" disabled={saving} onClick={() => setOpen(false)}>
               Cancelar
             </Button>
             <Button

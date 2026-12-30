@@ -42,10 +42,13 @@ import { PageHeader, StateBlock } from '../../components/ui/WorkshopUI';
 import {
   esStockBajoMinimo,
   getStockDisponible,
+  isComprobanteEnviadoOEncolado,
   itemsVentaParaApi,
   mergeVentaItems,
   METODOS_PAGO_VENTA,
+  parseCantidadEnteraPositiva,
   totalItemsVenta,
+  validarCantidadesVentaFormulario,
   validarFacturaProveedorIngreso,
   validarItemsVenta,
   type MetodoPagoVenta,
@@ -455,6 +458,7 @@ export default function InventoryPage() {
   const [categorias,   setCategorias]   = useState<Categoria[]>([]);
   const [proveedores,  setProveedores]  = useState<{id?: string | number, codigo: string, nombre: string}[]>([]);
   const [loading,      setLoading]      = useState(true);
+  const [loadError,    setLoadError]    = useState('');
   const [saving,       setSaving]       = useState(false);
   const [search,       setSearch]       = useState('');
   const [catFilter,    setCatFilter]    = useState(0);
@@ -464,9 +468,12 @@ export default function InventoryPage() {
   const [modalOpen,      setModalOpen]      = useState(false);
   const [editTarget,     setEditTarget]     = useState<Producto | null>(null);
   const [deleteTarget,   setDeleteTarget]   = useState<Producto | null>(null);
-  const [stockView,      setStockView]      = useState<'all' | 'ok' | 'low' | 'out'>(() => {
+  const [deletingProduct, setDeletingProduct] = useState(false);
+  const [togglingIds,    setTogglingIds]    = useState<Record<number, boolean>>({});
+  const [deletingCatId,  setDeletingCatId]  = useState<number | null>(null);
+  const [stockView,      setStockView]      = useState<'all' | 'ok' | 'low' | 'out' | 'inactive'>(() => {
     const s = searchParams.get('stock');
-    if (s === 'low' || s === 'out' || s === 'ok') return s;
+    if (s === 'low' || s === 'out' || s === 'ok' || s === 'inactive') return s;
     return 'all';
   });
 
@@ -575,18 +582,23 @@ export default function InventoryPage() {
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     const [p, c, pr] = await Promise.allSettled([
-      productosApi.list(), 
+      productosApi.list(canEdit ? { incluir_inactivos: true } : undefined),
       categoriasApi.list(),
       canEdit ? proveedorContactosApi.list() : Promise.resolve({ data: [] })
     ]);
-    
+
     const fetchedProds = p.status === 'fulfilled' ? (p.value.data as Producto[]) : [];
     const fetchedContactos = pr.status === 'fulfilled'
       ? (pr.value.data as {id?: string | number, codigo: string, nombre: string}[])
       : [];
-    
-    if (p.status === 'fulfilled') setProductos(fetchedProds);
+
+    if (p.status === 'fulfilled') {
+      setProductos(fetchedProds);
+    } else {
+      setLoadError(getErrorMsg(p.reason) || 'No se pudo cargar el inventario. Verifica tu conexión e intenta nuevamente.');
+    }
     if (c.status === 'fulfilled') setCategorias(c.value.data as Categoria[]);
     
     const provMap = new Map<string, {codigo: string, nombre: string}>();
@@ -680,6 +692,8 @@ export default function InventoryPage() {
   const closeProductModal = useCallback(() => {
     setBarcodeCameraOpen(false);
     setModalOpen(false);
+    setImageFile(null);
+    setPreviewUrl(null);
     resetCreateFactura();
   }, [resetCreateFactura]);
 
@@ -820,21 +834,21 @@ export default function InventoryPage() {
       closeProductModal();
       fetchData();
     } catch (err) { toast.error(getErrorMsg(err)); }
-    finally { 
-      setSaving(false); 
-      setImageFile(null);
-      setPreviewUrl(null);
+    finally {
+      setSaving(false);
     }
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deletingProduct) return;
+    setDeletingProduct(true);
     try {
       await productosApi.remove(deleteTarget.id_producto);
       toast.success('Producto eliminado');
       setDeleteTarget(null);
       fetchData();
     } catch (err) { toast.error(getErrorMsg(err)); }
+    finally { setDeletingProduct(false); }
   };
 
   /* ─── Categorías ─── */
@@ -860,15 +874,18 @@ export default function InventoryPage() {
   };
 
   const deleteCategoria = async (c: Categoria) => {
-    if (!window.confirm('¿Eliminar esta categoría?')) return;
+    if (deletingCatId !== null) return;
     const enUso = productos.some(p => p.id_categoria === c.id_categoria);
     if (enUso) { toast.error(`No se puede eliminar "${c.nombre}": tiene productos asignados`); return; }
+    if (!window.confirm('¿Eliminar esta categoría?')) return;
+    setDeletingCatId(c.id_categoria);
     try {
       await categoriasApi.remove(c.id_categoria);
       toast.success('Categoría eliminada');
       if (editingCat?.id_categoria === c.id_categoria) { setEditingCat(null); setNewCatName(''); setNewCatDesc(''); }
       fetchData();
     } catch (err) { toast.error(getErrorMsg(err)); }
+    finally { setDeletingCatId(null); }
   };
 
   /* ─── Proveedor Rápido ─── */
@@ -909,21 +926,73 @@ export default function InventoryPage() {
     if (opKeyRef) opKeyRef.current = crypto.randomUUID();
   };
 
+  const closeSellModal = useCallback(() => {
+    setSellTarget(null);
+    setSellQty('1');
+    setSellEmail('');
+    setSellExtras([]);
+    setSellMetodoPago('EFECTIVO');
+    setSellCliente({
+      tipo: 'consumidor_final',
+      nombre: 'Consumidor final',
+      cedula: '9999999999',
+      telefono: '',
+      correo: '',
+      direccion: '',
+    });
+    sellOpKey.current = crypto.randomUUID();
+  }, []);
+
+  const closeVnModal = useCallback(() => {
+    setVnTarget(null);
+    setVnStep('search');
+    setVnQuery('');
+    setVnCliente(null);
+    setVnNotFound(false);
+    setVnQty('1');
+    setVnExtras([]);
+    setVnMetodoPago('EFECTIVO');
+    setVnErrors({});
+    vnOpKey.current = crypto.randomUUID();
+  }, []);
+
   /* ─── Venta directa: baja stock sin crear orden ─── */
   const confirmSell = async () => {
     if (!sellTarget || selling) return;
-    const qty = parseInt(sellQty, 10);
+    const qtyError = validarCantidadesVentaFormulario(sellTarget, sellQty, sellExtras);
+    if (qtyError) { toast.error(qtyError); return; }
+    const qty = parseCantidadEnteraPositiva(sellQty)!;
     const items = mergeVentaItems(sellTarget, qty, sellExtras);
     const itemError = validarItemsVenta(items);
     if (itemError) { toast.error(itemError); return; }
+    if (sellCliente.tipo === 'puntual') {
+      const nombreLimpio = sellCliente.nombre.trim();
+      if (!nombreLimpio) {
+        toast.error('Ingresa el nombre del cliente o cambia a Consumidor final.');
+        return;
+      }
+      const cedulaLimpia = sellCliente.cedula.trim();
+      if (cedulaLimpia) {
+        const errCed = validarCedulaRuc(cedulaLimpia, false, true);
+        if (errCed) { toast.error(errCed); return; }
+      }
+      const telLimpio = sellCliente.telefono.trim();
+      if (telLimpio) {
+        const errTel = validarCelular(telLimpio, false, true);
+        if (errTel) { toast.error(errTel); return; }
+      }
+    }
     if (!user?.id_usuario) { toast.error('No se pudo identificar el usuario que registra la venta'); return; }
     setSelling(true);
     try {
       const total = totalItems(items);
       const cliente = {
         ...sellCliente,
-        correo: sellEmail.trim() || sellCliente.correo,
-        nombre: sellCliente.tipo === 'consumidor_final' ? 'Consumidor final' : sellCliente.nombre,
+        correo: sellEmail.trim() || sellCliente.correo.trim(),
+        nombre: sellCliente.tipo === 'consumidor_final' ? 'Consumidor final' : sellCliente.nombre.trim(),
+        cedula: sellCliente.tipo === 'consumidor_final' ? '9999999999' : sellCliente.cedula.trim(),
+        telefono: sellCliente.telefono.trim(),
+        direccion: sellCliente.direccion.trim(),
       };
       const ventaRes = await productosApi.ventaDirecta({
         items:      itemsParaApi(items),
@@ -949,13 +1018,15 @@ export default function InventoryPage() {
             referencia:     facturaId ? `FAC-${String(facturaId).padStart(5, '0')}` : undefined,
             cliente,
           });
-          emailOk = Boolean((comprobante.data as { sent?: boolean })?.sent);
+          emailOk = isComprobanteEnviadoOEncolado(
+            comprobante.data as { sent?: boolean; queued?: boolean } | undefined,
+          );
         } catch {
           emailOk = false;
         }
       }
       toast.success(`Venta registrada · ${qty} u. de ${sellTarget.nombre}`);
-      setSellTarget(null); setSellQty('1'); setSellEmail(''); setSellExtras([]);
+      closeSellModal();
       fetchData();
       if (emailOk === false && (cliente.correo ?? '').trim()) {
         const fecha = new Date().toLocaleDateString('es-ES', { day: '2-digit', month: 'long', year: 'numeric' });
@@ -1062,7 +1133,9 @@ export default function InventoryPage() {
   /* ─── Venta Normal: confirmar venta ─── */
   const confirmVentaNormal = async () => {
     if (!vnTarget || !vnCliente || vnSending) return;
-    const qty = parseInt(vnQty, 10);
+    const qtyError = validarCantidadesVentaFormulario(vnTarget, vnQty, vnExtras);
+    if (qtyError) { toast.error(qtyError); return; }
+    const qty = parseCantidadEnteraPositiva(vnQty)!;
     const items = mergeVentaItems(vnTarget, qty, vnExtras);
     const itemError = validarItemsVenta(items);
     if (itemError) { toast.error(itemError); return; }
@@ -1126,7 +1199,9 @@ export default function InventoryPage() {
             referencia: facturaId ? `FAC-${String(facturaId).padStart(5, '0')}` : undefined,
             cliente,
           });
-          emailOk = Boolean((comprobante.data as { sent?: boolean })?.sent);
+          emailOk = isComprobanteEnviadoOEncolado(
+            comprobante.data as { sent?: boolean; queued?: boolean } | undefined,
+          );
         } catch {
           emailOk = false;
         }
@@ -1136,7 +1211,7 @@ export default function InventoryPage() {
         toast.warning('La venta se registró, pero no se pudo abrir el comprobante porque no se creó la factura.');
       }
       setVnSending(false);
-      setVnTarget(null); setVnStep('search'); setVnQuery(''); setVnCliente(null); setVnQty('1'); setVnExtras([]);
+      closeVnModal();
       fetchData();
       if (emailOk === false && vnCliente.correo) {
         const fecha = new Date().toLocaleDateString('es-ES', { day: '2-digit', month: 'long', year: 'numeric' });
@@ -1166,6 +1241,8 @@ export default function InventoryPage() {
 
   /* ─── Activar / Desactivar producto (HU-27) ─── */
   const toggleProductoActivo = async (p: Producto) => {
+    if (togglingIds[p.id_producto]) return;
+    setTogglingIds(prev => ({ ...prev, [p.id_producto]: true }));
     try {
       const next = p.activo === false;
       await productosApi.cambiarEstado(p.id_producto, next);
@@ -1173,6 +1250,12 @@ export default function InventoryPage() {
       fetchData();
     } catch (err) {
       toast.error(getErrorMsg(err));
+    } finally {
+      setTogglingIds(prev => {
+        const next = { ...prev };
+        delete next[p.id_producto];
+        return next;
+      });
     }
   };
 
@@ -1225,15 +1308,20 @@ export default function InventoryPage() {
     ]);
     const matchCat = catFilter === 0 || p.id_categoria === catFilter;
     const matchStock =
-      stockView === 'all' ? true :
-      stockView === 'out' ? p.stock === 0 :
-      stockView === 'low' ? isBajoMinimo(p) :
-      /* ok */              p.stock > (p.stock_minimo ?? 2);
+      stockView === 'inactive' ? p.activo === false :
+      stockView === 'all' ? p.activo !== false :
+      p.activo !== false && (
+        stockView === 'out' ? p.stock === 0 :
+        stockView === 'low' ? isBajoMinimo(p) :
+        /* ok */              p.stock > (p.stock_minimo ?? 2)
+      );
     return matchQ && matchCat && matchStock;
   });
   const paginated = paginateItems(filtered, page, pageSize);
 
   /* KPI cards (unificados con stock_minimo real del producto) */
+  const activosCount = productos.filter((p) => p.activo !== false).length;
+  const inactiveCount = productos.filter((p) => p.activo === false).length;
   const lowStock  = productos.filter((p) => p.activo !== false && isBajoMinimo(p)).length;
   const outStock  = productos.filter((p) => p.activo !== false && p.stock === 0).length;
 
@@ -1345,16 +1433,6 @@ export default function InventoryPage() {
                 )}
               </div>
             )}
-            {(isAdmin || canEdit) && (
-              <Button
-                type="button"
-                variant="secondary"
-                icon={<FileText size={16} />}
-                onClick={() => openHistorialFacturas()}
-              >
-                Historial de facturas
-              </Button>
-            )}
             {canEdit && (
               <Button icon={<Plus size={16} />} onClick={openCreate}>
                 Agregar repuesto
@@ -1381,9 +1459,13 @@ export default function InventoryPage() {
               onClick={async () => {
                 setReenviandoComp(true);
                 try {
-                  const r = (await productosApi.enviarComprobante(reenvioPendiente.payload)).data as { sent?: boolean };
-                  if (r.sent) {
-                    toast.success(`Comprobante reenviado a ${reenvioPendiente.correo}`);
+                  const r = (await productosApi.enviarComprobante(reenvioPendiente.payload)).data as { sent?: boolean; queued?: boolean };
+                  if (isComprobanteEnviadoOEncolado(r)) {
+                    toast.success(
+                      r.queued
+                        ? `Comprobante programado para envío a ${reenvioPendiente.correo}`
+                        : `Comprobante reenviado a ${reenvioPendiente.correo}`,
+                    );
                     setReenvioPendiente(null);
                   } else {
                     toast.warning('El correo volvió a fallar; la venta sigue guardada y puedes imprimirla.');
@@ -1409,10 +1491,26 @@ export default function InventoryPage() {
         </div>
       )}
 
+      {/* Error visible de carga con reintento */}
+      {loadError && (
+        <div role="alert" className="rounded-2xl border border-red-300 dark:border-red-500/35 bg-red-50 dark:bg-red-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertTriangle size={18} className="text-[#C81E2B] dark:text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-slate-900 dark:text-white">No se pudo cargar el inventario</p>
+              <p className="text-xs text-slate-700 dark:text-slate-300">{loadError}</p>
+            </div>
+          </div>
+          <Button type="button" variant="secondary" size="sm" onClick={() => void fetchData()}>
+            Reintentar
+          </Button>
+        </div>
+      )}
+
       {/* ─── Resumen interactivo de existencias ─── */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3" role="group" aria-label="Filtrar por estado de existencias">
         {([
-          { view: 'all', label: 'Todos los repuestos', value: productos.length, icon: Package, tone: 'text-slate-600 dark:text-slate-300', hint: 'Catálogo completo' },
+          { view: 'all', label: 'Todos los repuestos', value: activosCount, icon: Package, tone: 'text-slate-600 dark:text-slate-300', hint: 'Catálogo activo' },
           { view: 'ok',  label: 'Disponibles', value: productos.filter(p => p.activo !== false && p.stock > (p.stock_minimo ?? 2)).length, icon: CheckCircle2, tone: 'text-emerald-700 dark:text-emerald-400', hint: 'Sobre el mínimo' },
           { view: 'low', label: 'Stock bajo', value: lowStock, icon: AlertTriangle, tone: 'text-amber-700 dark:text-amber-400', hint: 'Requiere reposición' },
           { view: 'out', label: 'Agotados', value: outStock, icon: XCircle, tone: 'text-[#C81E2B] dark:text-red-400', hint: 'Sin unidades en bodega' },
@@ -1422,7 +1520,7 @@ export default function InventoryPage() {
             <button
               key={view}
               type="button"
-              onClick={() => setStockView(isActive ? 'all' : view)}
+              onClick={() => { setStockView(isActive ? 'all' : view); setPage(1); }}
               aria-pressed={isActive}
               className={`om-surface p-4 text-left transition-colors ${
                 isActive
@@ -1472,8 +1570,21 @@ export default function InventoryPage() {
               <option key={c.id_categoria} value={c.id_categoria}>{c.nombre}</option>
             ))}
           </select>
-          {stockView !== 'all' && (
-            <button type="button" onClick={() => setStockView('all')} className="filter-chip active">
+          {inactiveCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setStockView(stockView === 'inactive' ? 'all' : 'inactive');
+                setPage(1);
+              }}
+              aria-pressed={stockView === 'inactive'}
+              className={`filter-chip ${stockView === 'inactive' ? 'active' : ''}`}
+            >
+              Inactivos ({inactiveCount})
+            </button>
+          )}
+          {stockView !== 'all' && stockView !== 'inactive' && (
+            <button type="button" onClick={() => { setStockView('all'); setPage(1); }} className="filter-chip active">
               {stockView === 'out' ? 'Agotados' : stockView === 'low' ? 'Stock bajo' : 'Disponibles'} <X size={13} />
             </button>
           )}
@@ -1487,6 +1598,14 @@ export default function InventoryPage() {
       <div className="space-y-3 md:hidden">
         {loading ? (
           <StateBlock kind="loading" title="Cargando inventario…" />
+        ) : loadError && productos.length === 0 ? (
+          <StateBlock
+            kind="error"
+            title="No pudimos cargar el inventario"
+            description={loadError}
+            actionLabel="Reintentar"
+            onAction={() => void fetchData()}
+          />
         ) : filtered.length === 0 ? (
           <StateBlock
             kind="empty"
@@ -1500,7 +1619,7 @@ export default function InventoryPage() {
             actionLabel={search || catFilter !== 0 || stockView !== 'all' ? 'Limpiar filtros' : canEdit ? 'Agregar repuesto' : undefined}
             onAction={
               search || catFilter !== 0 || stockView !== 'all'
-                ? () => { setSearch(''); setCatFilter(0); setStockView('all'); }
+                ? () => { setSearch(''); setCatFilter(0); setStockView('all'); setPage(1); }
                 : canEdit ? openCreate : undefined
             }
           />
@@ -1516,7 +1635,10 @@ export default function InventoryPage() {
                   <ProductoThumb ruta={p.ruta_imagenproductos} nombre={p.nombre} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
-                      <p className="text-sm font-bold text-slate-900 dark:text-white leading-snug min-w-0 break-words">{p.nombre}</p>
+                      <p className="text-sm font-bold text-slate-900 dark:text-white leading-snug min-w-0 break-words flex items-center gap-1.5 flex-wrap">
+                        <span>{p.nombre}</span>
+                        {p.activo === false && <Badge variant="default">Inactivo</Badge>}
+                      </p>
                       <Badge variant={stVar} icon={<StIcon size={12} />} className="shrink-0">{stLabel}</Badge>
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -1543,7 +1665,19 @@ export default function InventoryPage() {
 
                 {(isAdmin || canEdit) && (
                   <div className="flex items-center gap-2 pt-1">
-                    {isAdmin ? (
+                    {p.activo === false && canEdit ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        loading={!!togglingIds[p.id_producto]}
+                        disabled={!!togglingIds[p.id_producto]}
+                        icon={<Power size={14} />}
+                        onClick={() => void toggleProductoActivo(p)}
+                        className="flex-1 min-h-[44px]"
+                      >
+                        Reactivar
+                      </Button>
+                    ) : isAdmin ? (
                       <Button
                         size="sm"
                         variant="secondary"
@@ -1598,6 +1732,20 @@ export default function InventoryPage() {
             <tbody>
               {loading
                 ? Array.from({ length: 7 }).map((_, i) => <SkeletonRow key={i} />)
+                : loadError && productos.length === 0
+                  ? (
+                    <tr>
+                      <td colSpan={8} className="!p-6">
+                        <StateBlock
+                          kind="error"
+                          title="No pudimos cargar el inventario"
+                          description={loadError}
+                          actionLabel="Reintentar"
+                          onAction={() => void fetchData()}
+                        />
+                      </td>
+                    </tr>
+                  )
                 : filtered.length === 0
                   ? (
                     <tr>
@@ -1614,7 +1762,7 @@ export default function InventoryPage() {
                           actionLabel={search || catFilter !== 0 || stockView !== 'all' ? 'Limpiar filtros' : canEdit ? 'Agregar repuesto' : undefined}
                           onAction={
                             search || catFilter !== 0 || stockView !== 'all'
-                              ? () => { setSearch(''); setCatFilter(0); setStockView('all'); }
+                              ? () => { setSearch(''); setCatFilter(0); setStockView('all'); setPage(1); }
                               : canEdit ? openCreate : undefined
                           }
                         />
@@ -1843,11 +1991,12 @@ export default function InventoryPage() {
               <button
                 type="button"
                 role="menuitem"
+                disabled={!!togglingIds[p.id_producto]}
                 onClick={() => {
                   setRowMenu(null);
-                  toggleProductoActivo(p);
+                  void toggleProductoActivo(p);
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-500/10 transition-colors text-left"
+                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-left"
               >
                 <Power size={14} className="shrink-0" />
                 <span>{p.activo === false ? 'Reactivar repuesto' : 'Desactivar repuesto'}</span>
@@ -1875,6 +2024,7 @@ export default function InventoryPage() {
       <Modal
         open={modalOpen}
         onClose={closeProductModal}
+        dismissible={!addStockOpen && !provModalOpen}
         title={editTarget ? 'Editar producto' : 'Nuevo producto'}
         size="lg"
         footer={
@@ -2133,8 +2283,8 @@ export default function InventoryPage() {
                     <p className="text-[13px] font-bold dark:text-white/85 text-slate-900/85 truncate">{c.nombre}</p>
                     <p className="text-[11px] dark:text-white/35 text-slate-900/35 truncate">{c.descripcion || 'Sin descripción'} · {count} producto{count !== 1 ? 's' : ''}</p>
                   </div>
-                  <button onClick={() => editCategoria(c)} className="icon-btn" title="Editar"><Pencil size={12} /></button>
-                  {isAdmin && (<button onClick={() => deleteCategoria(c)} className="icon-btn danger" title="Eliminar"><Trash2 size={12} /></button>)}
+                  <button type="button" onClick={() => editCategoria(c)} disabled={deletingCatId !== null} className="icon-btn disabled:opacity-40" title="Editar"><Pencil size={12} /></button>
+                  {isAdmin && (<button type="button" onClick={() => void deleteCategoria(c)} disabled={deletingCatId !== null} className="icon-btn danger disabled:opacity-40" title="Eliminar"><Trash2 size={12} /></button>)}
                 </div>
               );
             })}
@@ -2145,12 +2295,12 @@ export default function InventoryPage() {
       {/* ─── Modal venta directa ─── */}
       <Modal
         open={!!sellTarget}
-        onClose={() => { setSellTarget(null); setSellQty('1'); setSellEmail(''); }}
+        onClose={closeSellModal}
         title="Venta directa (mostrador)"
         size="sm"
         footer={
           <>
-            <Button variant="secondary" onClick={() => { setSellTarget(null); setSellQty('1'); setSellEmail(''); }}>Cancelar</Button>
+            <Button variant="secondary" onClick={closeSellModal}>Cancelar</Button>
             <Button onClick={confirmSell} loading={selling}>
               <ShoppingCart size={14} /> Registrar venta
             </Button>
@@ -2175,12 +2325,22 @@ export default function InventoryPage() {
                 <select
                   className="gm-select-d sm:col-span-2"
                   value={sellCliente.tipo}
-                  onChange={e => setSellCliente(v => ({
-                    ...v,
-                    tipo: e.target.value as ClienteVenta['tipo'],
-                    nombre: e.target.value === 'consumidor_final' ? 'Consumidor final' : '',
-                    cedula: e.target.value === 'consumidor_final' ? '9999999999' : '',
-                  }))}
+                  onChange={e => {
+                    const nextTipo = e.target.value as ClienteVenta['tipo'];
+                    setSellCliente(v => ({
+                      ...v,
+                      tipo: nextTipo,
+                      nombre: nextTipo === 'consumidor_final' ? 'Consumidor final' : '',
+                      cedula: nextTipo === 'consumidor_final' ? '9999999999' : '',
+                      telefono: nextTipo === 'consumidor_final' ? '' : v.telefono,
+                      correo: nextTipo === 'consumidor_final' ? '' : v.correo,
+                      direccion: nextTipo === 'consumidor_final' ? '' : v.direccion,
+                    }));
+                    if (nextTipo === 'consumidor_final') {
+                      setSellEmail('');
+                    }
+                    sellOpKey.current = crypto.randomUUID();
+                  }}
                 >
                   <option value="consumidor_final">Consumidor final</option>
                   <option value="puntual">Cliente puntual</option>
@@ -2254,13 +2414,14 @@ export default function InventoryPage() {
       {/* ─── Modal eliminar ─── */}
       <Modal
         open={!!deleteTarget}
-        onClose={() => setDeleteTarget(null)}
+        onClose={() => { if (!deletingProduct) setDeleteTarget(null); }}
+        dismissible={!deletingProduct}
         title="Eliminar producto"
         size="sm"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setDeleteTarget(null)}>Cancelar</Button>
-            <Button variant="danger" onClick={confirmDelete}>Eliminar</Button>
+            <Button variant="secondary" disabled={deletingProduct} onClick={() => setDeleteTarget(null)}>Cancelar</Button>
+            <Button variant="danger" loading={deletingProduct} disabled={deletingProduct} onClick={() => void confirmDelete()}>Eliminar</Button>
           </>
         }
       >
@@ -2284,13 +2445,13 @@ export default function InventoryPage() {
       {/* ─── Modal Venta Normal (con cliente registrado) ─── */}
       <Modal
         open={!!vnTarget}
-        onClose={() => { setVnTarget(null); setVnStep('search'); setVnQuery(''); setVnCliente(null); setVnNotFound(false); }}
+        onClose={closeVnModal}
         title="Venta Normal — cliente registrado"
         size="lg"
         footer={
           vnStep === 'search' ? (
             <>
-              <Button variant="secondary" onClick={() => setVnTarget(null)}>Cancelar</Button>
+              <Button variant="secondary" onClick={closeVnModal}>Cancelar</Button>
             </>
           ) : (
             <>
@@ -2496,6 +2657,7 @@ export default function InventoryPage() {
                     onChange={e => {
                       const val = e.target.value;
                       setVnCliente(prev => (prev ? { ...prev, direccion: val } : prev));
+                      vnOpKey.current = crypto.randomUUID();
                     }}
                   />
                 </div>
@@ -2586,6 +2748,7 @@ export default function InventoryPage() {
       <Modal
         open={addStockOpen}
         onClose={closeAddStock}
+        dismissible={!provModalOpen}
         title="Ingresar stock con factura"
         description={addStockTarget ? `Producto: ${addStockTarget.nombre} (en bodega: ${addStockTarget.stock})` : undefined}
         size="md"

@@ -8,6 +8,7 @@ import {
   filtrarRepuestosOrden,
   construirResumenCierreOrden,
   construirDesgloseCobroOrden,
+  calcularTotalPresupuestoBorrador,
   parseHorasEstimadas,
   parseHorasRequeridas,
 } from '../src/lib/ordenFormHelpers.ts';
@@ -285,4 +286,168 @@ test('parseHorasRequeridas y parseHorasEstimadas rechazan 0 y negativos pero ace
   assert.equal(parseHorasEstimadas('0').ok, false);
   assert.equal(parseHorasEstimadas('-0.5').ok, false);
   assert.deepEqual(parseHorasEstimadas('0.30'), { ok: true, value: 0.3 });
+});
+
+test('construirResumenCierreOrden permite calidad/cobro/entrega cuando el último presupuesto fue RECHAZADO', () => {
+  const flowRechazado = {
+    registro: { id_registro: 25, estado: 1 },
+    recepcion: { id_recepcion: 1, completa: true, faltantes: [], kilometraje: 32000, nivel_combustible: '1/2' },
+    diagnosticos: [
+      {
+        id_diagnostico: 9,
+        fecha: '2026-12-20T09:00:00',
+        origen_diagnostico: 'CRITERIO_TECNICO',
+        observaciones_generales: 'Fuga detectada en bomba',
+        detalles: [],
+      },
+    ],
+    presupuestos: [
+      {
+        id_presupuesto: 12,
+        numero_presupuesto: 'PRE-0012',
+        estado: 'RECHAZADO',
+        total_presupuestado: 180,
+        total_aprobado: 20,
+        items: [
+          { id_item: 1, descripcion: 'Cambio de bomba', tipo_item: 'MANO_OBRA', cantidad: 1, precio_unitario: 180, subtotal: 180, estado_aprobacion: 'RECHAZADO' },
+        ],
+      },
+    ],
+    reservas: [],
+    repuestos_consumidos: [],
+    trabajos: [],
+    bitacoras: [],
+    danos: [],
+    recomendaciones: [],
+    controles: [],
+    entrega: null,
+  };
+
+  const resumen = construirResumenCierreOrden(flowRechazado);
+  assert.equal(resumen.puedeGuardarCalidad, true);
+  assert.deepEqual(resumen.bloqueosCalidad, []);
+
+  const desglose = construirDesgloseCobroOrden(flowRechazado);
+  assert.equal(desglose.totalCalculado, 20);
+});
+
+test('calcularTotalPresupuestoBorrador resta descuento sin sumar costo_diagnostico ni bajar de cero', () => {
+  assert.equal(calcularTotalPresupuestoBorrador(150, 20), 130);
+  assert.equal(calcularTotalPresupuestoBorrador(100, 150), 0);
+  assert.equal(calcularTotalPresupuestoBorrador(99.99, 0.09), 99.9);
+});
+
+test('OrdenPage y Evidencia habilitan edición en escritorio, controlan firma pendiente, filtran selects y protegen cambio de tab', () => {
+  const ordenSrc = readFileSync(resolve(process.cwd(), 'src/pages/taller/OrdenPage.tsx'), 'utf8');
+  const evidenciaSrc = readFileSync(resolve(process.cwd(), 'src/components/taller/Evidencia.tsx'), 'utf8');
+
+  // Botones Editar en tareas, avances y recepción no deben depender de mobile &&
+  assert.doesNotMatch(ordenSrc, /mobile\s*&&\s*canWork[\s\S]{0,120}om-edit/);
+  assert.doesNotMatch(ordenSrc, /mobile\s*&&\s*puedeEliminarAvance/);
+  assert.doesNotMatch(ordenSrc, /mobile\s*&&\s*editReception/);
+  assert.doesNotMatch(ordenSrc, /mobile\s*&&\s*reception\s*&&\s*r\.estado\s*===\s*0/);
+
+  // Firma expone onPendingChange y OrdenPage bloquea Guardar recepción mientras firmaPendiente
+  assert.match(evidenciaSrc, /onPendingChange\?:\s*\(pending:\s*boolean\)\s*=>\s*void/);
+  assert.match(ordenSrc, /onPendingChange=\{setFirmaPendiente\}/);
+  assert.match(ordenSrc, /disabled=\{busy\s*\|\|\s*firmaPendiente\}/);
+
+  // Filtros de selects y preservación de opciones actuales/inactivas
+  assert.match(ordenSrc, /name="producto"[\s\S]{0,200}productos[\s\S]{0,60}\.filter\(p\s*=>\s*p\.activo\s*!==\s*false\)/);
+  assert.match(ordenSrc, /preserveCurrentMechanic/);
+  assert.match(ordenSrc, /missingSelected/);
+
+  // Protección ante cambio de tab con cambios no guardados
+  assert.match(ordenSrc, /handleSelectTab/);
+  assert.match(ordenSrc, /data-unsaved-guard/);
+});
+
+test('RecordsPage, DiagnosticoPage, AlertasPage y FacturaEditor cumplen filtros, búsquedas y paridad móvil', () => {
+  const recordsSrc = readFileSync(resolve(process.cwd(), 'src/pages/records/RecordsPage.tsx'), 'utf8');
+  const diagSrc = readFileSync(resolve(process.cwd(), 'src/pages/diagnostico/DiagnosticoPage.tsx'), 'utf8');
+  const alertasSrc = readFileSync(resolve(process.cwd(), 'src/pages/alertas/AlertasPage.tsx'), 'utf8');
+  const facturaSrc = readFileSync(resolve(process.cwd(), 'src/components/registros/FacturaEditor.tsx'), 'utf8');
+
+  // RecordsPage: matchesSearch en plateMatches, setPage(1) en searchParams y Limpiar filtros, paridad móvil
+  assert.match(recordsSrc, /plateMatches\s*=[\s\S]{0,160}matchesSearch\(plateQuery,\s*\[m\.placa\]\)/);
+  assert.match(recordsSrc, /setEstadoFlt\(Number\(estParam\)\);\s*setPage\(1\);/);
+  assert.match(recordsSrc, /setDateFlt\('todo'\);\s*setPage\(1\);[\s\S]*setDateFlt\('todo'\);\s*setPage\(1\);/);
+  const mobileSection = recordsSrc.slice(
+    recordsSrc.indexOf('Vista móvil en tarjetas'),
+    recordsSrc.indexOf('Tabla (escritorio)'),
+  );
+  assert.match(mobileSection, /openHistory\(r\.nombre_cliente!\)/);
+  assert.match(mobileSection, /!r\.flujo_integrado/);
+  assert.match(mobileSection, /abrirFactura\(r,\s*false\)/);
+
+  // DiagnosticoPage: matchesSearch en buscador de vehículos
+  assert.match(diagSrc, /matchesSearch\(busqueda,\s*\[m\.placa,\s*m\.marca,\s*m\.modelo\]\)/);
+
+  // AlertasPage: botón Limpiar filtros en estado vacío
+  assert.match(alertasSrc, /search\.trim\(\)\s*!==\s*''\s*\|\|\s*filter\s*!==\s*'all'/);
+  assert.match(alertasSrc, /Limpiar filtros/);
+
+  // FacturaEditor: opción explícita cuando categoria === ''
+  assert.match(facturaSrc, /i\.categoria\s*===\s*''\s*&&\s*<option value="">Sin categoría<\/option>/);
+});
+
+test('MetodologiaPage, IntervalosMantenimientoPage, EmailVerificationPage y App.tsx mantienen rutas, type=button y contraste', () => {
+  const metSrc = readFileSync(resolve(process.cwd(), 'src/pages/metodologia/MetodologiaPage.tsx'), 'utf8');
+  const intSrc = readFileSync(resolve(process.cwd(), 'src/pages/settings/IntervalosMantenimientoPage.tsx'), 'utf8');
+  const emailSrc = readFileSync(resolve(process.cwd(), 'src/pages/auth/EmailVerificationPage.tsx'), 'utf8');
+  const appSrc = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+
+  // Todos los <button> en MetodologiaPage e IntervalosMantenimientoPage tienen type="button"
+  for (const src of [metSrc, intSrc]) {
+    const buttons = src.match(/<button\b[^>]*>/g) ?? [];
+    assert.ok(buttons.length > 0);
+    for (const btn of buttons) {
+      assert.match(btn, /type="button"/);
+    }
+  }
+
+  // Rutas registradas en App.tsx bajo RequireRole admin/mecanico
+  assert.match(appSrc, /path="\/metodologia"\s+element=\{<MetodologiaPage\s*\/>\}/);
+  assert.match(appSrc, /path="\/ajustes\/intervalos"\s+element=\{<IntervalosMantenimientoPage\s*\/>\}/);
+
+  // Contraste en tema claro en IntervalosMantenimientoPage (sin text-white/20 o text-white/30 fijos)
+  assert.doesNotMatch(intSrc, /text-white\/20|text-white\/30/);
+
+  // EmailVerificationPage no re-exporta RegisterPage y ofrece pantalla informativa
+  assert.doesNotMatch(emailSrc, /from '\.\/RegisterPage'/);
+  assert.match(emailSrc, /to="\/login"/);
+});
+
+test('Correcciones de revisión independiente: printOrder seguro, Firma sin flush en unmount, validaciones km, teclado y recarga de intervalos', () => {
+  const evidenciaSrc = readFileSync(resolve(process.cwd(), 'src/components/taller/Evidencia.tsx'), 'utf8');
+  const ordenSrc = readFileSync(resolve(process.cwd(), 'src/pages/taller/OrdenPage.tsx'), 'utf8');
+  const recordsSrc = readFileSync(resolve(process.cwd(), 'src/pages/records/RecordsPage.tsx'), 'utf8');
+  const diagSrc = readFileSync(resolve(process.cwd(), 'src/pages/diagnostico/DiagnosticoPage.tsx'), 'utf8');
+  const metSrc = readFileSync(resolve(process.cwd(), 'src/pages/metodologia/MetodologiaPage.tsx'), 'utf8');
+  const intSrc = readFileSync(resolve(process.cwd(), 'src/pages/settings/IntervalosMantenimientoPage.tsx'), 'utf8');
+
+  // 1. printOrder envuelto en try/catch/finally y verifica !w.closed antes de w.print()
+  assert.match(recordsSrc, /const printOrder = async[\s\S]*?try\s*\{[\s\S]*?if\s*\(w\.closed\)\s*return;[\s\S]*?if\s*\(!w\.closed\)\s*w\.print\(\);[\s\S]*?finally\s*\{[\s\S]*?setPrintingId\(null\);/);
+
+  // 2. Firma no flushea en unmount, protege onChange con mountedRef, sincroniza value -> '' y tiene key por orderId
+  assert.doesNotMatch(evidenciaSrc, /blobToFlush|latestBlobRef/);
+  assert.match(evidenciaSrc, /if\s*\(mountedRef\.current\)\s*\{\s*onChangeRef\.current\(url\);/);
+  assert.match(evidenciaSrc, /else if\s*\(prev\s*&&\s*!value\)/);
+  assert.match(ordenSrc, /key=\{`firma-rec-\$\{orderId\}-/);
+  assert.match(ordenSrc, /key=\{`firma-entrega-\$\{orderId\}`\}/);
+
+  // 3. DiagnosticoPage rechaza kmIngreso vacío
+  assert.match(diagSrc, /kmIngreso\.trim\(\)\s*===\s*''\s*\|\|\s*!Number\.isInteger\(km\)\s*\|\|\s*km\s*<\s*0/);
+
+  // 4. OrdenPage limpia trabajoFoto y danoFoto al descartar cambios saliendo de tab trabajo
+  assert.match(ordenSrc, /if\s*\(tab\s*===\s*'trabajo'\)\s*\{[\s\S]*?setTrabajoFoto\(''\);[\s\S]*?setDanoFoto\(''\);/);
+
+  // 5. RecordsPage: SearchDropdown operable con teclado y createOrder valida km entero >= 0
+  assert.match(recordsSrc, /onMouseDown=\{\(e\)\s*=>\s*e\.preventDefault\(\)\}\s*onClick=\{\(\)\s*=>\s*\{\s*onSelect\(item\);/);
+  assert.match(recordsSrc, /const kmNum = Number\(nKm\);\s*if\s*\(!Number\.isInteger\(kmNum\)\s*\|\|\s*kmNum\s*<\s*0\)/);
+
+  // 6. MetodologiaPage alinea TIPOS_ORDEN con INTERVALOS/TIPO_ACEITE e IntervalosMantenimientoPage recarga si está vacío
+  assert.match(metSrc, /TIPO_ACEITE/);
+  assert.doesNotMatch(metSrc, /FILTRO_AIRE|LLANTA_TRASERA/);
+  assert.match(intSrc, /parametros\.length\s*===\s*0\s*&&\s*!loading[\s\S]{0,100}fetchParametros\(\)/);
 });

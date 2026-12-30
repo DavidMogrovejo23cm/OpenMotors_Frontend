@@ -5,12 +5,11 @@
  */
 import type { Producto } from '../types';
 
-export type MetodoPagoVenta = 'EFECTIVO' | 'TRANSFERENCIA' | 'TARJETA' | 'OTRO';
+export type MetodoPagoVenta = 'EFECTIVO' | 'TRANSFERENCIA' | 'OTRO';
 
 export const METODOS_PAGO_VENTA: ReadonlyArray<{ value: MetodoPagoVenta; label: string }> = [
   { value: 'EFECTIVO', label: 'Efectivo' },
   { value: 'TRANSFERENCIA', label: 'Transferencia' },
-  { value: 'TARJETA', label: 'Tarjeta' },
   { value: 'OTRO', label: 'Otro método' },
 ];
 
@@ -48,13 +47,37 @@ export function esStockBajoMinimo(
   return p.stock > 0 && (p.alerta_stock_minimo ?? p.stock <= (p.stock_minimo ?? 2));
 }
 
+export function parseCantidadEnteraPositiva(raw: string | number): number | null {
+  const str = String(raw ?? '').trim();
+  if (!/^\d+$/.test(str)) return null;
+  const n = Number(str);
+  return Number.isSafeInteger(n) && n >= 1 ? n : null;
+}
+
+export function validarCantidadesVentaFormulario(
+  base: Producto,
+  rawQty: string | number,
+  extras: VentaItemLinea[],
+): string | null {
+  if (parseCantidadEnteraPositiva(rawQty) === null) {
+    return `Cantidad inválida para ${base.nombre}: ingresa un entero mayor o igual a 1.`;
+  }
+  for (const extra of extras) {
+    if (!Number.isInteger(extra.cantidad) || extra.cantidad < 1) {
+      return `Cantidad inválida para ${extra.producto.nombre}: ingresa un entero mayor o igual a 1.`;
+    }
+  }
+  return null;
+}
+
 export function mergeVentaItems(
   base: Producto,
   qty: number,
   extras: VentaItemLinea[],
 ): VentaItemLinea[] {
   const map = new Map<number, VentaItemLinea>();
-  map.set(base.id_producto, { producto: base, cantidad: qty });
+  const baseQty = Number.isFinite(Number(qty)) ? Math.max(0, Number(qty)) : 0;
+  map.set(base.id_producto, { producto: base, cantidad: baseQty });
   for (const { producto, cantidad } of extras) {
     const prev = map.get(producto.id_producto);
     map.set(producto.id_producto, {
@@ -117,4 +140,10 @@ export function validarFacturaProveedorIngreso({
     return 'Adjunta la foto o PDF de la factura del proveedor.';
   }
   return null;
+}
+
+export function isComprobanteEnviadoOEncolado(
+  data?: { sent?: boolean; queued?: boolean } | null,
+): boolean {
+  return Boolean(data?.sent || data?.queued);
 }

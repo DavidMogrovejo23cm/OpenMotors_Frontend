@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react';
 import { Camera, CheckCircle2, FileText, ImagePlus, Loader2, X, Trash2 } from 'lucide-react';
 import { kardexApi } from '../../lib/tallerApi';
 import { isNativeApp } from '../../lib/platform';
@@ -32,8 +32,18 @@ export default function FacturaProveedorInput({
   const inputId = useId();
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
+  const mountedRef = useRef(true);
+  const uploadTokenRef = useRef(0);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      uploadTokenRef.current += 1;
+    };
+  }, []);
 
   const { urlFirmada, urlDescarga, loading: signing } = useArchivoPrivadoUrl(comprobanteUrl);
   const isPdf = Boolean(comprobanteUrl && comprobanteUrl.toLowerCase().split('?')[0].endsWith('.pdf'));
@@ -59,12 +69,15 @@ export default function FacturaProveedorInput({
       return;
     }
 
+    const token = ++uploadTokenRef.current;
     setBusy(true);
     try {
       let archivoFinal = rawFile;
       if (esImagen) {
         const base64 = await comprimirImagen(rawFile, 1280, 0.78);
+        if (!mountedRef.current || token !== uploadTokenRef.current) return;
         const blob = await fetch(base64).then((r) => r.blob());
+        if (!mountedRef.current || token !== uploadTokenRef.current) return;
         const baseName = rawFile.name.replace(/\.[^.]+$/, '') || 'factura';
         archivoFinal = new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' });
         if (archivoFinal.size > MAX_BYTES) {
@@ -72,11 +85,15 @@ export default function FacturaProveedorInput({
         }
       }
       const url = await kardexApi.subirFacturaProveedor(archivoFinal);
+      if (!mountedRef.current || token !== uploadTokenRef.current) return;
       onComprobanteUrlChange(url);
     } catch (err) {
+      if (!mountedRef.current || token !== uploadTokenRef.current) return;
       setUploadError(getErrorMsg(err));
     } finally {
-      setBusy(false);
+      if (mountedRef.current && token === uploadTokenRef.current) {
+        setBusy(false);
+      }
     }
   };
 
@@ -105,10 +122,21 @@ export default function FacturaProveedorInput({
             const file = new File([blob], 'factura_camera.jpg', { type: blob.type || 'image/jpeg' });
             await procesarYSubirArchivo(file);
           }
-        } catch {
-          // Usuario canceló o cerró la cámara nativa
+          return;
+        } catch (camErr) {
+          const msg = getErrorMsg(camErr).toLowerCase();
+          if (msg.includes('cancel') || msg.includes('user cancelled')) {
+            return;
+          }
+          if (msg.includes('not implemented') || msg.includes('unavailable')) {
+            cameraInputRef.current?.click();
+            return;
+          }
+          setUploadError(
+            getErrorMsg(camErr) || 'No se pudo abrir la cámara. Intenta desde Galería / PDF.',
+          );
+          return;
         }
-        return;
       } catch {
         // Fallback al selector nativo del navegador si el plugin no está disponible
       }
@@ -273,6 +301,8 @@ export default function FacturaProveedorInput({
             disabled={disabled}
             onClick={() => {
               if (!window.confirm('¿Quitar la factura adjunta?')) return;
+              uploadTokenRef.current += 1;
+              setBusy(false);
               setUploadError(null);
               onComprobanteUrlChange('');
             }}

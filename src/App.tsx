@@ -47,6 +47,8 @@ const ContabilidadPage      = lazy(() => import('./pages/contabilidad/Contabilid
 const ProveedoresPage       = lazy(() => import('./pages/proveedores/ProveedoresPage'));
 const PersonalPage          = lazy(() => import('./pages/personal/PersonalPage'));
 const AjustesPage           = lazy(() => import('./pages/settings/AjustesPage'));
+const MetodologiaPage       = lazy(() => import('./pages/metodologia/MetodologiaPage'));
+const IntervalosMantenimientoPage = lazy(() => import('./pages/settings/IntervalosMantenimientoPage'));
 const NotFoundPage          = lazy(() => import('./pages/NotFoundPage'));
 
 function PageLoader() {
@@ -58,7 +60,7 @@ function PageLoader() {
 }
 
 /* ─── Guarda de roles ─────────────────────────────────────────────────────────
-   Redirige a /dashboard si el usuario no tiene ninguno de los roles indicados.
+   Redirige a /portal (clientes) o /dashboard (staff) si no tiene rol requerido.
    Debe usarse siempre dentro de <ProtectedRoute> (token garantizado).
    ──────────────────────────────────────────────────────────────────────────── */
 function RequireRole({ roles }: { roles: Array<'admin' | 'mecanico' | 'cliente'> }) {
@@ -68,27 +70,45 @@ function RequireRole({ roles }: { roles: Array<'admin' | 'mecanico' | 'cliente'>
     (roles.includes('admin') && isAdmin) ||
     (roles.includes('mecanico') && isMecanico) ||
     (roles.includes('cliente') && isCliente);
-  return allowed ? <Outlet context={outletContext} /> : <Navigate to="/dashboard" replace />;
+  const fallback = !isAdmin && !isMecanico && isCliente ? '/portal' : '/dashboard';
+  return allowed ? <Outlet context={outletContext} /> : <Navigate to={fallback} replace />;
 }
 
 function RequireModule({ modulo }: { modulo: string }) {
   const outletContext = useOutletContext();
-  const { user, isAdmin, isMecanico } = useAuth();
+  const { user, isAdmin, isMecanico, isCliente } = useAuth();
+  const fallback = !isAdmin && !isMecanico && isCliente ? '/portal' : '/dashboard';
   return canAccessModulo(user?.permisos, modulo, isAdmin, isMecanico)
     ? <Outlet context={outletContext} />
-    : <Navigate to="/dashboard" replace />;
+    : <Navigate to={fallback} replace />;
 }
 
-export default function App() {
+function HomeRedirect() {
+  const { user, isAdmin, isMecanico, isCliente } = useAuth();
+  const target = user && !isAdmin && !isMecanico && isCliente ? '/portal' : '/dashboard';
+  return <Navigate to={target} replace />;
+}
+
+function IntervalosSync() {
+  const { user, token } = useAuth();
   const fetchParametros = useIntervalosStore(s => s.fetchParametros);
 
   useEffect(() => {
-    // Carga los parámetros dinámicos de mantenimiento (ajustables por el mecánico)
-    fetchParametros();
-  }, [fetchParametros]);
+    if (!user || !token) return;
+    void fetchParametros();
+  }, [user, token, fetchParametros]);
+
+  return null;
+}
+
+export default function App() {
+  useEffect(() => {
+    (window as Window & { __openMotorsBootDone?: () => void }).__openMotorsBootDone?.();
+  }, []);
 
   return (
     <AuthProvider>
+      <IntervalosSync />
       <ToastProvider>
         <BrowserRouter>
           <ErrorBoundary>
@@ -108,7 +128,6 @@ export default function App() {
                   <Route element={<AppLayout />}>
 
                     {/* Accesibles para TODOS los roles autenticados */}
-                    <Route path="/dashboard" element={<DashboardPage />} />
                     <Route path="/invoice/:id" element={<InvoicePage />} />
                     <Route path="/ordenes/:id" element={<OrdenPage />} />
                     <Route path="/portal" element={<PortalClientePage />} />
@@ -117,8 +136,11 @@ export default function App() {
 
                     {/* Solo ADMIN + MECÁNICO */}
                     <Route element={<RequireRole roles={['admin', 'mecanico']} />}>
+                      <Route path="/dashboard" element={<DashboardPage />} />
                       <Route path="/herramientas" element={<HerramientasPage />} />
                       <Route path="/personal" element={<PersonalPage />} />
+                      <Route path="/metodologia" element={<MetodologiaPage />} />
+                      <Route path="/ajustes/intervalos" element={<IntervalosMantenimientoPage />} />
                       <Route element={<RequireModule modulo="carros" />}>
                         <Route path="/carros" element={<CarrosPage />} />
                         <Route path="/carros/:id" element={<CarroPerfilPage />} />
@@ -150,9 +172,15 @@ export default function App() {
                       </Route>
                     </Route>
 
+                    {/* ADMIN + MECÁNICO con permisos de inventario */}
+                    <Route element={<RequireRole roles={['admin', 'mecanico']} />}>
+                      <Route element={<RequireModule modulo="escaneo" />}>
+                        <Route path="/inventario/escaneo" element={<EscaneoPage />} />
+                      </Route>
+                    </Route>
+
                     {/* Solo ADMIN */}
                     <Route element={<RequireRole roles={['admin']} />}>
-                      <Route path="/inventario/escaneo" element={<EscaneoPage />} />
                       <Route path="/usuarios" element={<ProfilesPage />} />
                       <Route path="/perfiles" element={<Navigate to="/usuarios" replace />} />
                       <Route path="/perfiles/:id" element={<EmpleadoDetailPage />} />
@@ -163,7 +191,7 @@ export default function App() {
                 </Route>
 
                 {/* ── Redirecciones y 404 ──────────────────────────────────── */}
-                <Route path="/" element={<Navigate to="/dashboard" replace />} />
+                <Route path="/" element={<HomeRedirect />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>
             </Suspense>
