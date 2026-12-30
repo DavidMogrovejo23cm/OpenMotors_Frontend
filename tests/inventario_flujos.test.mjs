@@ -140,16 +140,16 @@ test('isComprobanteEnviadoOEncolado acepta tanto sent como queued del backend', 
   assert.equal(isComprobanteEnviadoOEncolado(undefined), false);
 });
 
-test('navConfig y navigation renombran /inventario/escaneo a Movimiento inventario', () => {
+test('navConfig y navigation renombran /inventario/escaneo a Historial de inventario', () => {
   const navSrc = readSrc('src/components/layout/navConfig.ts');
-  assert.match(navSrc, /to:\s*'\/inventario\/escaneo',\s*label:\s*'Movimiento inventario',\s*shortLabel:\s*'Movimientos'/);
+  assert.match(navSrc, /to:\s*'\/inventario\/escaneo',\s*label:\s*'Historial de inventario',\s*shortLabel:\s*'Historial'/);
   assert.doesNotMatch(navSrc, /Escaneo y ventas|Escaneo de bodega/);
-  assert.equal(getRouteTitle('/inventario/escaneo'), 'Movimiento inventario');
+  assert.equal(getRouteTitle('/inventario/escaneo'), 'Historial de inventario');
 });
 
-test('EscaneoPage muestra solo Movimiento inventario, mantiene CSV con 401 y aplica mínimo 3 caracteres al backend', () => {
+test('EscaneoPage muestra solo Historial de inventario, mantiene CSV con 401 y aplica mínimo 3 caracteres al backend', () => {
   const src = readSrc('src/pages/inventory/EscaneoPage.tsx');
-  assert.match(src, /Movimiento inventario/);
+  assert.match(src, /Historial de inventario/);
   assert.match(src, /Historial de entradas, salidas, ventas, devoluciones y correcciones de bodega\./);
   assert.match(src, /exportandoCsv/);
   assert.match(src, /res\.status === 401[\s\S]*gm:unauthorized/);
@@ -175,16 +175,16 @@ test('EscaneoPage muestra solo Movimiento inventario, mantiene CSV con 401 y apl
   }
 });
 
-test('InventoryPage y DashboardPage usan acceso único a Movimiento inventario y SearchMinHint con mínimo 3 caracteres', () => {
+test('InventoryPage y DashboardPage usan acceso único a Historial de inventario y SearchMinHint con mínimo 3 caracteres', () => {
   const inv = readSrc('src/pages/inventory/InventoryPage.tsx');
-  assert.match(inv, /to="\/inventario\/escaneo"[\s\S]{0,400}Movimiento inventario/);
+  assert.match(inv, /to="\/inventario\/escaneo"[\s\S]{0,400}Historial de inventario/);
   assert.doesNotMatch(inv, /\/inventario\/escaneo\?tipo=/);
   assert.match(inv, /<SearchMinHint\s+query=\{search\}/);
   assert.match(inv, /<SearchMinHint\s+query=\{vnQuery\}/);
   assert.match(inv, /codigo:\s*hasMinSearch\(currentSearch\)\s*\?\s*currentSearch\.trim\(\)\s*:\s*undefined/);
 
   const dash = readSrc('src/pages/dashboard/DashboardPage.tsx');
-  assert.match(dash, /to:\s*'\/inventario\/escaneo'[\s\S]{0,160}label:\s*'Movimiento inventario'/);
+  assert.match(dash, /to:\s*'\/inventario\/escaneo'[\s\S]{0,160}label:\s*'Historial de inventario'/);
   assert.match(dash, /Entradas, salidas, ventas y ajustes de bodega/);
   assert.doesNotMatch(dash, /\/inventario\/escaneo\?tipo=/);
 });

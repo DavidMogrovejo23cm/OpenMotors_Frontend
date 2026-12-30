@@ -78,7 +78,7 @@ export function getRouteTitle(pathnameOrFull: string): string {
   }
   if (clean.startsWith('/invoice/')) return 'Comprobante';
   if (clean === '/inventario') return 'Inventario';
-  if (clean === '/inventario/escaneo') return 'Movimiento inventario';
+  if (clean === '/inventario/escaneo') return 'Historial de inventario';
   if (clean === '/carros') return 'Vehículos';
   if (clean.startsWith('/carros/')) return 'Ficha del vehículo';
   if (clean === '/clientes') return 'Clientes';

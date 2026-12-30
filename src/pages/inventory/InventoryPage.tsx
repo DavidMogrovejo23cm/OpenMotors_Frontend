@@ -1359,7 +1359,7 @@ export default function InventoryPage() {
                         className="flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
                       >
                         <ScanBarcode size={15} className="text-[#C81E2B] shrink-0" />
-                        <span>Movimiento inventario</span>
+                        <span>Historial de inventario</span>
                       </Link>
                     )}
                     {isAdmin && canEdit && (
@@ -2014,7 +2014,7 @@ export default function InventoryPage() {
                 type="number" 
                 placeholder="0"
                 disabled={!!editTarget}
-                title={editTarget ? 'Para sumar o restar unidades usa "+ Recibir unidades" o "Movimiento inventario"' : undefined}
+                title={editTarget ? 'Para sumar o restar unidades usa "+ Recibir unidades" o "Historial de inventario"' : undefined}
                 className="gm-input-d w-full disabled:opacity-60"
                 {...register('stock')} 
               />

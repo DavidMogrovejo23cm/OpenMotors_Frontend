@@ -684,7 +684,7 @@ function WebDashboard() {
       ? [
           {
             to: '/inventario/escaneo',
-            label: 'Movimiento inventario',
+            label: 'Historial de inventario',
             desc: 'Entradas, salidas, ventas y ajustes de bodega',
             icon: ScanBarcode,
             highlight: false,

@@ -77,7 +77,7 @@ export function buildNavGroups({
 
   const bodega: NavEntry[] = [
     ...(puede('inventario') ? [{ to: '/inventario', label: 'Inventario', icon: Package, end: true }] : []),
-    ...(puede('escaneo') ? [{ to: '/inventario/escaneo', label: 'Movimiento inventario', shortLabel: 'Movimientos', icon: ScanBarcode }] : []),
+    ...(puede('escaneo') ? [{ to: '/inventario/escaneo', label: 'Historial de inventario', shortLabel: 'Historial', icon: ScanBarcode }] : []),
     ...(puede('proveedores') ? [{ to: '/proveedores', label: 'Proveedores', icon: Truck }] : []),
   ];
 

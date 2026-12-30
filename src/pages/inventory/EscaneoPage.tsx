@@ -143,7 +143,7 @@ export default function EscaneoPage() {
           </button>
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-              Movimiento inventario
+              Historial de inventario
             </h1>
             {puedeVerMovimientos && <Badge variant="default">{totalMovs}</Badge>}
           </div>
@@ -174,7 +174,7 @@ export default function EscaneoPage() {
           description="Tu cuenta no tiene permisos de entradas o consumos de inventario."
         />
       ) : (
-        <section className="space-y-4" aria-label="Movimientos de inventario">
+        <section className="space-y-4" aria-label="Historial de inventario">
           <div className="bg-white dark:bg-[#161B24] border border-slate-200/90 dark:border-white/10 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
             <div className="p-3.5 border-b border-slate-200/80 dark:border-white/10 bg-slate-50/60 dark:bg-white/[0.02] flex flex-wrap gap-3 items-start">
               <div className="flex flex-col gap-1 flex-1 min-w-0 w-full sm:w-auto sm:min-w-[220px] sm:max-w-md">
@@ -284,7 +284,7 @@ export default function EscaneoPage() {
               </div>
             ) : loading && movimientos.length === 0 ? (
               <div className="p-6">
-                <StateBlock kind="loading" title="Cargando movimientos de inventario…" />
+                <StateBlock kind="loading" title="Cargando historial de inventario…" />
               </div>
             ) : (
               <>
