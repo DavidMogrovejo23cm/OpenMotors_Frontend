@@ -18,6 +18,8 @@ import Modal from '../../components/ui/Modal';
 import Pagination from '../../components/ui/Pagination';
 import { BreakMinutesSelect, ClockTimeSelect } from '../../components/ui/TimeSelect';
 import { paginateItems } from '../../lib/pagination';
+import MiAsistenciaCard from '../../components/personal/MiAsistenciaCard';
+import { fechaEnTaller } from '../../lib/asistencia';
 
 const DIAS_SEMANA = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 
@@ -41,10 +43,10 @@ const semanaDefault = (): DiaEditable[] =>
   }));
 
 export default function PersonalPage() {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, isMecanico } = useAuth();
   const toast = useToast();
   const [tab, setTab] = useState<'horarios' | 'asistencia' | 'desempeno' | 'fichas'>(
-    isAdmin ? 'asistencia' : 'horarios',
+    'asistencia',
   );
 
   const [personal, setPersonal] = useState<PersonalPerfilItem[]>([]);
@@ -53,8 +55,8 @@ export default function PersonalPage() {
   const [desempeno, setDesempeno] = useState<ReporteDesempenoResp | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const hoy = new Date().toISOString().slice(0, 10);
-  const inicioMes = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10);
+  const hoy = fechaEnTaller(new Date());
+  const inicioMes = `${hoy.slice(0, 7)}-01`;
   const [fechaInicio, setFechaInicio] = useState(inicioMes);
   const [fechaFin, setFechaFin] = useState(hoy);
   const [empleadoFiltro, setEmpleadoFiltro] = useState<string>('');
@@ -280,7 +282,7 @@ export default function PersonalPage() {
           </p>
           <h1 className="text-2xl font-black">Personal, horarios y asistencia</h1>
           <p className="text-sm opacity-60">
-            {isAdmin ? 'Turnos, control de asistencia diaria, fichas laborales y desempeño' : 'Consulta tus horarios y asistencia registrada'}
+            {isAdmin ? 'Turnos, control de asistencia diaria, fichas laborales y desempeño' : 'Registra tu entrada y salida dentro de tu horario de trabajo'}
           </p>
         </div>
 
@@ -308,6 +310,8 @@ export default function PersonalPage() {
             ))}
         </div>
       </div>
+
+      {isMecanico && !isAdmin && <MiAsistenciaCard onSaved={cargar} />}
 
       {/* Filtros comunes */}
       <div className="gm-card-d rounded-2xl p-4 flex flex-wrap items-end gap-3">
@@ -458,7 +462,7 @@ export default function PersonalPage() {
                 <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/60 dark:border-white/[0.06] text-xs">
                   <div><span className="block opacity-60">Entrada</span><strong>{a.hora_entrada ?? '—'}</strong></div>
                   <div><span className="block opacity-60">Salida</span><strong>{a.hora_salida ?? '—'}</strong></div>
-                  <div className="text-right"><span className="block opacity-60">Horas</span><strong className="text-emerald-700 dark:text-emerald-400">{a.horas_trabajadas} h</strong></div>
+                  <div className="text-right"><span className="block opacity-60">Horas</span><strong className="text-emerald-700 dark:text-emerald-400">{a.hora_entrada && !a.hora_salida ? 'En curso' : `${a.horas_trabajadas} h`}</strong></div>
                 </div>
                 {(a.observaciones || isAdmin) && (
                   <div className="flex items-center justify-between gap-2 pt-1">
@@ -487,7 +491,7 @@ export default function PersonalPage() {
                       <td><span className="font-bold text-xs">{a.estado}</span></td>
                       <td>{a.hora_entrada ?? '—'}</td>
                       <td>{a.hora_salida ?? '—'}</td>
-                      <td className="font-black text-emerald-700 dark:text-emerald-400">{a.horas_trabajadas} h</td>
+                      <td className="font-black text-emerald-700 dark:text-emerald-400">{a.hora_entrada && !a.hora_salida ? 'En curso' : `${a.horas_trabajadas} h`}</td>
                       <td className="text-xs opacity-70">{a.observaciones ?? '—'}</td>
                       {isAdmin && (
                         <td>

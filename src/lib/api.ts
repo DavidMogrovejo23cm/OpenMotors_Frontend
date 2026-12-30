@@ -671,6 +671,19 @@ export interface AsistenciaResp {
   items: AsistenciaPersonalAPI[];
 }
 
+export interface MiAsistenciaAPI {
+  ahora: string;
+  fecha: string;
+  zona_horaria: string;
+  horario: HorarioTrabajoAPI | null;
+  asistencia: AsistenciaPersonalAPI | null;
+  accion: 'ENTRADA' | 'SALIDA' | null;
+  permitido: boolean;
+  habilitada_desde: string | null;
+  habilitada_hasta: string | null;
+  mensaje: string;
+}
+
 export interface DesempenoMecanicoItem {
   id_mecanico: number;
   nombre_mecanico: string;
@@ -706,6 +719,9 @@ export interface ReporteDesempenoResp {
 }
 
 export const personalApi = {
+  miAsistencia: () => api.get<MiAsistenciaAPI>('/personal/mi-asistencia', { timeout: 15_000 }),
+  marcarMiAsistencia: (accion: 'ENTRADA' | 'SALIDA') =>
+    api.post<MiAsistenciaAPI>('/personal/mi-asistencia', { accion }, { timeout: 15_000 }),
   perfiles: () => api.get<PersonalPerfilItem[]>('/personal/perfiles'),
   perfil: (idUsuario: number) => api.get<{ id_usuario: number; nombre_completo: string; perfil_laboral: PerfilLaboralAPI | null }>(`/personal/${idUsuario}/perfil-laboral`),
   guardarPerfil: (idUsuario: number, data: Partial<PerfilLaboralAPI>) =>
