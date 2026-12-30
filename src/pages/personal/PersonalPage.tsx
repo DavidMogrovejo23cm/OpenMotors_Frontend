@@ -16,6 +16,7 @@ import { fmtDate, fmtMoney, getErrorMsg } from '../../lib/utils';
 import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
 import Pagination from '../../components/ui/Pagination';
+import { BreakMinutesSelect, ClockTimeSelect } from '../../components/ui/TimeSelect';
 import { paginateItems } from '../../lib/pagination';
 
 const DIAS_SEMANA = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
@@ -634,6 +635,13 @@ export default function PersonalPage() {
         }
       >
         <form id="horario-semanal-form" onSubmit={guardarHorario} className="space-y-3">
+          <div className="hidden lg:grid lg:grid-cols-5 gap-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 px-0.5">
+            <span>Día</span>
+            <span>Hora entrada</span>
+            <span>Hora salida</span>
+            <span>Descanso</span>
+            <span>Turno</span>
+          </div>
           {semanaForm.map((d, idx) => (
             <div key={d.dia_semana} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 items-center border-b border-white/[0.06] pb-2">
               <label className="flex items-center gap-2 text-sm font-bold">
@@ -644,28 +652,23 @@ export default function PersonalPage() {
                 />
                 {DIAS_SEMANA[d.dia_semana]}
               </label>
-              <input
-                type="time"
+              <ClockTimeSelect
                 disabled={!d.es_laborable}
-                className="gm-input-d"
+                ariaLabel={`Hora de entrada ${DIAS_SEMANA[d.dia_semana]}`}
                 value={d.hora_entrada}
-                onChange={e => setSemanaForm(prev => prev.map((x, i) => i === idx ? { ...x, hora_entrada: e.target.value } : x))}
+                onChange={val => setSemanaForm(prev => prev.map((x, i) => i === idx ? { ...x, hora_entrada: val } : x))}
               />
-              <input
-                type="time"
+              <ClockTimeSelect
                 disabled={!d.es_laborable}
-                className="gm-input-d"
+                ariaLabel={`Hora de salida ${DIAS_SEMANA[d.dia_semana]}`}
                 value={d.hora_salida}
-                onChange={e => setSemanaForm(prev => prev.map((x, i) => i === idx ? { ...x, hora_salida: e.target.value } : x))}
+                onChange={val => setSemanaForm(prev => prev.map((x, i) => i === idx ? { ...x, hora_salida: val } : x))}
               />
-              <input
-                type="number"
+              <BreakMinutesSelect
                 disabled={!d.es_laborable}
-                min={0}
-                className="gm-input-d"
-                placeholder="Descanso min"
+                ariaLabel={`Descanso ${DIAS_SEMANA[d.dia_semana]}`}
                 value={d.minutos_descanso}
-                onChange={e => setSemanaForm(prev => prev.map((x, i) => i === idx ? { ...x, minutos_descanso: Number(e.target.value) } : x))}
+                onChange={mins => setSemanaForm(prev => prev.map((x, i) => i === idx ? { ...x, minutos_descanso: mins } : x))}
               />
               <input
                 type="text"
@@ -734,15 +737,30 @@ export default function PersonalPage() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <label className="block text-xs">
                 Entrada
-                <input type="time" className="gm-input-d w-full mt-1" value={asistForm.hora_entrada} onChange={e => setAsistForm(f => ({ ...f, hora_entrada: e.target.value }))} />
+                <ClockTimeSelect
+                  className="gm-select-d w-full mt-1"
+                  ariaLabel="Hora de entrada"
+                  value={asistForm.hora_entrada}
+                  onChange={val => setAsistForm(f => ({ ...f, hora_entrada: val }))}
+                />
               </label>
               <label className="block text-xs">
                 Salida
-                <input type="time" className="gm-input-d w-full mt-1" value={asistForm.hora_salida} onChange={e => setAsistForm(f => ({ ...f, hora_salida: e.target.value }))} />
+                <ClockTimeSelect
+                  className="gm-select-d w-full mt-1"
+                  ariaLabel="Hora de salida"
+                  value={asistForm.hora_salida}
+                  onChange={val => setAsistForm(f => ({ ...f, hora_salida: val }))}
+                />
               </label>
               <label className="block text-xs">
-                Descanso (m)
-                <input type="number" min={0} className="gm-input-d w-full mt-1" value={asistForm.minutos_descanso} onChange={e => setAsistForm(f => ({ ...f, minutos_descanso: Number(e.target.value) }))} />
+                Descanso
+                <BreakMinutesSelect
+                  className="gm-select-d w-full mt-1"
+                  ariaLabel="Tiempo de descanso"
+                  value={asistForm.minutos_descanso}
+                  onChange={mins => setAsistForm(f => ({ ...f, minutos_descanso: mins }))}
+                />
               </label>
             </div>
           )}

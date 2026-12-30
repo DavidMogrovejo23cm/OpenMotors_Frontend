@@ -27,6 +27,7 @@ import { useArchivoPrivadoUrl } from '../../hooks/useArchivoPrivadoUrl';
 import type { Producto, Usuario } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../components/ui/Toast';
+import { DurationHoursSelect } from '../../components/ui/TimeSelect';
 import { getErrorMsg, fmtDate, fmtMoney, toIsoStr } from '../../lib/utils';
 import {
   filtrarSoloDigitos,
@@ -1125,7 +1126,13 @@ export default function OrdenPage() {
           </label>
           <div className="flex gap-2 items-end">
             <div className="flex-1 min-w-0">
-              <Field name="horas" defaultValue={editing?.horas_estimadas ?? ""} required={editing?.horas_estimadas != null} label="Horas" type="number" min={0.01} step="any" placeholder="Ej. 0.30, 1" />
+              <DurationHoursSelect
+                name="horas"
+                label="Tiempo estimado"
+                defaultValue={editing?.horas_estimadas ?? ''}
+                required={editing?.horas_estimadas != null}
+                placeholder="Sin especificar"
+              />
             </div>
             <Button type="submit" loading={busy} className="min-h-[44px] shrink-0">
               {editing ? "Guardar cambios" : "Agregar"}
@@ -1536,7 +1543,12 @@ export default function OrdenPage() {
                 }}
               >
                 <Field name="descripcion" label="Trabajo realizado" required defaultValue={log.descripcion_trabajo} />
-                <Field name="horas" label="Horas trabajadas" required type="number" min={0.01} step="any" defaultValue={log.horas_trabajadas} />
+                <DurationHoursSelect
+                  name="horas"
+                  label="Tiempo trabajado"
+                  required
+                  defaultValue={log.horas_trabajadas}
+                />
                 <div className="flex flex-wrap gap-2">
                   <Button loading={busy} type="submit" className="min-h-[44px] sm:min-h-[40px]">Guardar cambios</Button>
                   <Button
@@ -1624,7 +1636,12 @@ export default function OrdenPage() {
             <div className="sm:col-span-2">
               <Field name="descripcion" label="¿Qué trabajo se realizó?" placeholder="Ej. Cambio de pastillas delanteras y purgado" required />
             </div>
-            <Field name="horas" label="Horas" type="number" min={0.01} step="any" placeholder="Ej. 0.30, 1, 2" required defaultValue={1} />
+            <DurationHoursSelect
+              name="horas"
+              label="Tiempo dedicado"
+              required
+              defaultValue={1}
+            />
           </div>
           <Foto
             label="Foto del trabajo (opcional)"
@@ -1898,18 +1915,13 @@ export default function OrdenPage() {
                     className="gm-input-d block w-full mt-1 min-h-[44px]"
                   />
                 </label>
-                <label className="text-sm font-medium block min-w-0">
-                  Horas
-                  <input
-                    type="number"
-                    name="horas_estimadas"
-                    min={0.01}
-                    step="any"
-                    defaultValue={r.horas_estimadas ?? ''}
-                    placeholder="Ej. 0.30, 1, 2"
-                    className="gm-input-d block w-full mt-1 min-h-[44px]"
-                  />
-                </label>
+                <DurationHoursSelect
+                  key={`est-horas-${orderId}-${r.horas_estimadas ?? ''}`}
+                  name="horas_estimadas"
+                  label="Tiempo estimado"
+                  defaultValue={r.horas_estimadas ?? ''}
+                  placeholder="Sin especificar"
+                />
                 <Button type="submit" variant="secondary" loading={busy} className="w-full sm:w-auto min-h-[44px]">
                   Guardar
                 </Button>
