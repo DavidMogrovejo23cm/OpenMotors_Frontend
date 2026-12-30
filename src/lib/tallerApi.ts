@@ -22,7 +22,6 @@ export interface Presupuesto {
 export interface Diagnostico { id_diagnostico: number; fecha: string; origen_diagnostico: string; observaciones_generales?: string; escaner_utilizado?: string; codigos_dtc?: string; descripcion_escaner?: string; fotos_problemas?: string[] | string; lista_fotos_problemas?: string[]; detalles?: { parte: string; estado: string; observacion?: string; foto_evidencia?: string }[] }
 export interface Reserva { id_reserva: number; id_producto: number; cantidad: number; estado: string; producto_nombre?: string; nombre_producto?: string }
 export interface RepuestoConsumido { id_producto: number; nombre: string; codigo_personal?: string | null; unidad_medida?: string; cantidad_consumida: number; pvp_unitario: number; subtotal_estimado: number; ultima_fecha?: string | null }
-export interface TrabajoSolicitado { id_trabajo: number; id_registro: number; titulo: string; descripcion?: string | null; tipo: 'SOLICITADO' | 'ADICIONAL' | 'DIAGNOSTICO'; orden_lista: number; estado: 'PENDIENTE' | 'EN_PROCESO' | 'COMPLETADO' | 'CANCELADO'; es_adicional: boolean; horas_estimadas?: number | null; motivo_ajuste_estimacion?: string | null }
 export interface OrdenMecanico { id_asignacion: number; id_registro: number; id_mecanico: number; nombre_mecanico?: string | null; rol_orden: 'PRINCIPAL' | 'APOYO'; activo: boolean; fecha_asignacion?: string | null }
 export interface RecomendacionOrden { id_recomendacion: number; id_registro: number; id_vehiculo: number; id_mecanico?: number | null; nombre_mecanico?: string | null; prioridad: 'INFORMATIVA' | 'PREVENTIVA' | 'URGENTE'; descripcion: string; fecha?: string | null }
 export interface EnlaceSeguimiento { id_enlace: number; token: string; url_publica: string; api_url: string; id_registro: number; fecha_creacion?: string | null; fecha_expiracion?: string | null; revocado: boolean; vigente: boolean }
@@ -38,7 +37,6 @@ export interface Flujo {
   presupuestos: Presupuesto[];
   reservas: Reserva[];
   repuestos_consumidos?: RepuestoConsumido[];
-  trabajos?: TrabajoSolicitado[];
   mecanicos?: OrdenMecanico[];
   recomendaciones?: RecomendacionOrden[];
   enlaces?: EnlaceSeguimiento[];
@@ -79,11 +77,6 @@ export const tallerApi = {
   calidad: (data: unknown) => api.post('/reparaciones/control-calidad', data),
   prepararCobro: (data: unknown) => api.post('/notas-venta/preparar', data),
   entregar: (data: unknown) => api.post('/entregas', data),
-  // HU-15 / HU-17 Trabajos solicitados
-  listarTrabajos: (idRegistro: number) => api.get<TrabajoSolicitado[]>(`/registros/${idRegistro}/trabajos`),
-  crearTrabajo: (idRegistro: number, data: Record<string, unknown>) => api.post<TrabajoSolicitado>(`/registros/${idRegistro}/trabajos`, data),
-  actualizarTrabajo: (idRegistro: number, idTrabajo: number, data: Record<string, unknown>) => api.put<TrabajoSolicitado>(`/registros/${idRegistro}/trabajos/${idTrabajo}`, data),
-  eliminarTrabajo: (idRegistro: number, idTrabajo: number) => api.delete(`/registros/${idRegistro}/trabajos/${idTrabajo}`),
   // HU-16 Múltiples mecánicos
   listarMecanicos: (idRegistro: number) => api.get<OrdenMecanico[]>(`/registros/${idRegistro}/mecanicos`),
   asignarMecanicoAdicional: (idRegistro: number, idMecanico: number, rolOrden: 'PRINCIPAL' | 'APOYO' = 'APOYO') =>

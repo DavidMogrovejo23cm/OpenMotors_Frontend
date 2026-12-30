@@ -1161,8 +1161,6 @@ html[data-theme="light"] .text-purple-400 { color: #6D28D9; }
   .date-sheet form { grid-template-columns: minmax(0,1fr); gap: 12px; }
   :is(.work-steps, .history-tools, .date-sheet) button, main button { min-height: 44px; min-width: 44px; }
   :is(input, select, textarea):not([type=checkbox],[type=radio]) { font-size: 16px !important; }
-  .task-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
-  .task-actions button { padding-inline: 4px; }
   button:is(.om-edit, .om-remove, [title^="Editar"], [title^="Eliminar"], [aria-label^="Quitar"], :has(> .lucide-trash-2), :has(> .lucide-pencil):not(.work-steps button)) {
     align-items: center; justify-content: center; gap: 5px;
     border: 1px solid currentColor !important; border-radius: 9px;

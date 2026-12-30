@@ -292,7 +292,7 @@ export function filtrarRepuestosOrden(
 }
 
 export interface BloqueoCalidadOrden {
-  codigo: 'PRESUPUESTO' | 'BITACORA' | 'TAREAS_ABIERTAS' | 'DANOS_PENDIENTES';
+  codigo: 'PRESUPUESTO' | 'BITACORA' | 'DANOS_PENDIENTES';
   mensaje: string;
   targetTab: OrderTabKey;
   actionLabel: string;
@@ -322,22 +322,6 @@ export interface ResumenCierreOrden {
       unidad: string;
       origen: 'BODEGA' | 'EXTERNO';
       subtotal: number;
-    }[];
-  };
-  tareas: {
-    total: number;
-    pendientes: number;
-    enProceso: number;
-    abiertas: number;
-    completadas: number;
-    canceladas: number;
-    avisoTipo: 'SIN_TAREAS' | 'BLOQUEO_ABIERTAS' | 'COMPLETADAS' | 'CON_CANCELADAS';
-    avisoTexto: string;
-    items: {
-      id: number;
-      titulo: string;
-      estado: 'PENDIENTE' | 'EN_PROCESO' | 'COMPLETADO' | 'CANCELADO';
-      tipo: string;
     }[];
   };
   danos: {
@@ -451,53 +435,6 @@ export function construirResumenCierreOrden(flow: Flujo): ResumenCierreOrden {
     items: repuestosItems,
   };
 
-  const trabajos = flow.trabajos ?? [];
-  const pendientesList = trabajos.filter(t => t.estado === 'PENDIENTE');
-  const enProcesoList = trabajos.filter(t => t.estado === 'EN_PROCESO');
-  const completadasList = trabajos.filter(t => t.estado === 'COMPLETADO');
-  const canceladasList = trabajos.filter(t => t.estado === 'CANCELADO');
-  const abiertasList = [...pendientesList, ...enProcesoList];
-
-  let avisoTipo: ResumenCierreOrden['tareas']['avisoTipo'] = 'SIN_TAREAS';
-  let avisoTexto = 'No se registraron tareas en la lista de esta orden.';
-  if (abiertasList.length > 0) {
-    avisoTipo = 'BLOQUEO_ABIERTAS';
-    const partes: string[] = [];
-    if (pendientesList.length > 0) {
-      partes.push(`${pendientesList.length} pendiente${pendientesList.length === 1 ? '' : 's'}`);
-    }
-    if (enProcesoList.length > 0) {
-      partes.push(`${enProcesoList.length} en proceso`);
-    }
-    avisoTexto = `Atención: hay ${partes.join(' y ')}. Complétalas o cancélalas antes de guardar el control de calidad.`;
-  } else if (trabajos.length > 0 && canceladasList.length > 0) {
-    avisoTipo = 'CON_CANCELADAS';
-    avisoTexto =
-      completadasList.length > 0
-        ? `Lista cerrada: ${completadasList.length} completada${completadasList.length === 1 ? '' : 's'} y ${canceladasList.length} cancelada${canceladasList.length === 1 ? '' : 's'}.`
-        : `Aviso: ${canceladasList.length} tarea${canceladasList.length === 1 ? '' : 's'} fue${canceladasList.length === 1 ? '' : 'ron'} cancelada${canceladasList.length === 1 ? '' : 's'}.`;
-  } else if (trabajos.length > 0) {
-    avisoTipo = 'COMPLETADAS';
-    avisoTexto = `Todas las tareas están completadas (${completadasList.length}/${trabajos.length}).`;
-  }
-
-  const tareas = {
-    total: trabajos.length,
-    pendientes: pendientesList.length,
-    enProceso: enProcesoList.length,
-    abiertas: abiertasList.length,
-    completadas: completadasList.length,
-    canceladas: canceladasList.length,
-    avisoTipo,
-    avisoTexto,
-    items: trabajos.map(t => ({
-      id: t.id_trabajo,
-      titulo: t.titulo,
-      estado: t.estado,
-      tipo: t.tipo,
-    })),
-  };
-
   const danosRaw = flow.danos ?? [];
   const danosPendientes = danosRaw.filter(d => d.estado === 'PENDIENTE');
   const danosAprobados = danosRaw.filter(d => d.estado === 'APROBADO');
@@ -545,19 +482,6 @@ export function construirResumenCierreOrden(flow: Flujo): ResumenCierreOrden {
       actionLabel: 'Ir a Trabajo',
     });
   }
-  if (abiertasList.length > 0) {
-    const titulos = abiertasList
-      .slice(0, 3)
-      .map(t => `"${t.titulo}"`)
-      .join(', ');
-    const extra = abiertasList.length > 3 ? ` y ${abiertasList.length - 3} más` : '';
-    bloqueosCalidad.push({
-      codigo: 'TAREAS_ABIERTAS',
-      mensaje: `Hay ${abiertasList.length} tarea${abiertasList.length === 1 ? '' : 's'} pendiente${abiertasList.length === 1 ? '' : 's'} o en proceso (${titulos}${extra}). Complétala${abiertasList.length === 1 ? '' : 's'} o cancélala${abiertasList.length === 1 ? '' : 's'} antes de guardar calidad.`,
-      targetTab: 'trabajo',
-      actionLabel: 'Revisar tareas en Trabajo',
-    });
-  }
   if (danosPendientes.length > 0) {
     bloqueosCalidad.push({
       codigo: 'DANOS_PENDIENTES',
@@ -571,7 +495,6 @@ export function construirResumenCierreOrden(flow: Flujo): ResumenCierreOrden {
     diagnostico,
     avances,
     repuestos,
-    tareas,
     danos,
     recomendaciones,
     bloqueosCalidad,

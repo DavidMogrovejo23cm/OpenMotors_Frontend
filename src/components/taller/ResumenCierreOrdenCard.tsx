@@ -1,9 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
   ChevronDown,
-  ClipboardList,
   MessageSquare,
   Package,
   Stethoscope,
@@ -12,16 +10,6 @@ import {
 import Badge, { type BadgeVariant } from '../ui/Badge';
 import type { OrderTabKey, ResumenCierreOrden } from '../../lib/ordenFormHelpers';
 import { fmtDate, fmtMoney } from '../../lib/utils';
-
-const TAREA_ESTADO_META: Record<
-  'PENDIENTE' | 'EN_PROCESO' | 'COMPLETADO' | 'CANCELADO',
-  { label: string; variant: BadgeVariant }
-> = {
-  PENDIENTE: { label: 'Pendiente', variant: 'danger' },
-  EN_PROCESO: { label: 'En proceso', variant: 'warning' },
-  COMPLETADO: { label: 'Completado', variant: 'success' },
-  CANCELADO: { label: 'Cancelado', variant: 'default' },
-};
 
 const DANO_ESTADO_META: Record<string, { label: string; variant: BadgeVariant }> = {
   PENDIENTE: { label: 'Pendiente de respuesta', variant: 'warning' },
@@ -87,7 +75,7 @@ export function ResumenCierreOrdenCard({
   resumen: ResumenCierreOrden;
   onNavigateTab: (tab: OrderTabKey) => void;
 }) {
-  const { diagnostico, avances, repuestos, tareas, danos, recomendaciones, bloqueosCalidad, puedeGuardarCalidad } = resumen;
+  const { diagnostico, avances, repuestos, danos, recomendaciones, bloqueosCalidad, puedeGuardarCalidad } = resumen;
   const [expanded, setExpanded] = useState(!puedeGuardarCalidad);
 
   return (
@@ -101,7 +89,7 @@ export function ResumenCierreOrdenCard({
         <div className="min-w-0">
           <h2 className="text-base font-bold text-slate-900 dark:text-white">Resumen del trabajo realizado</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-            {avances.total} avance{avances.total === 1 ? '' : 's'} · {repuestos.items.length} repuesto{repuestos.items.length === 1 ? '' : 's'} · {tareas.total} tarea{tareas.total === 1 ? '' : 's'}
+            {avances.total} avance{avances.total === 1 ? '' : 's'} · {repuestos.items.length} repuesto{repuestos.items.length === 1 ? '' : 's'}
           </p>
         </div>
         <span className="flex items-center gap-2 shrink-0">
@@ -122,23 +110,6 @@ export function ResumenCierreOrdenCard({
 
       {expanded && (
         <div className="px-4 pb-4 sm:px-5 sm:pb-5 pt-2 border-t border-slate-200/70 dark:border-white/10 space-y-3">
-          {/* Aviso destacado cuando existen tareas abiertas o daños sin responder */}
-          {tareas.avisoTipo === 'BLOQUEO_ABIERTAS' && (
-            <div className="rounded-xl border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-red-800 dark:text-red-200">
-              <span className="flex items-center gap-2 font-semibold">
-                <AlertTriangle size={15} className="shrink-0" />
-                {tareas.avisoTexto}
-              </span>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('trabajo')}
-                className="font-bold underline underline-offset-2 shrink-0"
-              >
-                Ir a Trabajo
-              </button>
-            </div>
-          )}
-
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 items-start">
             {/* 1. Diagnóstico de ingreso */}
             <ResumenSubDropdown
@@ -255,56 +226,7 @@ export function ResumenCierreOrdenCard({
               )}
             </ResumenSubDropdown>
 
-            {/* 4. Lista de tareas */}
-            <ResumenSubDropdown
-              title="Lista de tareas"
-              icon={<ClipboardList size={14} className="shrink-0" />}
-              defaultOpen={tareas.avisoTipo === 'BLOQUEO_ABIERTAS'}
-              badge={
-                tareas.avisoTipo === 'BLOQUEO_ABIERTAS' ? (
-                  <Badge variant="danger">{tareas.abiertas} abierta{tareas.abiertas === 1 ? '' : 's'}</Badge>
-                ) : tareas.avisoTipo === 'CON_CANCELADAS' ? (
-                  <Badge variant="info">
-                    {tareas.completadas} comp. · {tareas.canceladas} canc.
-                  </Badge>
-                ) : tareas.avisoTipo === 'COMPLETADAS' ? (
-                  <Badge variant="success">
-                    {tareas.completadas}/{tareas.total}
-                  </Badge>
-                ) : (
-                  <Badge variant="default">Sin tareas</Badge>
-                )
-              }
-            >
-              <p
-                className={`text-xs flex items-center gap-1.5 ${
-                  tareas.avisoTipo === 'BLOQUEO_ABIERTAS'
-                    ? 'text-red-700 dark:text-red-300 font-semibold'
-                    : tareas.avisoTipo === 'COMPLETADAS'
-                      ? 'text-emerald-700 dark:text-emerald-300'
-                      : 'text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                {tareas.avisoTipo === 'COMPLETADAS' && <CheckCircle2 size={14} className="shrink-0" />}
-                {tareas.avisoTipo === 'BLOQUEO_ABIERTAS' && <AlertTriangle size={14} className="shrink-0" />}
-                <span>{tareas.avisoTexto}</span>
-              </p>
-              {tareas.items.length > 0 && (
-                <ul className="space-y-1.5 pt-1.5 border-t border-slate-200/70 dark:border-white/10">
-                  {tareas.items.map(t => {
-                    const meta = TAREA_ESTADO_META[t.estado] ?? { label: t.estado, variant: 'default' as BadgeVariant };
-                    return (
-                      <li key={t.id} className="flex items-start justify-between gap-2 text-xs text-slate-700 dark:text-slate-200">
-                        <span className="min-w-0 break-words">{t.titulo}</span>
-                        <Badge variant={meta.variant} className="shrink-0">{meta.label}</Badge>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </ResumenSubDropdown>
-
-            {/* 5. Daños adicionales detectados */}
+            {/* 4. Daños adicionales detectados */}
             <ResumenSubDropdown
               title="Daños adicionales"
               icon={<AlertTriangle size={14} className="shrink-0" />}
@@ -339,7 +261,7 @@ export function ResumenCierreOrdenCard({
               )}
             </ResumenSubDropdown>
 
-            {/* 6. Recomendaciones para el cliente */}
+            {/* 5. Recomendaciones para el cliente */}
             <ResumenSubDropdown
               title="Recomendaciones"
               icon={<MessageSquare size={14} className="shrink-0" />}

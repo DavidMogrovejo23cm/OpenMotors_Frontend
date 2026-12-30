@@ -11,19 +11,31 @@ import Modal from '../ui/Modal';
 import Button from '../ui/Button';
 import SearchMinHint from '../ui/SearchMinHint';
 
+type RepuestosOrdenModalProps = {
+  flow: Flujo;
+  productos?: Producto[];
+  onClose: () => void;
+} & (
+  | {
+      modo: 'agregar';
+      onSelect: (producto: Producto, cantidad: number) => void;
+      onSaved?: never;
+    }
+  | {
+      modo: 'agregar' | 'salida' | 'devolucion';
+      onSelect?: never;
+      onSaved: () => Promise<void>;
+    }
+);
+
 export default function RepuestosOrdenModal({
   flow,
   modo,
   productos: productosProp,
   onClose,
   onSaved,
-}: {
-  flow: Flujo;
-  modo: 'agregar' | 'salida' | 'devolucion';
-  productos?: Producto[];
-  onClose: () => void;
-  onSaved: () => Promise<void>;
-}) {
+  onSelect,
+}: RepuestosOrdenModalProps) {
   const [codigo, setCodigo] = useState('');
   const [producto, setProducto] = useState<Producto | null>(null);
   const [cantidad, setCantidad] = useState('1');
@@ -181,6 +193,11 @@ export default function RepuestosOrdenModal({
       setError('Ingresa una cantidad entera mayor a cero.');
       return;
     }
+    if (onSelect) {
+      onSelect(producto, n);
+      onClose();
+      return;
+    }
     if (modo === 'devolucion' && n > consumido) {
       setError(`Puedes devolver hasta ${consumido} unidades.`);
       return;
@@ -215,7 +232,7 @@ export default function RepuestosOrdenModal({
           id_operacion: operacion.current,
         });
       }
-      await onSaved();
+      await onSaved?.();
       onClose();
     } catch (e) {
       setError(getErrorMsg(e));
@@ -233,6 +250,7 @@ export default function RepuestosOrdenModal({
   return (
     <Modal
       open
+      dismissible={!busy}
       onClose={() => {
         if (!busy) onClose();
       }}
@@ -438,7 +456,11 @@ export default function RepuestosOrdenModal({
               </label>
             )}
 
-            {modo === 'agregar' && (
+            {onSelect ? (
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                El repuesto se agregará al borrador. Las existencias se actualizan al guardar y aprobar el presupuesto.
+              </p>
+            ) : modo === 'agregar' && (
               <p className="text-xs text-slate-600 dark:text-slate-400">
                 Agregar unidades nuevas las aprueba, las retira de bodega y las suma al presupuesto. Si ya están aprobadas, usa «Retirar aprobadas».
               </p>
@@ -450,12 +472,15 @@ export default function RepuestosOrdenModal({
             )}
 
             <div className="flex flex-wrap gap-2 pt-1">
-              {(modo !== 'agregar' || disponible > 0) && (
+              {onSelect && (
+                <Button onClick={() => guardar(true)}>Agregar al presupuesto</Button>
+              )}
+              {!onSelect && (modo !== 'agregar' || disponible > 0) && (
                 <Button loading={busy} onClick={() => guardar(false)}>
                   {modo === 'devolucion' ? 'Confirmar devolución' : 'Retirar aprobadas'}
                 </Button>
               )}
-              {modo === 'agregar' && (
+              {!onSelect && modo === 'agregar' && (
                 <Button
                   loading={busy}
                   variant={disponible > 0 ? 'secondary' : 'primary'}

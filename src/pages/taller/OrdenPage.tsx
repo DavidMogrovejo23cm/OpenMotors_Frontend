@@ -362,8 +362,6 @@ export default function OrdenPage() {
   const mobile = useMobile();
   const [editLog, setEditLog] = useState<number | null>(null);
   const [editReception, setEditReception] = useState(false);
-  const taskForm = useRef<HTMLFormElement>(null);
-  const [editId, setEditId] = useState<number | null>(null);
   const [repuestosModal, setRepuestosModal] = useState<'agregar' | 'salida' | 'devolucion' | null>(null);
   const [flow, setFlow] = useState<Flujo | null>(null);
   const [error, setError] = useState('');
@@ -386,6 +384,8 @@ export default function OrdenPage() {
   const [editingBudgetId, setEditingBudgetId] = useState<number | null>(null);
   const [creatingBudget, setCreatingBudget] = useState(false);
   const [items, setItems] = useState<ItemDraft[]>([draftItem('MANO_OBRA')]);
+  const [budgetRepuesto, setBudgetRepuesto] = useState<number | 'nuevo' | null>(null);
+  const [confirmRemoveItem, setConfirmRemoveItem] = useState<number | null>(null);
   const [budgetObs, setBudgetObs] = useState<string>('');
   const [budgetDescuento, setBudgetDescuento] = useState<string>('');
   const [budgetCostoDiagnostico, setBudgetCostoDiagnostico] = useState<string>('');
@@ -448,7 +448,7 @@ export default function OrdenPage() {
 
   const hasUnsavedTabChanges = (currentTab: TabKey): boolean => {
     if (currentTab === 'ingreso' && (firmaPendiente || editReception)) return true;
-    if (currentTab === 'trabajo' && (editId !== null || editLog !== null || Boolean(trabajoFoto) || Boolean(danoFoto))) {
+    if (currentTab === 'trabajo' && (editLog !== null || Boolean(trabajoFoto) || Boolean(danoFoto))) {
       return true;
     }
     if (currentTab === 'cierre' && firmaEntregaPendiente) return true;
@@ -466,7 +466,6 @@ export default function OrdenPage() {
       if (!window.confirm(msg)) return false;
       dirtyFormsRef.current.clear();
       if (tab === 'trabajo') {
-        setEditId(null);
         setEditLog(null);
         setTrabajoFoto('');
         setDanoFoto('');
@@ -536,6 +535,8 @@ export default function OrdenPage() {
     setEditingBudgetId(null);
     setCreatingBudget(false);
     setItems([draftItem('MANO_OBRA')]);
+    setBudgetRepuesto(null);
+    setConfirmRemoveItem(null);
     setBudgetObs('');
     setBudgetDescuento('');
     setBudgetCostoDiagnostico('');
@@ -554,7 +555,6 @@ export default function OrdenPage() {
     setPagoError('');
     setEditLog(null);
     setEditReception(false);
-    setEditId(null);
     dirtyFormsRef.current.clear();
     setRepuestosModal(null);
     setConfirmDeleteOpen(false);
@@ -703,13 +703,6 @@ export default function OrdenPage() {
       }
       if (flow.bitacoras.length === 0) {
         return { text: 'Registra al menos un avance del trabajo realizado.', actionLabel: 'Ir a Trabajo', targetTab: 'trabajo' };
-      }
-      if (resumenCierre.tareas.abiertas > 0 && r.estado < 2) {
-        return {
-          text: `Hay ${resumenCierre.tareas.abiertas} tarea${resumenCierre.tareas.abiertas === 1 ? '' : 's'} pendiente${resumenCierre.tareas.abiertas === 1 ? '' : 's'} o en proceso. Complétala${resumenCierre.tareas.abiertas === 1 ? '' : 's'} o cancélala${resumenCierre.tareas.abiertas === 1 ? '' : 's'} antes del control de calidad.`,
-          actionLabel: 'Ir a Trabajo',
-          targetTab: 'trabajo',
-        };
       }
       if (r.estado < 2) {
         return { text: 'Cuando termines la reparación, registra el control de calidad.', actionLabel: 'Ir a Cierre', targetTab: 'cierre' };
@@ -968,14 +961,10 @@ export default function OrdenPage() {
 
   const recFotosCount = FOTOS_RECEPCION.filter(([key]) => Boolean(recDraft[key])).length;
   const recFirmaOk = Boolean(recDraft.firma_cliente);
-  const tareasPendientesCount = (flow.trabajos ?? []).filter(
-    t => t.estado === 'PENDIENTE' || t.estado === 'EN_PROCESO',
-  ).length;
   const repuestosDefaultOpen =
     pendientesPorConsumir > 0 ||
     flow.reservas.some(res => res.estado === 'RESERVADO') ||
     flow.bitacoras.length === 0;
-  const tareasDefaultOpen = tareasPendientesCount > 0 || flow.bitacoras.length === 0;
 
   const handleDeleteOrder = async () => {
     if (!canDeleteThisOrder || !deleteConfirmed) return;
@@ -991,9 +980,7 @@ export default function OrdenPage() {
     }
   };
 
-  const editing = flow.trabajos?.find(t => t.id_trabajo === editId);
   const complete = [
-    !!flow.trabajos?.length && !tareasPendientesCount,
     !!flow.danos.length && !flow.danos.some(d => d.estado === 'PENDIENTE'),
     !!flow.repuestos_consumidos?.length && !pendientesPorConsumir,
     !!flow.recomendaciones?.length,
@@ -1001,169 +988,14 @@ export default function OrdenPage() {
   ];
   const firstPending = complete.indexOf(false) + 1;
   const status = (step: number) =>
-    (complete[step - 1] ? 'Completado' : 'Pendiente') + (step < 5 ? ' · Opcional' : '');
-
-  const tasks = staff && tab === 'trabajo' && (
-    <Card
-      key={mobile ? "tasks" : "tasks-" + tareasDefaultOpen}
-      collapsible
-      keepMounted={mobile}
-      defaultOpen={mobile ? firstPending === 1 : tareasDefaultOpen}
-      title={mobile ? '1. Lista de tareas' : 'Lista de tareas'}
-      subtitle={mobile ? status(1) : "Opcional: divide el trabajo en tareas puntuales para seguir el avance."}
-      action={
-        mobile ? undefined : tareasPendientesCount > 0 ? (
-          <Badge variant="warning">{tareasPendientesCount} pend.</Badge>
-        ) : flow.trabajos?.length ? (
-          <Badge variant="success">{flow.trabajos.length} listas</Badge>
-        ) : undefined
-      }
-    >
-      {!flow.trabajos?.length && <p className="text-sm opacity-60">Sin tareas registradas.</p>}
-      {flow.trabajos?.map(t => (
-        <div
-          key={t.id_trabajo}
-          className="border border-slate-200 dark:border-white/10 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-sm"
-        >
-          <div className="min-w-0">
-            <strong>{t.titulo}</strong>{' '}
-            <span className="text-xs opacity-60">
-              ({t.tipo}
-              {t.horas_estimadas != null ? ` · ${t.horas_estimadas} h` : ''})
-            </span>
-            {t.descripcion && <p className="text-xs opacity-70 mt-0.5">{t.descripcion}</p>}
-          </div>
-          <div className={mobile ? "task-actions" : "flex items-center gap-2 shrink-0"}>
-            {canWork ? (
-              <label className={mobile ? "col-span-2" : "contents"}>
-                {mobile && "Estado"}
-                <select
-                  className="gm-input-d text-xs min-h-[44px] sm:min-h-[40px]"
-                  aria-label="Estado de la tarea" value={t.estado}
-                  onChange={e =>
-                    run(() => tallerApi.actualizarTrabajo(orderId, t.id_trabajo, { estado: e.target.value }), 'Estado actualizado')
-                  }
-                >
-                  <option value="PENDIENTE">Pendiente</option>
-                  <option value="EN_PROCESO">En proceso</option>
-                  <option value="COMPLETADO">Completado</option>
-                  <option value="CANCELADO">Cancelado</option>
-                </select>
-              </label>
-            ) : (
-              <span className="text-xs font-bold">{t.estado}</span>
-            )}
-            {canWork && (
-              <button
-                className="om-edit inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[40px] px-3 text-xs font-semibold rounded-lg text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-white/15 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
-                type="button"
-                onClick={() => {
-                  setEditId(t.id_trabajo);
-                  requestAnimationFrame(() => taskForm.current?.querySelector('input')?.focus());
-                }}
-              >
-                <Pencil size={15} /> Editar
-              </button>
-            )}
-            {canWork && (
-              <button
-                type="button"
-                className="om-remove inline-flex items-center justify-center min-h-[44px] sm:min-h-[40px] px-3 text-xs text-red-600 dark:text-red-400 font-semibold rounded-lg hover:bg-red-500/10"
-                onClick={() => {
-                  if (window.confirm('¿Quitar la tarea «' + t.titulo + '»?')) {
-                    run(() => tallerApi.eliminarTrabajo(orderId, t.id_trabajo), 'Tarea eliminada')
-                      .then(ok => { if (ok && editId === t.id_trabajo) setEditId(null); });
-                  }
-                }}
-              >
-                {mobile && <Trash2 size={16} />} Quitar
-              </button>
-            )}
-          </div>
-        </div>
-      ))}
-
-      {canWork && (
-        <form id="work-task" ref={taskForm} key={editing?.id_trabajo ?? "new"}
-          data-unsaved-guard="task"
-          onInput={() => markFormDirty('task')}
-          onChange={() => markFormDirty('task')}
-          className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end pt-3 border-t border-slate-200/70 dark:border-white/10"
-          onSubmit={e => {
-            e.preventDefault();
-            const form = e.currentTarget;
-            const v = values(form);
-            const horas = parseHorasEstimadas(v.horas);
-            if (!horas.ok) {
-              toast.error(horas.error || 'Las horas estimadas deben ser mayores a 0');
-              return;
-            }
-            const payload = {
-              titulo: v.titulo,
-              descripcion: editing ? v.descripcion : v.descripcion || null,
-              tipo: v.tipo,
-              horas_estimadas: horas.value,
-            };
-            run(
-              () => editing
-                ? tallerApi.actualizarTrabajo(orderId, editing.id_trabajo, payload)
-                : tallerApi.crearTrabajo(orderId, payload),
-              editing ? 'Tarea actualizada' : 'Tarea agregada',
-            ).then(ok => {
-              if (ok) { form.reset(); clearFormDirty('task'); setEditId(null); }
-            });
-          }}
-        >
-          <Field name="titulo" defaultValue={editing?.titulo} label="Tarea" placeholder="Ej. Revisar frenos traseros" required />
-          <Field name="descripcion" defaultValue={editing?.descripcion ?? ""} label="Detalle (opcional)" />
-          <label className="text-sm font-medium block min-w-0">
-            Tipo
-            <select name="tipo" defaultValue={editing?.tipo} className="gm-input-d block w-full mt-1 min-h-[44px]">
-              <option value="SOLICITADO">Solicitado</option>
-              <option value="ADICIONAL">Adicional</option>
-              <option value="DIAGNOSTICO">Diagnóstico</option>
-            </select>
-          </label>
-          <div className="flex gap-2 items-end">
-            <div className="flex-1 min-w-0">
-              <DurationHoursSelect
-                name="horas"
-                label="Tiempo estimado"
-                defaultValue={editing?.horas_estimadas ?? ''}
-                required={editing?.horas_estimadas != null}
-                placeholder="Sin especificar"
-              />
-            </div>
-            <Button type="submit" loading={busy} className="min-h-[44px] shrink-0">
-              {editing ? "Guardar cambios" : "Agregar"}
-            </Button>
-          </div>
-          {editing && (
-            <div className="sm:col-span-4 flex justify-end">
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-h-[44px] sm:min-h-[38px]"
-                onClick={() => {
-                  clearFormDirty('task');
-                  setEditId(null);
-                }}
-              >
-                Cancelar edición
-              </Button>
-            </div>
-          )}
-        </form>
-      )}
-    </Card>
-  );
+    (complete[step - 1] ? 'Completado' : 'Pendiente') + (step < 4 ? ' · Opcional' : '');
 
   const damage = tab === 'trabajo' && (staff || flow.danos.length > 0) && (
-    <details className="gm-card-d rounded-2xl overflow-hidden group" open={!staff ? true : mobile ? firstPending === 2 : flow.danos.length > 0}>
+    <details className="gm-card-d rounded-2xl overflow-hidden group" open={!staff ? true : mobile ? firstPending === 1 : flow.danos.length > 0}>
       <summary className="flex items-center justify-between px-4 py-3.5 text-sm font-bold cursor-pointer select-none list-none">
         <span>
-          {staff && mobile && '2. '}Daños adicionales detectados ({flow.danos.length})
-          {staff && mobile && <small className="block font-normal mt-1">{status(2)}</small>}
+          {staff && mobile && '1. '}Daños adicionales detectados ({flow.danos.length})
+          {staff && mobile && <small className="block font-normal mt-1">{status(1)}</small>}
         </span>
         <ChevronDown size={16} className="transition-transform group-open:rotate-180 opacity-60" />
       </summary>
@@ -1263,9 +1095,9 @@ export default function OrdenPage() {
       key={mobile ? "parts" : "parts-" + repuestosDefaultOpen}
       collapsible
       keepMounted={mobile}
-      defaultOpen={mobile ? firstPending === 3 : repuestosDefaultOpen}
-      title={mobile ? '3. Repuestos usados' : 'Repuestos del trabajo'}
-      subtitle={mobile ? status(3) : "Agrega, retira o devuelve repuestos aquí. El presupuesto se actualiza automáticamente."}
+      defaultOpen={mobile ? firstPending === 2 : repuestosDefaultOpen}
+      title={mobile ? '2. Repuestos usados' : 'Repuestos del trabajo'}
+      subtitle={mobile ? status(2) : "Agrega, retira o devuelve repuestos aquí. El presupuesto se actualiza automáticamente."}
       action={
         isAdmin && r.estado < 2 && !hasPayments && receptionReady && hasDiag && (!mobile || approvedBudget) ? (
           <Button
@@ -1392,11 +1224,11 @@ export default function OrdenPage() {
   );
 
   const recommendations = tab === 'trabajo' && (staff || (flow.recomendaciones?.length ?? 0) > 0) && (
-    <details className="gm-card-d rounded-2xl overflow-hidden group" open={!staff ? true : mobile ? firstPending === 4 : (flow.recomendaciones?.length ?? 0) > 0}>
+    <details className="gm-card-d rounded-2xl overflow-hidden group" open={!staff ? true : mobile ? firstPending === 3 : (flow.recomendaciones?.length ?? 0) > 0}>
       <summary className="flex items-center justify-between px-4 py-3.5 text-sm font-bold cursor-pointer select-none list-none">
         <span>
-          {staff && mobile && '4. '}Recomendaciones para el cliente ({flow.recomendaciones?.length ?? 0})
-          {staff && mobile && <small className="block font-normal mt-1">{status(4)}</small>}
+          {staff && mobile && '3. '}Recomendaciones para el cliente ({flow.recomendaciones?.length ?? 0})
+          {staff && mobile && <small className="block font-normal mt-1">{status(3)}</small>}
         </span>
         <ChevronDown size={16} className="transition-transform group-open:rotate-180 opacity-60" />
       </summary>
@@ -1466,15 +1298,12 @@ export default function OrdenPage() {
 
   const logs = tab === 'trabajo' && (
     <Card
-      collapsible={staff && mobile}
-      keepMounted={staff && mobile}
-      defaultOpen={!staff || !mobile || firstPending === 5}
-      title={!staff ? 'Avances del servicio' : mobile ? '5. Avances del trabajo' : 'Avances del trabajo'}
+      title={!staff ? 'Avances del servicio' : mobile ? '4. Avances del trabajo' : 'Avances del trabajo'}
       subtitle={
         !staff
           ? 'Seguimiento y evidencias del trabajo realizado en tu vehículo.'
           : mobile
-            ? status(5)
+            ? status(4)
             : 'Registra lo que vas haciendo, horas trabajadas y fotos de evidencia (no hace falta cerrar el presupuesto antes).'
       }
     >
@@ -1601,6 +1430,7 @@ export default function OrdenPage() {
 
       {canWork && receptionReady && hasDiag && (
         <form
+          id="work-advance"
           data-unsaved-guard="new-log"
           onInput={() => markFormDirty('new-log')}
           onChange={() => markFormDirty('new-log')}
@@ -1650,9 +1480,6 @@ export default function OrdenPage() {
             onChange={setTrabajoFoto}
             disabled={busy}
           />
-          <Button type="submit" loading={busy} className="w-full sm:w-auto min-h-[44px]">
-            Guardar avance
-          </Button>
         </form>
       )}
     </Card>
@@ -1680,6 +1507,45 @@ export default function OrdenPage() {
           }}
         />
       )}
+      {budgetRepuesto !== null && (
+        <RepuestosOrdenModal
+          flow={flow}
+          modo="agregar"
+          productos={productos}
+          onClose={() => setBudgetRepuesto(null)}
+          onSelect={(producto, cantidad) => {
+            const repuesto: ItemDraft = {
+              tipo_item: 'REPUESTO',
+              id_producto: producto.id_producto,
+              descripcion: producto.nombre,
+              cantidad: String(cantidad),
+              precio_unitario: String(Number(producto.pvp ?? 0)),
+            };
+            setItems(old => budgetRepuesto === 'nuevo'
+              ? [...old, repuesto]
+              : old.map((item, index) => index === budgetRepuesto ? repuesto : item));
+          }}
+        />
+      )}
+      <Modal
+        open={confirmRemoveItem !== null}
+        onClose={() => setConfirmRemoveItem(null)}
+        title="Quitar concepto del presupuesto"
+        size="sm"
+        footer={<>
+          <Button variant="secondary" onClick={() => setConfirmRemoveItem(null)}>Cancelar</Button>
+          <Button variant="danger" onClick={() => {
+            setItems(old => old.length > 1 ? old.filter((_, index) => index !== confirmRemoveItem) : old);
+            setConfirmRemoveItem(null);
+          }}>Aceptar</Button>
+        </>}
+      >
+        <p className="text-sm text-slate-700 dark:text-slate-200">
+          ¿Deseas quitar {confirmRemoveItem !== null && items[confirmRemoveItem]?.descripcion
+            ? `«${items[confirmRemoveItem].descripcion}»`
+            : 'este concepto'} del presupuesto? El cambio se aplicará cuando guardes el presupuesto.
+        </p>
+      </Modal>
       {/* Breadcrumb discreto */}
       <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
         <Link
@@ -2508,7 +2374,7 @@ export default function OrdenPage() {
           )}
 
           {/* ═══════════════════════════════════════════
-          FASE 2: TRABAJO (Avances, Repuestos, Tareas)
+          FASE 2: TRABAJO (Avances y Repuestos)
          ═══════════════════════════════════════════ */}
           {tab === 'trabajo' && (
             <div className="work-steps space-y-4">
@@ -2528,9 +2394,16 @@ export default function OrdenPage() {
                 </Card>
               ) : null}
               {mobile ? (
-                <>{tasks}{damage}{parts}{recommendations}{logs}{oil}</>
+                <>{damage}{parts}{recommendations}{logs}{oil}</>
               ) : (
-                <>{logs}{parts}{tasks}{damage}{recommendations}</>
+                <>{logs}{parts}{damage}{recommendations}</>
+              )}
+              {canWork && receptionReady && hasDiag && (
+                <div className="flex justify-end pt-2">
+                  <Button type="submit" form="work-advance" loading={busy} className="w-full sm:w-auto min-h-[44px]">
+                    Guardar avance
+                  </Button>
+                </div>
               )}
             </div>
           )}
@@ -2761,7 +2634,7 @@ export default function OrdenPage() {
                             <button
                               type="button"
                               disabled={items.length === 1}
-                              onClick={() => { if (window.confirm('¿Quitar este ítem?')) setItems(old => old.filter((_, n) => n !== i)); }}
+                              onClick={() => setConfirmRemoveItem(i)}
                               className="om-remove inline-flex items-center gap-1 min-h-[44px] sm:min-h-[40px] px-2.5 rounded-lg text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-500/10 disabled:opacity-30"
                             >
                               <Trash2 size={13} /> Quitar
@@ -2771,75 +2644,34 @@ export default function OrdenPage() {
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <label className="text-sm font-medium block min-w-0">
                               Tipo
-                              <select
+                              <input
                                 className="gm-input-d block w-full mt-1 min-h-[44px]"
-                                value={item.tipo_item}
-                                onChange={e =>
-                                  setItems(old =>
-                                    old.map((x, n) =>
-                                      n === i
-                                        ? {
-                                          ...draftItem(e.target.value as 'MANO_OBRA' | 'REPUESTO'),
-                                          descripcion: e.target.value === 'MANO_OBRA' ? x.descripcion : '',
-                                          precio_unitario: e.target.value === 'MANO_OBRA' ? x.precio_unitario : '',
-                                        }
-                                        : x,
-                                    ),
-                                  )
-                                }
-                              >
-                                <option value="MANO_OBRA">Mano de obra</option>
-                                <option value="REPUESTO">Repuesto</option>
-                              </select>
+                                readOnly
+                                value={item.tipo_item === 'MANO_OBRA' ? 'Mano de obra' : item.id_producto ? 'Repuesto de bodega' : 'Repuesto externo'}
+                              />
                             </label>
 
-                            {item.tipo_item === 'REPUESTO' && (() => {
-                              const activeProducts = productos.filter(p => p.activo !== false);
-                              const missingSelected =
-                                item.id_producto != null &&
-                                !activeProducts.some(p => p.id_producto === item.id_producto);
-                              const inactiveProduct = missingSelected
-                                ? productos.find(p => p.id_producto === item.id_producto) ?? null
-                                : null;
-                              return (
-                                <label className="text-sm font-medium block min-w-0">
-                                  Producto de bodega
-                                  <select
-                                    className="gm-input-d block w-full mt-1 min-h-[44px]"
-                                    value={item.id_producto ?? ''}
-                                    onChange={e => {
-                                      const p = productos.find(prod => prod.id_producto === Number(e.target.value));
-                                      setItems(old =>
-                                        old.map((x, n) =>
-                                          n === i
-                                            ? {
-                                              ...x,
-                                              id_producto: p?.id_producto,
-                                              descripcion: p ? p.nombre : x.descripcion,
-                                              precio_unitario: p ? (Number(p.pvp ?? 0) === 0 ? '' : String(Number(p.pvp))) : x.precio_unitario,
-                                            }
-                                            : x,
-                                        ),
-                                      );
-                                    }}
+                            {item.tipo_item === 'REPUESTO' && (
+                              <div className="text-sm font-medium min-w-0">
+                                {item.id_producto ? 'Producto de bodega' : 'Origen del repuesto'}
+                                {item.id_producto ? (
+                                  <Button
+                                    type="button"
+                                    variant="secondary"
+                                    className="w-full mt-1 justify-between"
+                                    aria-label={`Cambiar repuesto ${item.descripcion}`}
+                                    onClick={() => setBudgetRepuesto(i)}
                                   >
-                                    <option value="">Externo / compra manual</option>
-                                    {missingSelected && (
-                                      <option value={item.id_producto!}>
-                                        {inactiveProduct
-                                          ? `${inactiveProduct.nombre} (inactivo) · Disp. ${inactiveProduct.stock_disponible ?? Math.max(0, inactiveProduct.stock - (inactiveProduct.stock_reservado ?? 0))} · ${fmtMoney(inactiveProduct.pvp)}`
-                                          : `${item.descripcion || `Producto #${item.id_producto}`} (actual)`}
-                                      </option>
-                                    )}
-                                    {activeProducts.map(p => (
-                                      <option key={p.id_producto} value={p.id_producto}>
-                                        {p.nombre} · Disp. {p.stock_disponible ?? Math.max(0, p.stock - (p.stock_reservado ?? 0))} · {fmtMoney(p.pvp)}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </label>
-                              );
-                            })()}
+                                    <span className="min-w-0 truncate">
+                                      {productos.find(p => p.id_producto === item.id_producto)?.nombre || item.descripcion}
+                                    </span>
+                                    <Pencil size={14} className="shrink-0" aria-hidden="true" />
+                                  </Button>
+                                ) : (
+                                  <input className="gm-input-d block w-full mt-1 min-h-[44px]" aria-label="Origen del repuesto" readOnly value="Externo / compra manual" />
+                                )}
+                              </div>
+                            )}
                           </div>
 
                           <label className="text-sm font-medium block min-w-0">
@@ -2918,9 +2750,18 @@ export default function OrdenPage() {
                             variant="secondary"
                             size="sm"
                             icon={<Package size={14} />}
+                            onClick={() => setBudgetRepuesto('nuevo')}
+                          >
+                            Agregar repuesto
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            icon={<Plus size={14} />}
                             onClick={() => setItems(old => [...old, draftItem('REPUESTO')])}
                           >
-                            Repuesto
+                            Repuesto externo
                           </Button>
                         </div>
                         <p className="text-base font-extrabold tabular-nums">

@@ -191,7 +191,7 @@ test('filtrarRepuestosOrden sugiere 3 opciones iniciales, exige mínimo 3 caract
   assert.match(modalSrc, /hasMinSearch\(/);
 });
 
-test('construirResumenCierreOrden consolida diagnóstico, avances, repuestos, tareas, daños y recomendaciones y bloquea calidad con tareas pendientes', () => {
+test('construirResumenCierreOrden conserva el cierre y los daños pendientes sin depender de tareas antiguas', () => {
   const baseFlow = {
     registro: { id_registro: 10, estado: 1 },
     recepcion: { id_recepcion: 1, completa: true, faltantes: [], kilometraje: 42000, nivel_combustible: '1/2' },
@@ -241,7 +241,7 @@ test('construirResumenCierreOrden consolida diagnóstico, avances, repuestos, ta
     entrega: null,
   };
 
-  // Con tarea PENDIENTE y daño PENDIENTE -> bloquea control de calidad
+  // Las tareas históricas no bloquean; un daño pendiente sí requiere respuesta.
   const bloqueado = construirResumenCierreOrden(baseFlow);
   assert.equal(bloqueado.diagnostico.registrado, true);
   assert.equal(bloqueado.diagnostico.origen, 'Criterio técnico y escáner');
@@ -249,37 +249,22 @@ test('construirResumenCierreOrden consolida diagnóstico, avances, repuestos, ta
   assert.equal(bloqueado.avances.horasTotales, 1.5);
   assert.equal(bloqueado.repuestos.seUtilizaron, true);
   assert.equal(bloqueado.repuestos.items.length, 2);
-  assert.equal(bloqueado.tareas.avisoTipo, 'BLOQUEO_ABIERTAS');
-  assert.equal(bloqueado.tareas.pendientes, 1);
+  assert.equal('tareas' in bloqueado, false);
   assert.equal(bloqueado.danos.pendientes, 1);
   assert.equal(bloqueado.recomendaciones.urgentes, 1);
   assert.equal(bloqueado.puedeGuardarCalidad, false);
-  assert.deepEqual(bloqueado.bloqueosCalidad.map(b => b.codigo), ['TAREAS_ABIERTAS', 'DANOS_PENDIENTES']);
+  assert.deepEqual(bloqueado.bloqueosCalidad.map(b => b.codigo), ['DANOS_PENDIENTES']);
 
-  // Cuando la tarea se cancela y el daño se aprueba -> avisa cancelación y habilita control de calidad
-  const listoConCancelada = construirResumenCierreOrden({
-    ...baseFlow,
-    trabajos: [
-      { ...baseFlow.trabajos[0], estado: 'COMPLETADO' },
-      { ...baseFlow.trabajos[1], estado: 'CANCELADO' },
-    ],
-    danos: [{ ...baseFlow.danos[0], estado: 'APROBADO' }],
-  });
-  assert.equal(listoConCancelada.tareas.avisoTipo, 'CON_CANCELADAS');
-  assert.match(listoConCancelada.tareas.avisoTexto, /1 completada y 1 cancelada/);
-  assert.equal(listoConCancelada.puedeGuardarCalidad, true);
-
-  // Cuando todas están completadas -> aviso COMPLETADAS
-  const todasCompletadas = construirResumenCierreOrden({
-    ...baseFlow,
-    trabajos: [
-      { ...baseFlow.trabajos[0], estado: 'COMPLETADO' },
-      { ...baseFlow.trabajos[1], estado: 'COMPLETADO' },
-    ],
-    danos: [],
-  });
-  assert.equal(todasCompletadas.tareas.avisoTipo, 'COMPLETADAS');
-  assert.equal(todasCompletadas.puedeGuardarCalidad, true);
+  // Incluso con tareas históricas abiertas, resolver el daño habilita calidad.
+  for (const estado of ['PENDIENTE', 'EN_PROCESO', 'COMPLETADO', 'CANCELADO']) {
+    const listo = construirResumenCierreOrden({
+      ...baseFlow,
+      trabajos: baseFlow.trabajos.map(t => ({ ...t, estado })),
+      danos: [{ ...baseFlow.danos[0], estado: 'APROBADO' }],
+    });
+    assert.equal(listo.puedeGuardarCalidad, true);
+    assert.deepEqual(listo.bloqueosCalidad, []);
+  }
 
   // Desglose de costos para 2. Cobro incluye mano de obra, repuestos y daños adicionales aprobados
   const desglose = construirDesgloseCobroOrden({
@@ -364,7 +349,7 @@ test('OrdenPage y Evidencia habilitan edición en escritorio, controlan firma pe
   const ordenSrc = readFileSync(resolve(process.cwd(), 'src/pages/taller/OrdenPage.tsx'), 'utf8');
   const evidenciaSrc = readFileSync(resolve(process.cwd(), 'src/components/taller/Evidencia.tsx'), 'utf8');
 
-  // Botones Editar en tareas, avances y recepción no deben depender de mobile &&
+  // Botones Editar en avances y recepción no deben depender de mobile &&
   assert.doesNotMatch(ordenSrc, /mobile\s*&&\s*canWork[\s\S]{0,120}om-edit/);
   assert.doesNotMatch(ordenSrc, /mobile\s*&&\s*puedeEliminarAvance/);
   assert.doesNotMatch(ordenSrc, /mobile\s*&&\s*editReception/);
@@ -378,7 +363,7 @@ test('OrdenPage y Evidencia habilitan edición en escritorio, controlan firma pe
   // Filtros de selects y preservación de opciones actuales/inactivas
   assert.match(ordenSrc, /name="producto"[\s\S]{0,200}productos[\s\S]{0,60}\.filter\(p\s*=>\s*p\.activo\s*!==\s*false\)/);
   assert.match(ordenSrc, /preserveCurrentMechanic/);
-  assert.match(ordenSrc, /missingSelected/);
+  assert.match(ordenSrc, /productos\.find\(p => p\.id_producto === item\.id_producto\)\?\.nombre \|\| item\.descripcion/);
 
   // Protección ante cambio de tab con cambios no guardados
   assert.match(ordenSrc, /handleSelectTab/);

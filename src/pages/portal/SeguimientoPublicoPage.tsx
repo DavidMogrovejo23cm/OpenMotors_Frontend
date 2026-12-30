@@ -15,7 +15,6 @@ import {
   Image as ImageIcon,
   Package,
   ShieldAlert,
-  Wrench,
 } from 'lucide-react';
 import { seguimientoApi, resolverUrlArchivoPrivado } from '../../lib/api';
 import { hasRouterHistory } from '../../lib/navigation';
@@ -51,7 +50,6 @@ interface SeguimientoData {
     anio?: number | null;
     color?: string | null;
   } | null;
-  trabajos: Array<{ titulo: string; descripcion?: string | null; tipo: string; estado: string; horas_estimadas?: number | null }>;
   repuestos_consumidos: Array<{ nombre: string; cantidad_consumida: number; unidad_medida?: string; pvp_unitario: number; subtotal_estimado: number }>;
   recomendaciones: Array<{ prioridad: string; descripcion: string; fecha?: string | null }>;
   bitacoras: Array<{ fecha?: string | null; descripcion_trabajo: string; lista_fotos?: string[] }>;
@@ -127,7 +125,6 @@ export default function SeguimientoPublicoPage() {
   const {
     orden,
     vehiculo,
-    trabajos,
     repuestos_consumidos,
     recomendaciones,
     bitacoras,
@@ -265,28 +262,6 @@ export default function SeguimientoPublicoPage() {
                   </div>
                 );
               })}
-            </div>
-          </section>
-        )}
-
-        {/* Trabajos realizados */}
-        {trabajos.length > 0 && (
-          <section className="om-surface p-5 space-y-2.5">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Wrench size={15} className="text-slate-500" aria-hidden="true" /> Trabajos realizados
-            </h2>
-            <div className="divide-y divide-slate-100 dark:divide-white/10">
-              {trabajos.map((t, idx) => (
-                <div key={idx} className="flex items-start justify-between gap-3 py-2.5 text-sm">
-                  <div>
-                    <p className="font-semibold text-slate-900 dark:text-white">{t.titulo}</p>
-                    {t.descripcion && <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">{t.descripcion}</p>}
-                  </div>
-                  <Badge className="shrink-0" variant={t.estado === 'COMPLETADO' ? 'success' : t.estado === 'EN_PROCESO' ? 'info' : 'default'}>
-                    {t.estado.replace('_', ' ')}
-                  </Badge>
-                </div>
-              ))}
             </div>
           </section>
         )}

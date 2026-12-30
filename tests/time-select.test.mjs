@@ -51,7 +51,7 @@ test('getBreakMinuteOptions ofrece descansos comunes y preserva valores personal
 test('OrdenPage y PersonalPage usan cajas selectivas de tiempo sin inputs manuales de hora o duración', () => {
   const ordenSrc = readSrc('src/pages/taller/OrdenPage.tsx');
   assert.match(ordenSrc, /import \{ DurationHoursSelect \} from '\.\.\/\.\.\/components\/ui\/TimeSelect'/);
-  assert.equal((ordenSrc.match(/<DurationHoursSelect\b/g) ?? []).length, 4);
+  assert.equal((ordenSrc.match(/<DurationHoursSelect\b/g) ?? []).length, 3);
   assert.doesNotMatch(ordenSrc, /name="horas"[^>]*type="number"/);
   assert.doesNotMatch(ordenSrc, /name="horas_estimadas"[^>]*type="number"/);
 
