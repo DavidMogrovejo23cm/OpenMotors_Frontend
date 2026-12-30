@@ -52,6 +52,7 @@ export function isDescuentoPuntos(desc?: string | null): boolean {
 /* Forma flexible: acepta tanto el DTO del backend (idProducto) como
    estructuras locales (id_producto). */
 export interface DetalleLike {
+  tipo_item?: string;
   idProducto?: number | null;
   id_producto?: number | null;
   descripcion?: string | null;
@@ -68,6 +69,7 @@ function idProductoDe(d: DetalleLike): number | null {
 /* Clasificar un detalle como mano de obra o repuesto */
 export function detalleKind(d: DetalleLike): DetalleKind {
   if (idProductoDe(d) != null) return 'repuesto';           // inventario
+  if (d.tipo_item === 'REPUESTO') return 'repuesto';
   const desc = (d.descripcion ?? '').trimStart();
   if (DESC_PUNTOS_RE.test(desc)) return 'descuento';
   if (desc.toUpperCase().startsWith('[REP')) return 'repuesto'; // manual/externo

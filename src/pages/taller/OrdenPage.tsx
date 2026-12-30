@@ -387,8 +387,6 @@ export default function OrdenPage() {
   const [budgetRepuesto, setBudgetRepuesto] = useState<number | 'nuevo' | null>(null);
   const [confirmRemoveItem, setConfirmRemoveItem] = useState<number | null>(null);
   const [budgetObs, setBudgetObs] = useState<string>('');
-  const [budgetDescuento, setBudgetDescuento] = useState<string>('');
-  const [budgetCostoDiagnostico, setBudgetCostoDiagnostico] = useState<string>('');
   const [approved, setApproved] = useState<number[]>([]);
 
   /* Diagnóstico */
@@ -406,6 +404,13 @@ export default function OrdenPage() {
   const [firmaEntrega, setFirmaEntrega] = useState('');
   const [firmaEntregaPendiente, setFirmaEntregaPendiente] = useState(false);
   const [pagoError, setPagoError] = useState('');
+  const [cargoModal, setCargoModal] = useState(false);
+  const [cargoDescripcion, setCargoDescripcion] = useState('');
+  const [cargoMonto, setCargoMonto] = useState('');
+  const [cargoError, setCargoError] = useState('');
+  const [savingCargo, setSavingCargo] = useState(false);
+  const cargoKey = useRef(crypto.randomUUID());
+  const cargoLock = useRef(false);
   const paymentKey = useRef(crypto.randomUUID());
   const loadSeqRef = useRef(0);
   const dirtyFormsRef = useRef<Set<string>>(new Set());
@@ -538,8 +543,6 @@ export default function OrdenPage() {
     setBudgetRepuesto(null);
     setConfirmRemoveItem(null);
     setBudgetObs('');
-    setBudgetDescuento('');
-    setBudgetCostoDiagnostico('');
     setApproved([]);
     setDiagOrigen('CRITERIO_TECNICO');
     setDiagObs('');
@@ -553,6 +556,10 @@ export default function OrdenPage() {
     setFirmaEntrega('');
     setFirmaEntregaPendiente(false);
     setPagoError('');
+    setCargoModal(false);
+    setCargoDescripcion('');
+    setCargoMonto('');
+    setCargoError('');
     setEditLog(null);
     setEditReception(false);
     dirtyFormsRef.current.clear();
@@ -755,17 +762,11 @@ export default function OrdenPage() {
           : [draftItem(tipoInicial)],
       );
       setBudgetObs(existente.observaciones ?? '');
-      setBudgetDescuento(Number(existente.descuento ?? 0) === 0 ? '' : String(Number(existente.descuento)));
-      setBudgetCostoDiagnostico(
-        Number(existente.costo_diagnostico ?? 0) === 0 ? '' : String(Number(existente.costo_diagnostico)),
-      );
     } else {
       setEditingBudgetId(null);
       setCreatingBudget(true);
       setItems([draftItem(tipoInicial)]);
       setBudgetObs('');
-      setBudgetDescuento('');
-      setBudgetCostoDiagnostico('');
     }
     setTab('presupuesto');
   };
@@ -806,8 +807,8 @@ export default function OrdenPage() {
       }
     }
 
-    const descuentoVal = budgetDescuento.trim() === '' ? 0 : Number(budgetDescuento);
-    const costoDiagVal = budgetCostoDiagnostico.trim() === '' ? 0 : Number(budgetCostoDiagnostico);
+    const descuentoVal = editingBudgetId ? Number(budget?.descuento ?? 0) : 0;
+    const costoDiagVal = editingBudgetId ? Number(budget?.costo_diagnostico ?? 0) : 0;
     if (!Number.isFinite(descuentoVal) || descuentoVal < 0) {
       toast.error('El descuento no puede ser negativo.');
       return;
@@ -871,6 +872,35 @@ export default function OrdenPage() {
       'Respuesta guardada',
     );
 
+  const guardarCargoCobro = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (cargoLock.current || busy) return;
+    const monto = Number(cargoMonto);
+    if (cargoDescripcion.trim().length < 3 || !Number.isFinite(monto) || monto <= 0) {
+      setCargoError('Ingresa un concepto y un monto mayor a cero.');
+      return;
+    }
+    cargoLock.current = true;
+    setSavingCargo(true);
+    setCargoError('');
+    try {
+      await tallerApi.agregarCargoCobro(orderId, {
+        descripcion: cargoDescripcion.trim(), monto, id_operacion: cargoKey.current,
+      });
+      await load();
+      clearFormDirty('pago');
+      paymentKey.current = crypto.randomUUID();
+      setCargoModal(false);
+      toast.success('Cargo añadido; total y saldo actualizados');
+    } catch (err) {
+      setCargoError(getErrorMsg(err));
+      await load();
+    } finally {
+      cargoLock.current = false;
+      setSavingCargo(false);
+    }
+  };
+
   const registrarPagoDirecto = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const v = values(e.currentTarget);
@@ -926,7 +956,7 @@ export default function OrdenPage() {
   };
 
   const subtotalBorrador = items.reduce((s, x) => s + (Number(x.cantidad) || 0) * (Number(x.precio_unitario) || 0), 0);
-  const descuentoBorrador = Math.max(0, Number(budgetDescuento) || 0);
+  const descuentoBorrador = editingBudgetId ? Math.max(0, Number(budget?.descuento ?? 0)) : 0;
   const totalBorrador = calcularTotalPresupuestoBorrador(subtotalBorrador, descuentoBorrador);
   const kmIngresoActual =
     kmIngresoInput.trim() !== '' && Number.isFinite(Number(kmIngresoInput)) && Number(kmIngresoInput) >= 0
@@ -1545,6 +1575,32 @@ export default function OrdenPage() {
             ? `«${items[confirmRemoveItem].descripcion}»`
             : 'este concepto'} del presupuesto? El cambio se aplicará cuando guardes el presupuesto.
         </p>
+      </Modal>
+      <Modal open={cargoModal} onClose={() => { if (!savingCargo) setCargoModal(false); }}
+        dismissible={!savingCargo} title="Añadir monto al cobro" size="sm"
+        footer={<>
+          <Button variant="secondary" disabled={savingCargo} onClick={() => setCargoModal(false)}>Cancelar</Button>
+          <Button type="submit" form="cargo-cobro" loading={savingCargo}>Añadir</Button>
+        </>}>
+        <form id="cargo-cobro" onSubmit={guardarCargoCobro} className="space-y-4"
+          onChange={() => { cargoKey.current = crypto.randomUUID(); setCargoError(''); }}>
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            El cargo se sumará al total de la orden y quedará detallado en el comprobante.
+          </p>
+          <label className="block text-sm font-medium">
+            Concepto
+            <input required minLength={3} maxLength={200} disabled={savingCargo}
+              className="gm-input-d block w-full mt-1" placeholder="Ej. Servicio que faltó incluir"
+              value={cargoDescripcion} onChange={e => setCargoDescripcion(e.target.value)} />
+          </label>
+          <label className="block text-sm font-medium">
+            Monto adicional ($)
+            <input required inputMode="decimal" disabled={savingCargo} className="gm-input-d block w-full mt-1"
+              placeholder="0.00" value={cargoMonto}
+              onChange={e => setCargoMonto(sanitizeNumericInput(e.target.value, true))} />
+          </label>
+          {cargoError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{cargoError}</p>}
+        </form>
       </Modal>
       {/* Breadcrumb discreto */}
       <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -2540,12 +2596,6 @@ export default function OrdenPage() {
 
                   <div className="rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10 p-3 flex flex-wrap items-center justify-between gap-2 text-sm">
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
-                      {Number(visibleBudget.costo_diagnostico ?? 0) > 0 && (
-                        <span>Diagnóstico: <strong>+{fmtMoney(visibleBudget.costo_diagnostico ?? 0)}</strong></span>
-                      )}
-                      {Number(visibleBudget.descuento ?? 0) > 0 && (
-                        <span>Descuento: <strong>-{fmtMoney(visibleBudget.descuento ?? 0)}</strong></span>
-                      )}
                       <span>Total cotizado: <strong>{fmtMoney(visibleBudget.total_presupuestado)}</strong></span>
                     </div>
                     <span className="text-base font-extrabold text-slate-900 dark:text-white">
@@ -2626,10 +2676,14 @@ export default function OrdenPage() {
                   ) : (
                     <div className="space-y-4">
                       {items.map((item, i) => (
-                        <div key={i} className="border border-slate-200 dark:border-white/10 rounded-xl p-3 space-y-2.5 bg-slate-50/40 dark:bg-white/[0.02]">
+                        <div key={i} className={`border-2 rounded-xl p-3 sm:p-4 space-y-2.5 ${item.tipo_item === 'MANO_OBRA'
+                          ? 'border-blue-300 dark:border-blue-500/50 bg-blue-50/70 dark:bg-blue-500/[0.08]'
+                          : item.id_producto
+                            ? 'border-emerald-300 dark:border-emerald-500/50 bg-emerald-50/70 dark:bg-emerald-500/[0.08]'
+                            : 'border-amber-300 dark:border-amber-500/50 bg-amber-50/70 dark:bg-amber-500/[0.08]'}`}>
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                              {item.tipo_item === 'MANO_OBRA' ? 'Mano de obra' : 'Repuesto'} #{i + 1}
+                              {item.tipo_item === 'MANO_OBRA' ? 'Mano de obra' : item.id_producto ? 'Repuesto de bodega' : 'Repuesto externo'} #{i + 1}
                             </span>
                             <button
                               type="button"
@@ -2767,31 +2821,6 @@ export default function OrdenPage() {
                         <p className="text-base font-extrabold tabular-nums">
                           Total: {fmtMoney(totalBorrador)}
                         </p>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <label className="block text-sm font-medium min-w-0">
-                          <span>Costo diagnóstico ($)</span>
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            className="gm-input-d block w-full mt-1 min-h-[44px]"
-                            value={budgetCostoDiagnostico}
-                            onChange={e => setBudgetCostoDiagnostico(sanitizeNumericInput(e.target.value, true))}
-                            placeholder="0.00"
-                          />
-                        </label>
-                        <label className="block text-sm font-medium min-w-0">
-                          <span>Descuento ($)</span>
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            className="gm-input-d block w-full mt-1 min-h-[44px]"
-                            value={budgetDescuento}
-                            onChange={e => setBudgetDescuento(sanitizeNumericInput(e.target.value, true))}
-                            placeholder="0.00"
-                          />
-                        </label>
                       </div>
 
                       <label className="block text-sm font-medium min-w-0">
@@ -2940,6 +2969,9 @@ export default function OrdenPage() {
                         )}
                         {desgloseCobro.subtotalRepuestos > 0 && (
                           <span>Repuestos: <strong className="text-slate-700 dark:text-slate-200">{fmtMoney(desgloseCobro.subtotalRepuestos)}</strong></span>
+                        )}
+                        {desgloseCobro.subtotalCargos > 0 && (
+                          <span>Cargos añadidos: <strong className="text-slate-700 dark:text-slate-200">{fmtMoney(desgloseCobro.subtotalCargos)}</strong></span>
                         )}
                         {desgloseCobro.subtotalDanos > 0 && (
                           <span>Adicionales: <strong className="text-slate-700 dark:text-slate-200">{fmtMoney(desgloseCobro.subtotalDanos)}</strong></span>
@@ -3171,6 +3203,9 @@ export default function OrdenPage() {
                         {desgloseCobro.subtotalRepuestos > 0 && (
                           <span>Repuestos: <strong className="text-slate-700 dark:text-slate-200">{fmtMoney(desgloseCobro.subtotalRepuestos)}</strong></span>
                         )}
+                        {desgloseCobro.subtotalCargos > 0 && (
+                          <span>Cargos añadidos: <strong className="text-slate-700 dark:text-slate-200">{fmtMoney(desgloseCobro.subtotalCargos)}</strong></span>
+                        )}
                         {desgloseCobro.subtotalDanos > 0 && (
                           <span>Adicionales: <strong className="text-slate-700 dark:text-slate-200">{fmtMoney(desgloseCobro.subtotalDanos)}</strong></span>
                         )}
@@ -3198,6 +3233,16 @@ export default function OrdenPage() {
                       </ul>
                     </div>
                   </details>
+                )}
+
+                {isAdmin && !closed && r.estado === 2 && (
+                  <div className="flex justify-end">
+                    <Button variant="secondary" icon={<Plus size={15} />} disabled={busy || savingCargo}
+                      onClick={() => {
+                        cargoKey.current = crypto.randomUUID();
+                        setCargoDescripcion(''); setCargoMonto(''); setCargoError(''); setCargoModal(true);
+                      }}>Añadir</Button>
+                  </div>
                 )}
 
                 {!!r.pagos?.length && (

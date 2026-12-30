@@ -46,6 +46,8 @@ export interface Flujo {
   entrega: { persona_recibe: string; fecha_entrega: string; firma_cliente_entrega?: string } | null;
 }
 export const tallerApi = {
+  agregarCargoCobro: (id: number, data: { descripcion: string; monto: number; id_operacion: string }) =>
+    api.post(`/registros/${id}/cargos-cobro`, data),
   utilizarRepuesto: (id: number, data: { id_producto: number; cantidad: number; id_operacion: string }) => api.post(`/registros/${id}/repuestos/utilizar`, data),
   flujo: (id: number) => api.get<Flujo>(`/registros/${id}/flujo`),
   recepcion: (data: unknown) => api.post('/recepciones', data),

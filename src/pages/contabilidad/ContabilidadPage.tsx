@@ -9,7 +9,7 @@ import { sanitizarMatrizAoa } from '../../lib/excelSafe';
 import {
   TrendingUp, DollarSign, Wallet, Plus, Trash2,
   ArrowUpRight, ArrowDownRight, BarChart2, Calendar,
-  Download, TrendingDown, Target, Activity, Printer, MoreVertical, AlertTriangle,
+  Download, TrendingDown, Activity, Printer, MoreVertical, AlertTriangle,
 } from 'lucide-react';
 import {
   ComposedChart, Bar, Line, XAxis, YAxis, Tooltip,
@@ -1028,11 +1028,6 @@ export default function ContabilidadPage() {
   const movimientosPaginados = paginateItems(movimientos, movimientosPage, movimientosPageSize);
 
   /* ── KPIs de negocio ampliados ── */
-  const serviciosPeriodo = useMemo(
-    () => filtrar(cobrosDeOrdenes(registros)).length,
-    [registros, filtrar]
-  );
-  const ticketPromedio   = serviciosPeriodo > 0 ? ingresosPeriodo / serviciosPeriodo : 0;
   const margenNeto       = ingresosPeriodo > 0 ? ((balance / ingresosPeriodo) * 100) : 0;
 
   /* Crecimiento vs período anterior (solo para filtro mes) */
@@ -1064,7 +1059,6 @@ export default function ContabilidadPage() {
       bg: balance >= 0 ? 'rgba(16,185,129,0.08)' : 'rgba(225,20,40,0.08)',
       border: balance >= 0 ? 'rgba(16,185,129,0.2)' : 'rgba(225,20,40,0.2)',
     },
-    { label:'Ticket promedio', value:fmtMoney(ticketPromedio),  sub:`${serviciosPeriodo} cobros registrados`, icon:Target, color: isDark ? '#C4B5FD' : '#6D28D9', bg:'rgba(139,92,246,0.08)', border:'rgba(139,92,246,0.2)' },
   ];
 
   useEffect(() => {
@@ -1133,9 +1127,11 @@ export default function ContabilidadPage() {
     setExportLoading(true);
     try {
       const results = await Promise.allSettled([
-        ...ordered.map(r => r.id_factura
-          ? detallesFacturaApi.byFactura(r.id_factura).then(res => ({ id: r.id_registro, d: res.data as DetalleFila[] }))
-          : Promise.resolve({ id: r.id_registro, d: r.detalles ?? [] as DetalleFila[] })
+        ...ordered.map(r => r.detalles?.length
+          ? Promise.resolve({ id: r.id_registro, d: r.detalles as DetalleFila[] })
+          : r.id_factura
+            ? detallesFacturaApi.byFactura(r.id_factura).then(res => ({ id: r.id_registro, d: res.data as DetalleFila[] }))
+            : Promise.resolve({ id: r.id_registro, d: [] as DetalleFila[] })
         ),
         ...facturasDirectas.map(f => detallesFacturaApi.byFactura(f.id_factura).then(res => ({ id: -f.id_factura, d: res.data as DetalleFila[] })))
       ]);
@@ -1435,11 +1431,11 @@ export default function ContabilidadPage() {
       {/* ─── KPI cards + Accesos rápidos móviles (Resumen) ─── */}
       <div className={mobileTab === 'resumen' ? 'space-y-4' : 'hidden md:block'}>
         {loading ? (
-          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
-            {[1,2,3,4].map(i => <div key={i} className="gm-card-d rounded-2xl p-6 h-28 skeleton-d"/>)}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+            {[1,2,3].map(i => <div key={i} className="gm-card-d rounded-2xl p-6 h-28 skeleton-d"/>)}
           </div>
         ) : (
-          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
             {KPIs.map(({ label, value, sub, icon: Icon, color, bg, border }) => (
               <div key={label} className="rounded-2xl p-4 sm:p-5 flex flex-col gap-3 min-w-0"
                    style={{ background:bg, border:`1px solid ${border}` }}>

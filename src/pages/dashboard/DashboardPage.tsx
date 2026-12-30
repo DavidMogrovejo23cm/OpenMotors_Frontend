@@ -341,7 +341,6 @@ function WebDashboard() {
     const completadas = regsWeek.filter((r) => r.estado >= 2).length;
     const facturadas = cobrosDeOrdenes(registros).filter((r) => enRango(r.fecha));
     const ingresosWeek = facturadas.reduce((s, r) => s + (r.costo_total ?? 0), 0);
-    const ticketProm = facturadas.length ? ingresosWeek / facturadas.length : 0;
 
     const tiposWeek: Record<string, number> = {};
     regsWeek.forEach((r) => {
@@ -389,7 +388,6 @@ function WebDashboard() {
         ${kpi('Completadas', String(completadas), '#15803D')}
         ${kpi('Cobros', String(facturadas.length), '#1D4ED8')}
         ${kpi('Ingresos', fmtMoney(ingresosWeek), '#C81E2B')}
-        ${kpi('Ticket promedio', fmtMoney(ticketProm), '#6D28D9')}
         ${kpi('Vehículos registrados', String(carros.length), '#334155')}
       </div>
       <h3>Servicios de la semana (${regsWeek.length})</h3>

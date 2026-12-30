@@ -9,7 +9,7 @@ import { motion, AnimatePresence, type Variants } from "framer-motion";
 import {
   Search, Shield, Users, Mail, MapPin, UserPlus,
   ChevronRight, Wrench, Crown, User, X,
-  Lock, Zap, Star, Activity, Trash2, Ban, CheckCircle, KeyRound, Pencil, Save, MoreVertical, Eye,
+  Lock, Star, Activity, Trash2, Ban, CheckCircle, KeyRound, Pencil, Save, MoreVertical, Eye,
 } from "lucide-react";
 import { usuariosApi, rolesApi, carrosApi, authApi } from "../../lib/api";
 import { useTheme } from "../../lib/theme";
@@ -1056,15 +1056,6 @@ export default function ProfilesPage() {
         </>}
       >
         <div className="space-y-4">
-          {/* Aviso */}
-          <div className="p-3.5 rounded-xl flex items-center gap-3"
-               style={{ background: "rgba(59,130,246,0.06)", border: "1px solid rgba(59,130,246,0.2)" }}>
-            <Zap size={16} className="text-blue-400 shrink-0" />
-            <p className="text-[12px] dark:text-white/50 text-slate-900/50 leading-relaxed">
-              El usuario se genera automáticamente desde nombre y apellido asegurando que sea único.
-            </p>
-          </div>
-
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input
               label="Nombre y apellido *"

@@ -516,6 +516,7 @@ export interface DesgloseCobroOrden {
   subtotalManoObra: number;
   subtotalRepuestos: number;
   subtotalDanos: number;
+  subtotalCargos: number;
   descuento: number;
   totalCalculado: number;
 }
@@ -530,6 +531,7 @@ export function construirDesgloseCobroOrden(flow: Flujo): DesgloseCobroOrden {
   let subtotalManoObra = 0;
   let subtotalRepuestos = 0;
   let subtotalDanos = 0;
+  let subtotalCargos = 0;
   let descuento = 0;
 
   const budget = flow.presupuestos?.[0] ?? null;
@@ -570,6 +572,7 @@ export function construirDesgloseCobroOrden(flow: Flujo): DesgloseCobroOrden {
     });
   } else if (Array.isArray(flow.registro?.detalles) && flow.registro.detalles.length > 0) {
     for (const det of flow.registro.detalles) {
+      if (det.tipo_item === 'CARGO_ADICIONAL') continue;
       const subt = round2(Number(det.subtotal ?? 0));
       const esRep = Boolean(det.id_producto || det.idProducto);
       if (esRep) {
@@ -601,13 +604,19 @@ export function construirDesgloseCobroOrden(flow: Flujo): DesgloseCobroOrden {
     });
   }
 
-  const totalCalculado = round2(Math.max(0, subtotalManoObra + subtotalRepuestos + subtotalDanos - descuento));
+  for (const cargo of flow.registro.cargos_cobro ?? []) {
+    subtotalCargos = round2(subtotalCargos + cargo.monto);
+    lineas.push({ key: `cargo-${cargo.id}`, categoria: 'OTRO', descripcion: cargo.descripcion,
+      cantidad: 1, precioUnitario: cargo.monto, subtotal: cargo.monto });
+  }
+  const totalCalculado = round2(Math.max(0, subtotalManoObra + subtotalRepuestos + subtotalDanos + subtotalCargos - descuento));
 
   return {
     lineas,
     subtotalManoObra,
     subtotalRepuestos,
     subtotalDanos,
+    subtotalCargos,
     descuento,
     totalCalculado,
   };

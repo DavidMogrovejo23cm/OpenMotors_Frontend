@@ -114,6 +114,7 @@ export interface Factura {
 }
 
 export interface DetalleFactura {
+  tipo_item?: string;
   id_detalle?:        number;
   idDetalleFactura?:  number;
   cantidad:           number;
@@ -166,6 +167,7 @@ export interface RegistroDetalle {
   estado:           number;
   estado_pago?: 'PENDIENTE' | 'PARCIAL' | 'PAGADO';
   monto_pagado?: number;
+  cargos_cobro?: { id: number; descripcion: string; monto: number }[];
   saldo_pendiente?: number;
   revision_estado?: boolean;
   flujo_integrado?: boolean;

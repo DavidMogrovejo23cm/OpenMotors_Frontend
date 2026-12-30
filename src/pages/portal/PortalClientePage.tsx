@@ -333,10 +333,8 @@ export default function PortalClientePage() {
               const abonado = Math.max(0, Number(r.monto_pagado ?? 0));
               const debe = Math.max(0, Number(r.saldo_pendiente ?? r.costo_total - abonado));
               const mostrarDesglosePago =
-                r.costo_total > 0 &&
-                (r.estado_pago === 'PARCIAL' ||
-                  (abonado > 0 && debe > 0) ||
-                  (r.estado === 2 && debe > 0));
+                abonado > 0 || (r.costo_total > 0 &&
+                  (r.estado_pago === 'PARCIAL' || (r.estado === 2 && debe > 0)));
               return (
                 <article key={r.id_registro} className="om-surface p-4 sm:p-5 space-y-3.5">
                   <div className="flex items-start justify-between gap-3">
@@ -374,7 +372,7 @@ export default function PortalClientePage() {
 
                   {mostrarDesglosePago && (
                     <div
-                      className="grid grid-cols-3 gap-2 rounded-lg border border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-white/[0.03] px-3 py-2 text-center"
+                      className={`grid ${abonado > 0 ? 'grid-cols-3' : 'grid-cols-2'} gap-2 rounded-lg border border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-white/[0.03] px-3 py-2 text-center`}
                       aria-label="Resumen de pago de la orden"
                     >
                       <div>
@@ -385,14 +383,14 @@ export default function PortalClientePage() {
                           {fmtMoney(r.costo_total)}
                         </p>
                       </div>
-                      <div>
+                      {abonado > 0 && <div>
                         <p className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                          Abono
+                          Abonado
                         </p>
                         <p className="text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
                           {fmtMoney(abonado)}
                         </p>
-                      </div>
+                      </div>}
                       <div>
                         <p className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
                           Debe
@@ -667,6 +665,11 @@ export default function PortalClientePage() {
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
                       {fmtMoney(r.costo_total)}
+                      {Number(r.monto_pagado ?? 0) > 0 && (
+                        <span className="block text-xs font-semibold text-emerald-700 dark:text-emerald-400 mt-1">
+                          Abonado: {fmtMoney(r.monto_pagado!)}
+                        </span>
+                      )}
                     </span>
                     <ChevronRight size={16} className="text-slate-400" aria-hidden="true" />
                   </div>
@@ -722,6 +725,11 @@ export default function PortalClientePage() {
                       </td>
                       <td className="text-right font-bold text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
                         {fmtMoney(r.costo_total)}
+                        {Number(r.monto_pagado ?? 0) > 0 && (
+                          <span className="block text-xs font-semibold text-emerald-700 dark:text-emerald-400 mt-1">
+                            Abonado: {fmtMoney(r.monto_pagado!)}
+                          </span>
+                        )}
                       </td>
                       <td>
                         <Link
