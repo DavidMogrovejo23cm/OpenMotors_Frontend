@@ -35,7 +35,8 @@ import { useTheme } from '../../lib/theme';
 
 const MES_LABELS = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 const MES_SHORT  = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
-const CONCEPTOS_GASTO = ['Compra inventario', 'Sueldo', 'Bono', 'Anticipo', 'Servicio externo', 'Alquiler', 'Otro'];
+const CONCEPTOS_GASTO = ['Servicio externo', 'Alquiler', 'Sueldo', 'Bono', 'Anticipo', 'Otro'];
+const esCompraInventario = (nombre: string) => nombre.trim().toLowerCase() === 'compra inventario';
 
 type FiltroTipo = 'dia' | 'semana' | 'mes' | 'anio' | 'todo';
 type ProveedorContacto = { codigo: string; nombre?: string | null; telefono?: string | null; email?: string | null; producto?: string | null };
@@ -742,7 +743,7 @@ export default function ContabilidadPage() {
   const [filtroAnio,  setFiltroAnio]  = useState(anioActual);
 
   const [form, setForm] = useState({
-    concepto:    'Compra inventario',
+    concepto:    CONCEPTOS_GASTO[0],
     fecha:       hoyStr,
     monto:       '',
     metodo_pago: 'EFECTIVO',
@@ -766,8 +767,8 @@ export default function ContabilidadPage() {
       ]);
       const cats = Array.isArray(catRes.data) ? catRes.data : [];
       setCategoriasApi(cats);
-      if (cats.length > 0) {
-        const nombresCat = cats.map(c => c.nombre);
+      const nombresCat = cats.map(c => c.nombre).filter(n => !esCompraInventario(n));
+      if (nombresCat.length > 0) {
         setForm(prev => (
           nombresCat.includes(prev.concepto)
             ? prev
@@ -915,10 +916,11 @@ export default function ContabilidadPage() {
     return u ? u.nombre_completo.split(' ').slice(0,2).join(' ') : `Empleado #${idEmp}`;
   };
 
-  const conceptosDisponibles = useMemo(
-    () => (categoriasApi.length ? categoriasApi.map(c => c.nombre) : CONCEPTOS_GASTO),
-    [categoriasApi],
-  );
+  const conceptosDisponibles = useMemo(() => {
+    const lista = categoriasApi.length ? categoriasApi.map(c => c.nombre) : CONCEPTOS_GASTO;
+    const filtrados = lista.filter(n => !esCompraInventario(n));
+    return filtrados.length ? filtrados : CONCEPTOS_GASTO;
+  }, [categoriasApi]);
   const categoriasFiltroOpciones = useMemo(() => {
     const set = new Set<string>(['Servicio de taller', 'Venta mostrador', ...conceptosDisponibles]);
     gastos.forEach(g => {
@@ -953,7 +955,7 @@ export default function ContabilidadPage() {
       });
       toast.success('Gasto registrado');
       setModalGasto(false);
-      setForm({ concepto: conceptosDisponibles[0] ?? 'Compra inventario', fecha: hoyStr, monto: '', metodo_pago: 'EFECTIVO', notas: '', empleadoId: 0, empSearch: '' });
+      setForm({ concepto: conceptosDisponibles[0] ?? CONCEPTOS_GASTO[0], fecha: hoyStr, monto: '', metodo_pago: 'EFECTIVO', notas: '', empleadoId: 0, empSearch: '' });
       fetchData();
     } catch (err) { toast.error(getErrorMsg(err)); }
     finally { setSavingGasto(false); }
