@@ -1238,7 +1238,7 @@ export default function ProfilesPage() {
             </p>
           </div>
           <p className="text-[11px] dark:text-white/30 text-slate-900/30">
-            El usuario perderá acceso inmediatamente.
+            El usuario se eliminará permanentemente del sistema y perderá acceso de inmediato. Si es cliente con vehículos registrados, también se eliminarán sus vehículos y órdenes asociadas. Si solo deseas bloquear su acceso, usa «Suspender cuenta».
           </p>
         </div>
       </Modal>
@@ -1395,7 +1395,7 @@ export default function ProfilesPage() {
         const isProtected = u.correo === "OpenMotors2026@gmail.com";
         const isActivo = u.activo !== false;
         const canToggle = isAdmin && me?.id_usuario !== u.id_usuario && !isProtected;
-        const canDelete = isAdmin && !isProtected;
+        const canDelete = isAdmin && me?.id_usuario !== u.id_usuario && !isProtected;
         return (
           <div
             ref={cardMenuRef}
