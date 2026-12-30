@@ -24,6 +24,8 @@ type DetalleFila = DetalleLike;
 import { fmtMoney, fmtDate, fmtDateTime, getErrorMsg, localDay, toIsoStr, escapeHtml, formatMetodoPago, normalizeMetodoPago, compararMovimientosCronologicoDesc } from '../../lib/utils';
 import { hasMinSearch, matchesSearch } from '../../lib/search';
 import SearchMinHint from '../../components/ui/SearchMinHint';
+import Pagination from '../../components/ui/Pagination';
+import { paginateItems } from '../../lib/pagination';
 import { useToast } from '../../components/ui/Toast';
 import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
@@ -711,6 +713,8 @@ export default function ContabilidadPage() {
   const [categoriasApi, setCategoriasApi] = useState<CategoriaMovimientoAPI[]>([]);
   const [categoriaFiltro, setCategoriaFiltro] = useState<string>('TODAS');
   const [metodoFiltro, setMetodoFiltro] = useState<string>('TODOS');
+  const [movimientosPage, setMovimientosPage] = useState(1);
+  const [movimientosPageSize, setMovimientosPageSize] = useState(10);
 
   const hoy  = new Date();
   const anioActual = hoy.getFullYear();
@@ -1021,6 +1025,8 @@ export default function ContabilidadPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [registros, facturas, gastos, empleados, productos, proveedores, detallesDirectos, filtrar, categoriaFiltro, metodoFiltro]);
 
+  const movimientosPaginados = paginateItems(movimientos, movimientosPage, movimientosPageSize);
+
   /* ── KPIs de negocio ampliados ── */
   const serviciosPeriodo = useMemo(
     () => filtrar(cobrosDeOrdenes(registros)).length,
@@ -1325,7 +1331,7 @@ export default function ContabilidadPage() {
                 key={key}
                 type="button"
                 aria-pressed={filtroTipo === key}
-                onClick={() => setFiltroTipo(key)}
+                onClick={() => { setFiltroTipo(key); setMovimientosPage(1); }}
                 className="min-h-[44px] px-1.5 sm:px-3 py-2 text-xs sm:text-sm font-semibold transition-colors text-center"
                 style={{
                   background: filtroTipo === key
@@ -1348,7 +1354,7 @@ export default function ContabilidadPage() {
               <input
                 type="date"
                 value={filtroFecha}
-                onChange={e => setFiltroFecha(e.target.value || hoyStr)}
+                onChange={e => { setFiltroFecha(e.target.value || hoyStr); setMovimientosPage(1); }}
                 className="gm-select-d text-sm min-h-[44px] sm:h-9 sm:min-h-[36px] px-2.5 flex-1 sm:flex-none"
               />
               {filtroTipo === 'semana' && (
@@ -1362,14 +1368,14 @@ export default function ContabilidadPage() {
             <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
               <select
                 value={filtroMes}
-                onChange={e => setFiltroMes(Number(e.target.value))}
+                onChange={e => { setFiltroMes(Number(e.target.value)); setMovimientosPage(1); }}
                 className="gm-select-d text-sm min-h-[44px] sm:h-9 sm:min-h-[36px] w-full sm:min-w-[110px] sm:w-auto"
               >
                 {MES_LABELS.map((m, i) => <option key={i} value={i+1}>{m}</option>)}
               </select>
               <select
                 value={filtroAnio}
-                onChange={e => setFiltroAnio(Number(e.target.value))}
+                onChange={e => { setFiltroAnio(Number(e.target.value)); setMovimientosPage(1); }}
                 className="gm-select-d text-sm min-h-[44px] sm:h-9 sm:min-h-[36px] w-full sm:w-24"
               >
                 {yearsOpts.map(y => <option key={y} value={y}>{y}</option>)}
@@ -1381,7 +1387,7 @@ export default function ContabilidadPage() {
           {filtroTipo === 'anio' && (
             <select
               value={filtroAnio}
-              onChange={e => setFiltroAnio(Number(e.target.value))}
+              onChange={e => { setFiltroAnio(Number(e.target.value)); setMovimientosPage(1); }}
               className="gm-select-d text-sm min-h-[44px] sm:h-9 sm:min-h-[36px] w-full sm:w-24"
             >
               {yearsOpts.map(y => <option key={y} value={y}>{y}</option>)}
@@ -1571,7 +1577,7 @@ export default function ContabilidadPage() {
               aria-label="Filtrar movimientos por categoría"
               className="gm-select-d text-xs w-full sm:w-auto min-h-[44px] sm:min-h-[40px]"
               value={categoriaFiltro}
-              onChange={e => setCategoriaFiltro(e.target.value)}
+              onChange={e => { setCategoriaFiltro(e.target.value); setMovimientosPage(1); }}
             >
               <option value="TODAS">Todas las categorías</option>
               {categoriasFiltroOpciones.map(c => <option key={c} value={c}>{c}</option>)}
@@ -1580,7 +1586,7 @@ export default function ContabilidadPage() {
               aria-label="Filtrar movimientos por método de pago"
               className="gm-select-d text-xs w-full sm:w-auto min-h-[44px] sm:min-h-[40px]"
               value={metodoFiltro}
-              onChange={e => setMetodoFiltro(e.target.value)}
+              onChange={e => { setMetodoFiltro(e.target.value); setMovimientosPage(1); }}
             >
               <option value="TODOS">Todos los métodos</option>
               <option value="EFECTIVO">Efectivo</option>
@@ -1606,9 +1612,9 @@ export default function ContabilidadPage() {
               <Wallet size={28} className="text-[var(--om-muted)] opacity-40"/>
               <p className="text-sm text-[var(--om-muted)]">Sin movimientos para este período</p>
             </div>
-          ) : movimientos.map((m, idx) => (
+          ) : movimientosPaginados.items.map(m => (
             <MovimientoMobileCard
-              key={`${m.tipo}-${m.id}-${idx}`}
+              key={`${m.tipo}-${m.id}-${m.ordenTie}`}
               m={m}
               onDelete={handleEliminarGasto}
               deleting={deletingGastoId === m.id_pago}
@@ -1643,8 +1649,8 @@ export default function ContabilidadPage() {
                     </div>
                   </td>
                 </tr>
-              ) : movimientos.map((m, idx) => (
-                <tr key={`${m.tipo}-${m.id}-${idx}`}>
+              ) : movimientosPaginados.items.map(m => (
+                <tr key={`${m.tipo}-${m.id}-${m.ordenTie}`}>
                   <td className="dark:text-white/35 text-slate-900/35 text-xs whitespace-nowrap">{fmtDateTime(m.fecha)}</td>
                   <td className="dark:text-white/70 text-slate-900/70 text-sm max-w-[240px]">
                     <p className="truncate">{m.desc}</p>
@@ -1686,6 +1692,17 @@ export default function ContabilidadPage() {
             </tbody>
           </table>
         </div>
+        {!loading && (
+          <Pagination
+            total={movimientosPaginados.total}
+            page={movimientosPaginados.page}
+            pageSize={movimientosPaginados.pageSize}
+            onPageChange={setMovimientosPage}
+            onPageSizeChange={setMovimientosPageSize}
+            itemLabel="movimientos"
+            className="m-3.5 sm:m-5"
+          />
+        )}
       </div>
 
       {/* ─── Modal: registrar gasto ─── */}
