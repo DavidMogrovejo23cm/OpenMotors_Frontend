@@ -101,8 +101,8 @@ test('splitTotales y detalleKind calculan descuentos [DESC|PUNTOS:...] con preci
 });
 
 test('canAccessModulo mantiene restricciones estrictas alineadas con las rutas para mecánicos y clientes', () => {
-  assert.equal(canAccessModulo([], 'contabilidad', false, true), true);
-  assert.equal(canAccessModulo(['recepcion', 'inventario_entradas', 'inventario_consumos'], 'contabilidad', false, true), true);
+  assert.equal(canAccessModulo([], 'contabilidad', false, true), false);
+  assert.equal(canAccessModulo(['recepcion', 'inventario_entradas', 'inventario_consumos'], 'contabilidad', false, true), false);
   assert.equal(canAccessModulo([], 'proveedores', false, true), false);
   assert.equal(canAccessModulo(['inventario_entradas'], 'proveedores', false, true), true);
   assert.equal(canAccessModulo([], 'escaneo', false, true), false);

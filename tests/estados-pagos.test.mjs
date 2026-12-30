@@ -38,14 +38,14 @@ test('un abono nuevo no hace desaparecer lo cobrado antes de existir el historia
   assert.equal(orden.pagos.length, 1);
 });
 
-test('el mecánico conserva sus módulos técnicos, puede ver su contabilidad y respeta permisos de bodega', () => {
+test('el mecánico conserva sus módulos técnicos, no ve contabilidad y respeta permisos de bodega', () => {
   assert.equal(canAccessModulo([], 'registros', false, true), true);
   assert.equal(canAccessModulo([], 'inventario', false, true), true);
   assert.equal(canAccessModulo([], 'proveedores', false, true), false);
   assert.equal(canAccessModulo(['inventario_entradas'], 'proveedores', false, true), true);
   assert.equal(canAccessModulo([], 'escaneo', false, true), false);
   assert.equal(canAccessModulo(['inventario_consumos'], 'escaneo', false, true), true);
-  assert.equal(canAccessModulo(['recepcion', 'inventario_entradas', 'inventario_consumos'], 'contabilidad', false, true), true);
+  assert.equal(canAccessModulo(['recepcion', 'inventario_entradas', 'inventario_consumos'], 'contabilidad', false, true), false);
   assert.equal(canAccessModulo([], 'usuarios', false, true), false);
   assert.equal(canAccessModulo([], 'contabilidad', true, false), true);
   assert.equal(canAccessModulo(['inventario_entradas'], 'inventario', false, false), false);

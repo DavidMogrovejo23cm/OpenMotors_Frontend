@@ -144,14 +144,14 @@ export default function AppLayout() {
   }, []);
 
   const showBack = shouldShowGlobalBack(location.pathname, isCliente);
-  const routeTitle = getRouteTitle(location.pathname);
+  const routeTitle = getRouteTitle(location.pathname, { isAdmin });
 
   useEffect(() => {
     recordNavVisit(location.pathname, location.search, isCliente);
   }, [location.pathname, location.search, isCliente]);
 
   const prevTarget = getPreviousNavTarget(location.pathname, location.search, isCliente);
-  const prevTitle = getRouteTitle(prevTarget);
+  const prevTitle = getRouteTitle(prevTarget, { isAdmin });
 
   const handleGoBack = () => {
     const target = consumeNavBack(location.pathname, location.search, isCliente);

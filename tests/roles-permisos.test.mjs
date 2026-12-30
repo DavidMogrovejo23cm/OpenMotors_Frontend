@@ -11,11 +11,11 @@ test('RF-03: Administrador tiene acceso total a todos los módulos', () => {
 });
 
 test('RF-03: Mecánico sin permisos adicionales tiene restringido acceso a proveedores, escaneo y módulos exclusivos de admin', () => {
-  // Módulos base permitidos para mecánico (contabilidad filtra sus propios datos en UI)
+  // Módulos base permitidos para mecánico (contabilidad es exclusiva del administrador)
   assert.equal(canAccessModulo([], 'registros', false, true), true);
   assert.equal(canAccessModulo([], 'diagnostico', false, true), true);
   assert.equal(canAccessModulo([], 'alertas', false, true), true);
-  assert.equal(canAccessModulo([], 'contabilidad', false, true), true);
+  assert.equal(canAccessModulo([], 'contabilidad', false, true), false);
 
   // Módulos restringidos sin permiso especial o exclusivos de admin
   assert.equal(canAccessModulo([], 'proveedores', false, true), false);

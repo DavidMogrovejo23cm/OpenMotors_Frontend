@@ -83,14 +83,18 @@ export function buildNavGroups({
 
   const tallerEquipo: NavEntry[] = [
     { to: '/herramientas', label: 'Herramientas', icon: Hammer },
-    { to: '/personal', label: 'Personal', icon: Clock },
+    // El mecánico solo gestiona su propio horario y asistencia.
+    { to: '/personal', label: isAdmin ? 'Personal' : 'Horario', icon: Clock },
   ];
 
-  const administracion: NavEntry[] = [
-    ...(isAdmin ? [{ to: '/pagos', label: 'Cobros y pagos', shortLabel: 'Pagos', icon: CreditCard }] : []),
-    ...(puede('contabilidad') ? [{ to: '/contabilidad', label: 'Finanzas y reportes', shortLabel: 'Finanzas', icon: DollarSign }] : []),
-    ...(isAdmin ? [{ to: '/usuarios', label: 'Usuarios', icon: Users }] : []),
-  ];
+  // Administración es exclusiva del administrador: el mecánico no ve esta sección.
+  const administracion: NavEntry[] = isAdmin
+    ? [
+        { to: '/pagos', label: 'Cobros y pagos', shortLabel: 'Pagos', icon: CreditCard },
+        { to: '/contabilidad', label: 'Finanzas y reportes', shortLabel: 'Finanzas', icon: DollarSign },
+        { to: '/usuarios', label: 'Usuarios', icon: Users },
+      ]
+    : [];
 
   const cuenta: NavEntry[] = [
     { to: '/ajustes', label: 'Ajustes', icon: Settings },

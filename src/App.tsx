@@ -162,7 +162,7 @@ export default function App() {
                       </Route>
                     </Route>
 
-                    {/* ADMIN + MECÁNICO: contabilidad (mecánico ve solo sus datos) */}
+                    {/* Contabilidad: exclusiva del administrador (el mecánico queda bloqueado por RequireModule) */}
                     <Route element={<RequireRole roles={['admin', 'mecanico']} />}>
                       <Route element={<RequireModule modulo="contabilidad" />}>
                         <Route path="/contabilidad" element={<ContabilidadPage />} />

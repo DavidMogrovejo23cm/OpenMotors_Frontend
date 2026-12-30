@@ -280,7 +280,7 @@ export default function PersonalPage() {
           <p className="text-[10px] tracking-[0.35em] uppercase text-gm-red font-black mb-1 flex items-center gap-1.5">
             <Users size={11} /> Recursos Humanos · Taller
           </p>
-          <h1 className="text-2xl font-black">Personal, horarios y asistencia</h1>
+          <h1 className="text-2xl font-black">{isAdmin ? 'Personal, horarios y asistencia' : 'Horario'}</h1>
           <p className="text-sm opacity-60">
             {isAdmin ? 'Turnos, control de asistencia diaria, fichas laborales y desempeño' : 'Registra tu entrada y salida dentro de tu horario de trabajo'}
           </p>

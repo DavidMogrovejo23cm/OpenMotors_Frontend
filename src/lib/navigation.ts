@@ -68,7 +68,7 @@ export function getFallbackBackPath(pathname: string, isCliente: boolean, search
 /**
  * Devuelve un nombre claro y natural en español para mostrar dónde está el usuario.
  */
-export function getRouteTitle(pathnameOrFull: string): string {
+export function getRouteTitle(pathnameOrFull: string, opts?: { isAdmin?: boolean }): string {
   const { pathname: clean } = splitFullPath(pathnameOrFull);
   if (clean === '/dashboard') return 'Inicio del taller';
   if (clean === '/registros') return 'Órdenes de trabajo';
@@ -85,7 +85,7 @@ export function getRouteTitle(pathnameOrFull: string): string {
   if (clean === '/diagnostico') return 'Diagnóstico';
   if (clean === '/proveedores') return 'Proveedores';
   if (clean === '/herramientas') return 'Herramientas';
-  if (clean === '/personal') return 'Personal';
+  if (clean === '/personal') return opts?.isAdmin === false ? 'Horario' : 'Personal';
   if (clean === '/pagos') return 'Cobros y pagos';
   if (clean === '/contabilidad') return 'Finanzas y reportes';
   if (clean === '/usuarios' || clean.startsWith('/perfiles/')) return 'Usuarios';

@@ -141,7 +141,6 @@ export function canAccessModulo(
     'alertas',
     'inventario',
     'clientes',
-    'contabilidad',
   ].includes(mod);
 }
 
